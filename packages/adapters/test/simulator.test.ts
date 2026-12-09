@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+import { type Account, DomainError, HybridAnalyzer, LlmInterviewer, loggedLlm } from '@isim/core';
+import { createNodeSimulator } from '../src/node.ts';
+import { MockLlm, aiSinkFor } from '../src/index.ts';
+
+class TestClock { t = new Date('2026-12-10T15:00:00Z'); now() { return new Date(this.t); } advance(ms: number) { this.t = new Date(this.t.getTime() + ms); } }
+
+const ANSWER = 'So, um, last spring our team missed a deadline on the Robotics app. I, like, set up daily check-ins and split the backlog. We shipped two days later and the client renewed the contract for 20,000 dollars.';
+
+function setup(env: Record<string, string> = {}) {
+  const clock = new TestClock();
+  const ctx = createNodeSimulator({ env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock', TEAM_EMAILS: 'ta@example.edu', ...env }, clock });
+  return { ...ctx, clock };
+}
+
+async function user(sim: ReturnType<typeof setup>['sim'], email = 'student@example.edu'): Promise<Account> {
+  const a = await sim.signIn({ subject: `sub-${email}`, email, name: email.split('@')[0]! });
+  return sim.acceptNotice(a);
+}
+
+async function runInterview(sim: ReturnType<typeof setup>['sim'], a: Account, length: 'short' | 'standard' = 'short') {
+  let { interview, turn } = await sim.start(a, { targetRole: 'Software intern', length });
+  let next: typeof turn | null = turn;
+  let n = 0;
+  while (next) {
+    const r = await sim.answer(a, interview.id, { turnId: next.id, text: ANSWER, recordingMs: 60_000 });
+    next = r.next; interview = r.interview; n++;
+    if (n > 30) throw new Error('interview never ended');
+  }
+  return { interview, turns: n };
+}
+
+const code = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return e instanceof DomainError ? e.code : String(e); } };
+
+describe('Simulator end to end (sqlite + mocks)', () => {
+  it('needs the notice accepted before starting', async () => {
+    const { sim } = setup();
+    const a = await sim.signIn({ subject: 's1', email: 'x@example.edu', name: 'X' });
+    expect(await code(sim.start(a, {}))).toBe('notice_required');
+  });
+
+  it('runs a short interview: 3 main questions, follow-ups, then completed', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const { interview, turns } = await runInterview(sim, a);
+    expect(interview.status).toBe('completed');
+    const all = await repo.listTurns(interview.id);
+    expect(new Set(all.map((t) => t.mainIndex)).size).toBe(3);
+    expect(all.filter((t) => t.kind === 'follow_up').length).toBeGreaterThanOrEqual(3);
+    expect(turns).toBe(all.length);
+  });
+
+  it('writes a report: a note, a verbatim quote and measures per answer, exactly 3 fixes', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    const report = await sim.report(a, interview.id);
+    expect(report.status).toBe('ready');
+    expect(report.fixes).toHaveLength(3);
+    const view = await sim.view(a, interview.id);
+    for (const fb of report.answers) {
+      const t = view.turns.find((x) => x.id === fb.turnId)!;
+      expect(fb.note.length).toBeGreaterThan(5);
+      expect(t.answer!.transcript.toLowerCase()).toContain(fb.quotes[0]!.toLowerCase().replace(/[.,]$/, ''));
+      expect(fb.measures.fillerCount).toBe(2);
+    }
+    // Same report comes back on a second call (no new AI call).
+    expect((await sim.report(a, interview.id)).id).toBe(report.id);
+  });
+
+  it('logs every AI call with step and cost, and grades the report parts', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    await sim.report(a, interview.id);
+    const calls = await repo.listAiCalls(interview.id);
+    expect(calls.some((c) => c.step === 'question')).toBe(true);
+    expect(calls.some((c) => c.step === 'follow_up')).toBe(true);
+    expect(calls.some((c) => c.step === 'report')).toBe(true);
+    const grades = await repo.listGrades(interview.id);
+    expect(grades.some((g) => g.source === 'rule' && g.metric === 'filler_count')).toBe(true);
+    expect(grades.some((g) => g.target.kind === 'span')).toBe(true);
+  });
+
+  it('rating is saved once per user and can be changed', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    await sim.report(a, interview.id);
+    await sim.rate(a, interview.id, { score: 2 });
+    await sim.rate(a, interview.id, { score: 5 });
+    expect((await sim.view(a, interview.id)).rating?.score).toBe(5);
+    expect(await code(sim.rate(a, interview.id, { score: 9 }))).toBe('invalid');
+  });
+
+  it('enforces 3 a day, failed ones do not count, staff are exempt, the limit resets at NY midnight', async () => {
+    const { sim, clock } = setup();
+    const a = await user(sim);
+    for (let i = 0; i < 3; i++) await sim.start(a, {});
+    expect(await code(sim.start(a, {}))).toBe('daily_cap');
+    expect((await sim.capStatus(a)).remaining).toBe(0);
+    const ta = await user(sim, 'ta@example.edu');
+    for (let i = 0; i < 5; i++) await sim.start(ta, {});
+    clock.advance(24 * 3600_000);
+    expect(await code(sim.start(a, {}))).toBe('ok');
+  });
+
+  it('an AI failure retries once, then marks the interview failed and gives the slot back', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const ok = await sim.start(a, {});
+    // Swap in an interviewer whose LLM always fails.
+    const failing = createNodeSimulator({
+      env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' }, clock,
+      overrides: { repo, interviewer: new LlmInterviewer(new MockLlm({ failTimes: 99 })) },
+    }).sim;
+    expect(await code(failing.answer(a, ok.interview.id, { turnId: ok.turn.id, text: ANSWER }))).toBe('ai_unavailable');
+    const i = await repo.getInterview(ok.interview.id);
+    expect(i!.status).toBe('failed');
+    expect((await sim.capStatus(a)).used).toBe(0);
+    // The answer itself was kept.
+    expect((await repo.listTurns(i!.id))[0]!.answer?.transcript).toBe(ANSWER);
+  });
+
+  it('an LLM that fails once succeeds on the retry', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const flaky = createNodeSimulator({
+      env: {}, clock, overrides: { repo, interviewer: new LlmInterviewer(loggedLlm(new MockLlm({ failTimes: 1 }), aiSinkFor(repo, { next: () => crypto.randomUUID() }, clock))) },
+    }).sim;
+    const r = await flaky.start(a, {});
+    expect(r.turn.prompt.length).toBeGreaterThan(10);
+    const calls = await repo.listAiCalls(r.interview.id);
+    expect(calls.map((c) => !!c.error)).toEqual([true, false]); // the failed try is in the trace too
+  });
+
+  it('privacy: others cannot see an interview; delete hides it from the owner but not staff', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const b = await user(sim, 'other@example.edu');
+    const ta = await user(sim, 'ta@example.edu');
+    const { interview } = await sim.start(a, {});
+    expect(await code(sim.view(b, interview.id))).toBe('not_found');
+    expect(await code(sim.teamList(a))).toBe('forbidden');
+    await sim.delete(a, interview.id);
+    expect(await sim.history(a)).toHaveLength(0);
+    expect(await code(sim.view(a, interview.id))).toBe('not_found');
+    const rows = await sim.teamList(ta);
+    expect(rows[0]!.interview.deletedByUser).toBe(true);
+    expect((await sim.view(ta, interview.id)).interview.id).toBe(interview.id);
+  });
+
+  it('ending early keeps answers and still gives a report from them', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview, turn } = await sim.start(a, {});
+    await sim.answer(a, interview.id, { turnId: turn.id, text: ANSWER });
+    expect((await sim.end(a, interview.id)).status).toBe('ended_early');
+    const r = await sim.report(a, interview.id);
+    expect(r.answers).toHaveLength(1);
+    expect(r.fixes).toHaveLength(3);
+  });
+
+  it('an abandoned interview settles to ended early after 15 minutes', async () => {
+    const { sim, clock } = setup();
+    const a = await user(sim);
+    const { interview } = await sim.start(a, {});
+    clock.advance(16 * 60_000);
+    expect((await sim.history(a))[0]!.status).toBe('ended_early');
+    expect(interview.status).toBe('in_progress');
+  });
+
+  it('voice answer: stores audio, transcribes, measures timing; empty transcript asks again', async () => {
+    const { sim, blobs } = setup();
+    const a = await user(sim);
+    const { interview, turn } = await sim.start(a, {});
+    const silent = { bytes: new TextEncoder().encode('   '), mime: 'text/plain' };
+    expect(await code(sim.answer(a, interview.id, { turnId: turn.id, audio: silent, recordingMs: 5000 }))).toBe('empty_transcript');
+    const audio = { bytes: new Uint8Array([1, 2, 3]), mime: 'audio/webm;codecs=opus' };
+    const r = await sim.answer(a, interview.id, { turnId: turn.id, audio, recordingMs: 62_000 });
+    expect(r.answered.answer!.timeToStartMs).toBe(2000);
+    expect(r.answered.answer!.answerLengthMs).toBe(60_000);
+    expect(await blobs.get(r.answered.answer!.audioKey!)).not.toBeNull();
+    expect((await sim.audio(a, interview.id, turn.id)).mime).toContain('audio/webm');
+  });
+
+  it('exports a JSONL trace per interview and replays a report with another analyzer', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const ta = await user(sim, 'ta@example.edu');
+    const { interview } = await runInterview(sim, a);
+    await sim.report(a, interview.id);
+    const lines = (await sim.exportJsonl(ta)).trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const trace = JSON.parse(lines[0]!);
+    expect(trace.turns.length).toBeGreaterThan(3);
+    expect(trace.reports).toHaveLength(1);
+    const { before, after } = await sim.replay(ta, interview.id, new HybridAnalyzer(new MockLlm()));
+    expect(before?.id).not.toBe(after.id);
+    expect(after.fixes).toHaveLength(3);
+  });
+});

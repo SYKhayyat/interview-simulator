@@ -1,0 +1,163 @@
+import { formatMs, measureAnswer, normalizeForQuote, quoteAppearsIn, THRESHOLDS } from './measures.ts';
+import type { AnalyzerInput, AnalyzerStrategy, ChatMessage, LlmStrategy, ReportDraft } from './ports.ts';
+import { ANALYZER_PROMPT_VERSION, analyzerSystem, analyzerUser, parseJsonObject } from './prompts.ts';
+import type { AnswerFeedback, Fix, Measures, Turn } from './types.ts';
+
+/** A real excerpt of the answer: its longest sentence, trimmed to ~15 words. */
+export function representativeQuote(transcript: string): string {
+  const sentences = transcript.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const best = sentences.sort((a, b) => b.length - a.length)[0] ?? transcript.trim();
+  const words = best.split(/\s+/);
+  return words.slice(0, 15).join(' ').replace(/[,;:]$/, '');
+}
+
+function describeMeasures(m: Measures): string {
+  return [
+    `${m.fillerCount} filler words${m.fillerPerMinute !== null ? ` (${m.fillerPerMinute}/min)` : ''}`,
+    `answer length ${formatMs(m.answerLengthMs)}`,
+    `time to start ${formatMs(m.timeToStartMs)}`,
+  ].join(', ');
+}
+
+/** Fixes that follow from the measured flags alone, worst first. */
+export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[] {
+  const out: { score: number; fix: Fix }[] = [];
+  turns.forEach((t, i) => {
+    const m = measures.get(t.id)!;
+    const label = `In answer ${i + 1}`;
+    if (m.flags.fillers) out.push({ score: (m.fillerPerMinute ?? 0) / THRESHOLDS.fillersPerMinute, fix: { turnId: t.id, text: `${label} you used ${m.fillerCount} filler words (${m.fillerPerMinute}/min, ${m.fillers.slice(0, 3).map((f) => `"${f.phrase}"`).join(', ')}). Pause silently instead of filling the gap.` } });
+    if (m.flags.tooLong) out.push({ score: (m.answerLengthMs ?? 0) / THRESHOLDS.maxAnswerMs, fix: { turnId: t.id, text: `${label} you spoke for ${formatMs(m.answerLengthMs)}. Aim for 60 to 90 seconds: situation in one sentence, then your actions and the result.` } });
+    if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you spoke for only ${formatMs(m.answerLengthMs)}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
+    if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. Prepare four or five stories in advance so you can begin with "One time, at…" right away.` } });
+    if (m.flags.rambling) out.push({ score: 1.1, fix: { turnId: t.id, text: `${label} the answer circled without landing${m.rambling.quote ? ` ("${m.rambling.quote}")` : ''}. Finish with the result in one sentence, then stop.` } });
+  });
+  out.sort((a, b) => b.score - a.score);
+  const fixes = out.map((o) => o.fix);
+  // Never fewer than three: fill with structure advice tied to the shortest answers.
+  const byLength = [...turns].sort((a, b) => (a.answer?.answerLengthMs ?? 0) - (b.answer?.answerLengthMs ?? 0));
+  const generic = [
+    (n: number) => `In answer ${n}, end with a measurable result: a number, a deadline met, or what changed because of you.`,
+    (n: number) => `In answer ${n}, say "I" for your own actions instead of "we", so the interviewer can tell what you did.`,
+    (n: number) => `In answer ${n}, open with one sentence of context, then go straight to the action you took.`,
+  ];
+  let g = 0;
+  while (fixes.length < 3 && turns.length > 0) {
+    const t = byLength[g % byLength.length]!;
+    fixes.push({ turnId: t.id, text: generic[g % generic.length]!(turns.indexOf(t) + 1) });
+    g++;
+  }
+  return dedupe(fixes).slice(0, 3);
+}
+
+function dedupe(fixes: Fix[]): Fix[] {
+  const seen = new Set<string>();
+  return fixes.filter((f) => !seen.has(f.text) && (seen.add(f.text), true));
+}
+
+function measureAll(turns: Turn[]): Map<string, Measures> {
+  return new Map(turns.map((t) => [t.id, measureAnswer(t.answer!)]));
+}
+
+/** No-AI analyzer: measures, honest notes built from them, rule-based fixes. */
+export class RuleAnalyzer implements AnalyzerStrategy {
+  readonly id = 'rules';
+  readonly promptVersion = 'rules-v1';
+
+  async analyze({ turns }: AnalyzerInput): Promise<ReportDraft> {
+    const measures = measureAll(turns);
+    const answers: AnswerFeedback[] = turns.map((t) => {
+      const m = measures.get(t.id)!;
+      const words = t.answer!.transcript.split(/\s+/).filter(Boolean).length;
+      const issues = Object.entries(m.flags).filter(([, v]) => v).map(([k]) => k);
+      const note = issues.length === 0
+        ? `A ${words}-word answer with no delivery flags. Check that it names your own actions and a concrete result.`
+        : `A ${words}-word answer flagged for ${issues.join(', ').replace('tooShort', 'being short').replace('tooLong', 'running long').replace('slowStart', 'a slow start')}.`;
+      return { turnId: t.id, note, quotes: [representativeQuote(t.answer!.transcript)], measures: m };
+    });
+    return { answers, fixes: ruleFixes(turns, measures), promptVersion: this.promptVersion, model: null };
+  }
+}
+
+interface LlmAnswer { id: string; note: string; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null }
+
+/**
+ * Rules for everything measurable, the LLM only for judgement (notes,
+ * rambling, fixes). Every quote is checked against the transcript; one
+ * repair round, then anything still invalid is replaced by rule output.
+ */
+export class HybridAnalyzer implements AnalyzerStrategy {
+  readonly id: string;
+  readonly promptVersion = ANALYZER_PROMPT_VERSION;
+  constructor(private readonly llm: LlmStrategy) {
+    this.id = `hybrid:${llm.provider}/${llm.model}`;
+  }
+
+  async analyze(input: AnalyzerInput): Promise<ReportDraft> {
+    const { turns, interview } = input;
+    const measures = measureAll(turns);
+    const ids = turns.map((_, i) => `A${i + 1}`);
+    const byId = new Map(turns.map((t, i) => [ids[i]!, t]));
+    const prompt = analyzerUser(interview.targetRole, turns.map((t, i) => ({
+      id: ids[i]!, question: t.prompt, transcript: t.answer!.transcript, measures: describeMeasures(measures.get(t.id)!),
+    })));
+
+    const messages: ChatMessage[] = [{ role: 'user', content: prompt }];
+    let parsed = await this.ask(messages, interview.id);
+    let problems = this.validate(parsed, byId);
+    if (problems.length > 0) {
+      messages.push({ role: 'assistant', content: JSON.stringify(parsed.raw) }, { role: 'user', content: `Fix these problems and reply with the full corrected JSON:\n- ${problems.join('\n- ')}` });
+      parsed = await this.ask(messages, interview.id);
+      problems = this.validate(parsed, byId);
+    }
+
+    const llmAnswers = new Map(parsed.answers.map((a) => [a.id, a]));
+    const quality: Record<string, number> = {};
+    const answers: AnswerFeedback[] = turns.map((t, i) => {
+      const a = llmAnswers.get(ids[i]!);
+      const transcript = t.answer!.transcript;
+      const rambQuote = a?.ramblingQuote && quoteAppearsIn(a.ramblingQuote, transcript) ? a.ramblingQuote : null;
+      const m = measureAnswer(t.answer!, {
+        flagged: !!a?.rambling, quote: rambQuote ?? (a?.rambling ? representativeQuote(transcript) : null), reason: a?.ramblingReason ?? null,
+      });
+      if (a?.quality) quality[t.id] = a.quality;
+      const quote = a && quoteAppearsIn(a.quote, transcript) ? a.quote : representativeQuote(transcript);
+      return { turnId: t.id, note: a?.note || 'No note could be written for this answer.', quotes: [quote], measures: m };
+    });
+
+    const llmFixes = parsed.fixes.filter((f) => byId.has(f.id)).map((f) => ({ turnId: byId.get(f.id)!.id, text: f.fix }));
+    const fixes = dedupe([...llmFixes, ...ruleFixes(turns, new Map(answers.map((a) => [a.turnId, a.measures])))]).slice(0, 3);
+    return { answers, fixes, quality, promptVersion: this.promptVersion, model: `${this.llm.provider}/${this.llm.model}` };
+  }
+
+  private async ask(messages: ChatMessage[], interviewId: string) {
+    const res = await this.llm.complete({
+      system: analyzerSystem(), messages, json: true, maxTokens: 2500, temperature: 0.2,
+      meta: { step: 'report', interviewId, promptVersion: this.promptVersion },
+    });
+    let raw: Record<string, unknown>;
+    try { raw = parseJsonObject(res.text); } catch { raw = {}; }
+    const answers: LlmAnswer[] = (Array.isArray(raw.answers) ? raw.answers : []).map((a: Record<string, unknown>) => ({
+      id: String(a.id ?? ''), note: String(a.note ?? '').trim(), quote: String(a.quote ?? ''),
+      quality: typeof a.quality === 'number' && a.quality >= 1 && a.quality <= 5 ? a.quality : null,
+      rambling: a.rambling === true, ramblingQuote: typeof a.rambling_quote === 'string' ? a.rambling_quote : null,
+      ramblingReason: typeof a.rambling_reason === 'string' ? a.rambling_reason : null,
+    }));
+    const fixes = (Array.isArray(raw.fixes) ? raw.fixes : []).map((f: Record<string, unknown>) => ({ id: String(f.id ?? ''), fix: String(f.fix ?? '').trim() })).filter((f) => f.fix);
+    return { raw, answers, fixes };
+  }
+
+  private validate(p: { answers: LlmAnswer[]; fixes: { id: string; fix: string }[] }, byId: Map<string, Turn>): string[] {
+    const problems: string[] = [];
+    for (const [id, t] of byId) {
+      const a = p.answers.find((x) => x.id === id);
+      if (!a) { problems.push(`missing entry for ${id}`); continue; }
+      if (!a.note) problems.push(`${id} has no note`);
+      if (!quoteAppearsIn(a.quote, t.answer!.transcript)) problems.push(`${id} quote "${a.quote}" is not word for word from its transcript`);
+    }
+    if (p.fixes.length !== 3) problems.push(`there must be exactly 3 fixes, got ${p.fixes.length}`);
+    for (const f of p.fixes) if (!byId.has(f.id)) problems.push(`fix refers to unknown answer "${f.id}"`);
+    return problems;
+  }
+}
+
+export { normalizeForQuote };

@@ -1,0 +1,202 @@
+// Domain model. Plain data only: no I/O, no framework. Everything that is
+// saved is one of these shapes, so a saved interview is a complete trace.
+
+export type Role = 'user' | 'team' | 'instructor';
+
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  /** Stable id from the identity provider (Google `sub`), or a dev/agent id. */
+  subject: string;
+  createdAt: string;
+  noticeAcceptedAt: string | null;
+}
+
+export type InterviewLength = 'short' | 'standard';
+export const MAIN_QUESTIONS: Record<InterviewLength, number> = { short: 3, standard: 5 };
+
+export type InterviewStatus = 'in_progress' | 'completed' | 'ended_early' | 'failed';
+
+/** Which strategies produced this interview: needed to compare runs later. */
+export interface StrategyStamp {
+  interviewer: string;
+  llm: string;
+  stt: string;
+  analyzer?: string;
+}
+
+export interface Interview {
+  id: string;
+  ownerId: string;
+  targetRole: string | null;
+  length: InterviewLength;
+  status: InterviewStatus;
+  startedAt: string;
+  endedAt: string | null;
+  lastActivityAt: string;
+  deletedByUser: boolean;
+  failureReason: string | null;
+  strategies: StrategyStamp;
+}
+
+export type TurnKind = 'question' | 'follow_up';
+
+export interface Word {
+  text: string;
+  startMs: number;
+  endMs: number;
+  /** Set when the speech-to-text provider itself tagged it as a disfluency. */
+  filler?: boolean;
+}
+
+export interface Answer {
+  transcript: string;
+  words: Word[];
+  audioKey: string | null;
+  audioMime: string | null;
+  /** Question end → first word. Null when there are no word timings. */
+  timeToStartMs: number | null;
+  /** First word → Done answering. */
+  answerLengthMs: number | null;
+  /** Whole recording. */
+  durationMs: number | null;
+  submittedAt: string;
+  /** Whether the turn hit the 3:00 limit rather than Done answering. */
+  timedOut: boolean;
+}
+
+export interface Turn {
+  id: string;
+  interviewId: string;
+  /** 0-based order within the interview. */
+  index: number;
+  kind: TurnKind;
+  /** 0-based index of the main question this turn belongs to. */
+  mainIndex: number;
+  prompt: string;
+  askedAt: string;
+  answer: Answer | null;
+}
+
+export interface FillerHit {
+  phrase: string;
+  /** Index into the transcript string. */
+  offset: number;
+  startMs: number | null;
+  endMs: number | null;
+}
+
+export interface Measures {
+  fillerCount: number;
+  fillerPerMinute: number | null;
+  fillers: FillerHit[];
+  answerLengthMs: number | null;
+  timeToStartMs: number | null;
+  rambling: { flagged: boolean; quote: string | null; reason: string | null };
+  flags: {
+    fillers: boolean;
+    tooShort: boolean;
+    tooLong: boolean;
+    slowStart: boolean;
+    rambling: boolean;
+  };
+}
+
+export interface AnswerFeedback {
+  turnId: string;
+  /** How well it answered the question. */
+  note: string;
+  /** Verbatim transcript excerpts the note refers to (at least one). */
+  quotes: string[];
+  measures: Measures;
+}
+
+export interface Fix {
+  turnId: string;
+  text: string;
+}
+
+export type ReportStatus = 'ready' | 'failed';
+
+export interface Report {
+  id: string;
+  interviewId: string;
+  createdAt: string;
+  status: ReportStatus;
+  analyzer: string;
+  promptVersion: string;
+  model: string | null;
+  answers: AnswerFeedback[];
+  fixes: Fix[];
+  error: string | null;
+}
+
+// ---- Grades: one shape for every judgement, human or machine -------------
+
+export type GradeSource = 'rule' | 'ai' | 'user' | 'team';
+
+export type GradeTarget =
+  | { kind: 'interview' }
+  | { kind: 'turn'; turnId: string }
+  | { kind: 'span'; turnId: string; startMs: number | null; endMs: number | null; text?: string }
+  | { kind: 'report'; reportId: string }
+  | { kind: 'fix'; reportId: string; index: number }
+  | { kind: 'note'; reportId: string; turnId: string };
+
+export interface Grade {
+  id: string;
+  interviewId: string;
+  target: GradeTarget;
+  source: GradeSource;
+  /** Account id for people; strategy/model id for machines. */
+  author: string;
+  /** e.g. usefulness, filler_count, filler, answer_length_ms, rambling, quality. */
+  metric: string;
+  score: number | null;
+  label: string | null;
+  comment: string | null;
+  reportId: string | null;
+  createdAt: string;
+}
+
+// ---- Logs and events -----------------------------------------------------
+
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech';
+
+export interface AiCall {
+  id: string;
+  interviewId: string | null;
+  step: AiStep;
+  provider: string;
+  model: string;
+  promptVersion: string | null;
+  input: string;
+  output: string;
+  ms: number;
+  costUsd: number | null;
+  error: string | null;
+  createdAt: string;
+}
+
+/** Timestamped client or server event: the raw timeline of a trace. */
+export interface TraceEvent {
+  id: string;
+  interviewId: string;
+  at: string;
+  type: string;
+  turnId: string | null;
+  data: Record<string, unknown>;
+}
+
+/** Everything about one interview: what gets exported and replayed. */
+export interface Trace {
+  interview: Interview;
+  owner: Pick<Account, 'id' | 'email' | 'name'>;
+  turns: Turn[];
+  reports: Report[];
+  grades: Grade[];
+  aiCalls: AiCall[];
+  events: TraceEvent[];
+}

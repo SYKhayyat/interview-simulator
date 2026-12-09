@@ -1,0 +1,93 @@
+// Decorators: wrap any strategy to add logging or retries without the
+// strategy knowing. This is how every AI call lands in the AI call log.
+import { errorMessage } from './errors.ts';
+import type {
+  AudioInput, CallMeta, LlmRequest, LlmResponse, LlmStrategy, SpeechAudio, SttStrategy, Transcription, TtsStrategy,
+} from './ports.ts';
+import type { AiCall } from './types.ts';
+
+export type AiCallSink = (call: Omit<AiCall, 'id' | 'createdAt'>) => Promise<void>;
+
+const MAX_LOGGED = 20_000;
+const clip = (s: string) => (s.length > MAX_LOGGED ? `${s.slice(0, MAX_LOGGED)}…[${s.length - MAX_LOGGED} more chars]` : s);
+
+async function timed<T>(fn: () => Promise<T>): Promise<{ value?: T; error?: unknown; ms: number }> {
+  const t0 = Date.now();
+  try {
+    return { value: await fn(), ms: Date.now() - t0 };
+  } catch (error) {
+    return { error, ms: Date.now() - t0 };
+  }
+}
+
+export function loggedLlm(inner: LlmStrategy, sink: AiCallSink): LlmStrategy {
+  return {
+    provider: inner.provider,
+    model: inner.model,
+    async complete(req: LlmRequest): Promise<LlmResponse> {
+      const r = await timed(() => inner.complete(req));
+      const meta: CallMeta = req.meta ?? { step: 'question', interviewId: null, promptVersion: null };
+      await sink({
+        interviewId: meta.interviewId, step: meta.step, provider: inner.provider, model: inner.model,
+        promptVersion: meta.promptVersion,
+        input: clip(JSON.stringify({ system: req.system, messages: req.messages })),
+        output: clip(r.value?.text ?? ''), ms: r.ms, costUsd: r.value?.costUsd ?? null,
+        error: r.error === undefined ? null : errorMessage(r.error),
+      }).catch(() => {});
+      if (r.error !== undefined) throw r.error;
+      return r.value!;
+    },
+  };
+}
+
+export function loggedStt(inner: SttStrategy, sink: AiCallSink): SttStrategy {
+  return {
+    provider: inner.provider, model: inner.model, keepsFillers: inner.keepsFillers,
+    async transcribe(audio: AudioInput, meta?: CallMeta): Promise<Transcription> {
+      const r = await timed(() => inner.transcribe(audio, meta));
+      await sink({
+        interviewId: meta?.interviewId ?? null, step: 'transcription', provider: inner.provider, model: inner.model,
+        promptVersion: null, input: `${audio.mime}, ${audio.bytes.byteLength} bytes`,
+        output: clip(r.value ? JSON.stringify({ transcript: r.value.transcript, words: r.value.words.length, durationMs: r.value.durationMs }) : ''),
+        ms: r.ms, costUsd: r.value?.costUsd ?? null, error: r.error === undefined ? null : errorMessage(r.error),
+      }).catch(() => {});
+      if (r.error !== undefined) throw r.error;
+      return r.value!;
+    },
+  };
+}
+
+export function loggedTts(inner: TtsStrategy, sink: AiCallSink): TtsStrategy {
+  return {
+    provider: inner.provider, model: inner.model,
+    async synthesize(text: string, meta?: CallMeta): Promise<SpeechAudio> {
+      const r = await timed(() => inner.synthesize(text, meta));
+      await sink({
+        interviewId: meta?.interviewId ?? null, step: 'speech', provider: inner.provider, model: inner.model,
+        promptVersion: null, input: clip(text), output: r.value ? `${r.value.mime}, ${r.value.bytes.byteLength} bytes` : '',
+        ms: r.ms, costUsd: r.value?.costUsd ?? null, error: r.error === undefined ? null : errorMessage(r.error),
+      }).catch(() => {});
+      if (r.error !== undefined) throw r.error;
+      return r.value!;
+    },
+  };
+}
+
+/** Runs `fn`, and once more if it throws (the spec's "retry once"). */
+export async function retryOnce<T>(fn: () => Promise<T>, onRetry?: (e: unknown) => void): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    onRetry?.(e);
+    return await fn();
+  }
+}
+
+/** Gives up on a call that takes too long. */
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    p.finally(() => clearTimeout(timer)),
+    new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)}s`)), ms); }),
+  ]);
+}

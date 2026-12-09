@@ -1,0 +1,94 @@
+// Prompts are versioned data. A saved report records the version that made
+// it, so a new prompt can be replayed over old interviews and compared.
+import type { Interview, Turn } from './types.ts';
+
+export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v1';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v1';
+
+export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
+  const role = i.targetRole?.trim() ? `The candidate is preparing for: "${i.targetRole.trim()}". Fit every question to that role.` : 'No target role was given: ask questions that suit a student or new graduate applying for an internship or first job.';
+  return [
+    'You are a balanced, businesslike interviewer running a spoken behavioral interview.',
+    role,
+    `The interview has ${mainQuestions} main behavioral questions, each followed by one or two follow-ups.`,
+    'Rules:',
+    '- Ask about real past situations (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). Never repeat a topic already covered.',
+    '- A follow-up MUST refer to something specific the candidate just said: reuse their exact name, number, tool, or detail.',
+    '- Probe what is missing: their own actions ("I" not "we"), the result, numbers, what they learned.',
+    '- Your words are read aloud: one or two short sentences, plain spoken English, no lists, no markdown, no emojis.',
+    '- Give no feedback, scores or praise beyond a brief neutral acknowledgement such as "Thanks." or "Got it."',
+    '- Reply with JSON only, exactly the shape you are asked for.',
+  ].join('\n');
+}
+
+export function transcriptForPrompt(turns: Turn[]): string {
+  if (turns.length === 0) return '(the interview has not started)';
+  return turns
+    .map((t) => `Interviewer (${t.kind === 'question' ? `main question ${t.mainIndex + 1}` : 'follow-up'}): ${t.prompt}\nCandidate: ${t.answer?.transcript ?? '(no answer)'}`)
+    .join('\n\n');
+}
+
+export type InterviewerAsk = 'first_question' | 'follow_up' | 'follow_up_or_next' | 'follow_up_or_end' | 'next_question';
+
+export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumber: number, mainQuestions: number): string {
+  const history = `Interview so far:\n${transcriptForPrompt(turns)}\n\n`;
+  switch (ask) {
+    case 'first_question':
+      return 'Open the interview: greet the candidate in one short sentence, then ask main question 1.\nReply as {"question": "..."}';
+    case 'follow_up':
+      return `${history}Ask a follow-up about the candidate's last answer.\nReply as {"follow_up": "..."}`;
+    case 'follow_up_or_next':
+      return `${history}Decide: ask a second follow-up only if the last answer left something important unclear (missing result, missing personal action, vague claim). Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."}`;
+    case 'follow_up_or_end':
+      return `${history}This was the last main question. Decide: ask a second follow-up only if the last answer left something important unclear. Otherwise reply that the interview is over.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
+    case 'next_question':
+      return `${history}Move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\nReply as {"question": "..."}`;
+  }
+}
+
+export interface AnalyzerAnswerInput {
+  id: string;
+  question: string;
+  transcript: string;
+  measures: string;
+}
+
+export function analyzerSystem(): string {
+  return [
+    'You are an expert interview coach writing a feedback report for a mock behavioral interview a candidate just did by voice.',
+    'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
+    'Rules:',
+    '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
+    '- "rambling" is true only if the answer repeats a point or never reaches a result; then rambling_quote is the words where it happens.',
+    '- quality is 1 (did not answer) to 5 (excellent, complete STAR with a measurable result).',
+    '- Exactly 3 fixes, ordered by impact. Each fix is concrete (what to do differently next time) and names the answer it comes from by id.',
+    '- Reply with JSON only.',
+  ].join('\n');
+}
+
+export function analyzerUser(role: string | null, answers: AnalyzerAnswerInput[]): string {
+  const body = answers
+    .map((a) => `### ${a.id}\nQuestion: ${a.question}\nTranscript: ${a.transcript}\nMeasured: ${a.measures}`)
+    .join('\n\n');
+  return [
+    `Target role: ${role?.trim() || 'not given'}`,
+    '',
+    body,
+    '',
+    'Reply with exactly this shape:',
+    '{"answers": [{"id": "A1", "note": "one or two sentences on how well it answered the question", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}',
+    `There must be one entry in "answers" for each of: ${answers.map((a) => a.id).join(', ')}.`,
+  ].join('\n');
+}
+
+/** Pulls the first JSON object out of a model reply (tolerates code fences and chatter). */
+export function parseJsonObject(text: string): Record<string, unknown> {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const src = fenced ? fenced[1]! : text;
+  const start = src.indexOf('{');
+  const end = src.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('reply contained no JSON object');
+  const parsed: unknown = JSON.parse(src.slice(start, end + 1));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('reply was not a JSON object');
+  return parsed as Record<string, unknown>;
+}

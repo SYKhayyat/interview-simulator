@@ -1,0 +1,48 @@
+// Deterministic offline LLM. Understands the interviewer and analyzer prompts
+// well enough to drive a full interview and a valid report with no network.
+import { type LlmRequest, type LlmResponse, type LlmStrategy, QUESTION_BANK, representativeQuote } from '@isim/core';
+
+export class MockLlm implements LlmStrategy {
+  readonly provider = 'mock';
+  readonly model = 'mock-1';
+  readonly calls: LlmRequest[] = [];
+  constructor(private readonly opts: { failTimes?: number; delayMs?: number } = {}) {}
+
+  async complete(req: LlmRequest): Promise<LlmResponse> {
+    this.calls.push(req);
+    if (this.opts.delayMs) await new Promise((r) => setTimeout(r, this.opts.delayMs));
+    if (this.opts.failTimes && this.opts.failTimes > 0) { this.opts.failTimes--; throw new Error('mock failure'); }
+    const last = req.messages[req.messages.length - 1]?.content ?? '';
+    return { text: JSON.stringify(this.reply(last, req)), inputTokens: last.length / 4, outputTokens: 50, costUsd: 0 };
+  }
+
+  private reply(prompt: string, req: LlmRequest): unknown {
+    const n = Number(prompt.match(/main question (\d+) of/)?.[1] ?? 1);
+    const q = QUESTION_BANK[(n - 1) % QUESTION_BANK.length]!;
+    if (prompt.startsWith('Open the interview')) return { question: `Thanks for joining. ${QUESTION_BANK[0]}` };
+    if (prompt.includes('Reply as {"follow_up"')) return { follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
+    if (prompt.includes('{"decision": "end"}')) return { decision: 'end' };
+    if (prompt.includes('"decision": "next"')) return { decision: 'next', question: `Thanks. Next: ${q}` };
+    if (prompt.includes('Reply as {"question"')) return { question: `Thanks. Next: ${q}` };
+    if (prompt.includes('Fix these problems')) return this.report(String(req.messages[0]?.content ?? ''));
+    return this.report(prompt);
+  }
+
+  private report(prompt: string) {
+    const blocks = [...prompt.matchAll(/### (A\d+)\nQuestion: .*\nTranscript: (.*)\n/g)];
+    const answers = blocks.map(([, id, transcript]) => ({
+      id, note: 'The answer addresses the question but the result could be more concrete.',
+      quote: representativeQuote(transcript ?? ''), quality: 3, rambling: false, rambling_quote: null, rambling_reason: null,
+    }));
+    const ids = answers.map((a) => a.id);
+    const pick = (i: number) => ids[i % Math.max(ids.length, 1)] ?? 'A1';
+    return {
+      answers,
+      fixes: [
+        { id: pick(0), fix: 'End with a measurable result: say what changed and by how much.' },
+        { id: pick(1), fix: 'Say "I" for your own actions so the interviewer knows what you did.' },
+        { id: pick(2), fix: 'Open with one sentence of context, then go straight to what you did.' },
+      ],
+    };
+  }
+}
