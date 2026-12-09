@@ -1,0 +1,222 @@
+// Browser media: microphone, level meter, recording, speech out, live
+// transcript. Each piece degrades on its own: no live transcript still
+// records, no speech voice still shows the question.
+
+export interface Support {
+  /** Can record at all (required). */
+  record: boolean;
+  /** Live transcript preview (optional). */
+  liveTranscript: boolean;
+  /** Browser voice for questions (optional). */
+  speech: boolean;
+  secure: boolean;
+}
+
+export function support(): Support {
+  const w = window as unknown as Record<string, unknown>;
+  return {
+    record: !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined',
+    liveTranscript: !!(w.SpeechRecognition || w.webkitSpeechRecognition),
+    speech: 'speechSynthesis' in window,
+    secure: window.isSecureContext,
+  };
+}
+
+// ---- Microphone (one stream for the whole session) -----------------------
+
+export type MicProblem = 'blocked' | 'missing' | 'in_use' | 'insecure' | 'unsupported' | 'unknown';
+
+export class MicError extends Error {
+  constructor(readonly problem: MicProblem, message: string) { super(message); }
+}
+
+let stream: MediaStream | null = null;
+
+export async function microphone(): Promise<MediaStream> {
+  if (stream && stream.getAudioTracks().some((t) => t.readyState === 'live')) return stream;
+  if (!window.isSecureContext) throw new MicError('insecure', 'The microphone only works over HTTPS.');
+  if (!navigator.mediaDevices?.getUserMedia) throw new MicError('unsupported', 'This browser cannot record audio.');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    return stream;
+  } catch (e) {
+    const name = (e as DOMException)?.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') throw new MicError('blocked', 'Microphone access is blocked.');
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') throw new MicError('missing', 'No microphone was found.');
+    if (name === 'NotReadableError' || name === 'AbortError') throw new MicError('in_use', 'The microphone is in use by another app.');
+    throw new MicError('unknown', `The microphone could not start (${name ?? 'unknown error'}).`);
+  }
+}
+
+export function releaseMicrophone(): void {
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+}
+
+/** Calls `onLevel` (0..1) about 30 times a second until stopped. */
+export function levelMeter(s: MediaStream, onLevel: (level: number) => void): () => void {
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new Ctx();
+  const src = ctx.createMediaStreamSource(s);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  src.connect(analyser);
+  const buf = new Uint8Array(analyser.fftSize);
+  let raf = 0;
+  const tick = () => {
+    analyser.getByteTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) { const x = (v - 128) / 128; sum += x * x; }
+    onLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4));
+    raf = requestAnimationFrame(tick);
+  };
+  void ctx.resume().then(tick);
+  return () => { cancelAnimationFrame(raf); src.disconnect(); void ctx.close(); };
+}
+
+// ---- Recording -------------------------------------------------------------
+
+function pickMime(): string {
+  for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+    if (MediaRecorder.isTypeSupported?.(m)) return m;
+  }
+  return '';
+}
+
+export interface Recording { blob: Blob; ms: number }
+
+export class Recorder {
+  private rec: MediaRecorder | null = null;
+  private chunks: Blob[] = [];
+  private startedAt = 0;
+
+  start(s: MediaStream): void {
+    const mime = pickMime();
+    this.chunks = [];
+    this.rec = new MediaRecorder(s, mime ? { mimeType: mime, audioBitsPerSecond: 48_000 } : undefined);
+    this.rec.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
+    this.rec.start(1000);
+    this.startedAt = performance.now();
+  }
+
+  get elapsedMs(): number { return this.rec ? performance.now() - this.startedAt : 0; }
+
+  stop(): Promise<Recording> {
+    const rec = this.rec;
+    if (!rec) return Promise.reject(new Error('Not recording.'));
+    const ms = this.elapsedMs;
+    this.rec = null;
+    return new Promise((resolve) => {
+      rec.onstop = () => resolve({ blob: new Blob(this.chunks, { type: rec.mimeType || 'audio/webm' }), ms });
+      if (rec.state !== 'inactive') rec.stop(); else rec.onstop(new Event('stop'));
+    });
+  }
+
+  cancel(): void {
+    if (this.rec && this.rec.state !== 'inactive') { this.rec.onstop = null; this.rec.stop(); }
+    this.rec = null;
+  }
+}
+
+// ---- Speech out ------------------------------------------------------------
+
+let voice: SpeechSynthesisVoice | null = null;
+function pickVoice(): SpeechSynthesisVoice | null {
+  if (voice) return voice;
+  const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
+  voice = voices.find((v) => /natural|neural|google us|samantha|aria|jenny/i.test(v.name)) ?? voices.find((v) => v.lang === 'en-US') ?? voices[0] ?? null;
+  return voice;
+}
+if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { voice = null; pickVoice(); };
+
+let audioEl: HTMLAudioElement | null = null;
+
+/**
+ * Speaks text and resolves when done. Never rejects: a broken voice must not
+ * block the interview, so it resolves after a time limit instead.
+ */
+export function speak(text: string, opts: { server?: () => Promise<Blob> } = {}): Promise<{ ok: boolean }> {
+  const limit = 4000 + text.length * 90;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ ok }); } };
+    const timer = setTimeout(() => done(false), limit);
+
+    if (opts.server) {
+      opts.server().then((blob) => {
+        audioEl = new Audio(URL.createObjectURL(blob));
+        audioEl.onended = () => done(true);
+        audioEl.onerror = () => done(false);
+        return audioEl.play();
+      }).catch(() => done(false));
+      return;
+    }
+    if (typeof speechSynthesis === 'undefined') return done(false);
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) u.voice = v;
+    u.rate = 1;
+    u.onend = () => done(true);
+    u.onerror = () => done(false);
+    speechSynthesis.speak(u);
+  });
+}
+
+export function stopSpeaking(): void {
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  if (audioEl) { audioEl.pause(); audioEl.dispatchEvent(new Event('ended')); audioEl = null; }
+}
+
+// ---- Live transcript (preview only; the server transcript is the record) ---
+
+interface SR {
+  continuous: boolean; interimResults: boolean; lang: string;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null;
+  start(): void; stop(): void; abort(): void;
+}
+
+/**
+ * Continuous recognition that restarts itself: browsers stop listening after
+ * a silence, and a pause must never lose the rest of the answer (spec I2).
+ */
+export class LiveTranscript {
+  private sr: SR | null = null;
+  private finalText = '';
+  private running = false;
+
+  constructor(private readonly onText: (text: string) => void) {}
+
+  start(): boolean {
+    const w = window as unknown as Record<string, new () => SR>;
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) return false;
+    this.finalText = '';
+    this.running = true;
+    const sr = new Ctor();
+    sr.continuous = true;
+    sr.interimResults = true;
+    sr.lang = 'en-US';
+    sr.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i]!;
+        if (r.isFinal) this.finalText += `${r[0]!.transcript.trim()} `;
+        else interim += r[0]!.transcript;
+      }
+      this.onText((this.finalText + interim).trim());
+    };
+    sr.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.running = false; };
+    sr.onend = () => { if (this.running) { try { sr.start(); } catch { /* already started */ } } };
+    this.sr = sr;
+    try { sr.start(); } catch { return false; }
+    return true;
+  }
+
+  stop(): void {
+    this.running = false;
+    try { this.sr?.abort(); } catch { /* ignore */ }
+    this.sr = null;
+  }
+}

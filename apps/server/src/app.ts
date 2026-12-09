@@ -89,6 +89,8 @@ export function createApp(d: AppDeps) {
     return c.json({ account });
   });
 
+  app.get('/auth/config', (c) => c.json({ google: !!d.google, dev: d.devAuth }));
+
   app.post('/auth/logout', async (c) => {
     const token = getCookie(c, SESSION);
     if (token) await d.repo.deleteSession(token);

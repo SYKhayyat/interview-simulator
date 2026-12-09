@@ -1,0 +1,92 @@
+// Model layer: the only place that talks to the server. Every screen goes
+// through these functions, so the HTTP shape lives in one file.
+import type {
+  Account, AiCall, Grade, Interview, InterviewLength, Report, Trace, TraceEvent, Turn,
+} from '@isim/core';
+
+export type { Account, AiCall, Grade, Interview, Report, Trace, TraceEvent, Turn };
+
+export interface CapStatus { exempt: boolean; limit: number; used: number; remaining: number; resetsAt: string }
+export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
+export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
+export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
+export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
+export interface TeamRow { interview: Interview; owner: { id: string; email: string; name: string }; rating: number | null; costUsd: number }
+export interface TeamSummary { started: number; completed: number; failed: number; endedEarly: number; averageRating: number | null; averageCostUsd: number | null }
+
+/** A failed request, with the server's error code (see DomainError). */
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly details: Record<string, unknown> | null = null) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: { 'x-requested-with': 'isim' }, credentials: 'same-origin' };
+  if (body instanceof FormData) init.body = body;
+  else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    (init.headers as Record<string, string>)['content-type'] = 'application/json';
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    throw new ApiError(0, 'network', 'Could not reach the server. Check your connection and try again.');
+  }
+  const type = res.headers.get('content-type') ?? '';
+  const data = type.startsWith('application/json') ? await res.json().catch(() => null) : null;
+  if (!res.ok) {
+    const e = data?.error;
+    throw new ApiError(res.status, e?.code ?? 'http', e?.message ?? `The server answered ${res.status}.`, e?.details ?? null);
+  }
+  return data as T;
+}
+
+export const api = {
+  authConfig: () => request<{ google: boolean; dev: boolean }>('GET', '/auth/config'),
+  devSignIn: (email: string, name: string) => request<{ account: Account }>('POST', '/auth/dev', { email, name }),
+  signOut: () => request<{ ok: true }>('POST', '/auth/logout'),
+
+  me: () => request<Me>('GET', '/api/me'),
+  acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
+
+  start: (opts: { targetRole: string; length: InterviewLength }) =>
+    request<{ interview: Interview; turn: Turn; cap: CapStatus }>('POST', '/api/interviews', opts),
+  history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
+  view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),
+  remove: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}`),
+
+  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean }) => {
+    const f = new FormData();
+    f.set('turnId', a.turnId);
+    f.set('recordingMs', String(Math.round(a.recordingMs)));
+    f.set('timedOut', String(a.timedOut));
+    f.set('audio', a.audio, `answer.${a.audio.type.includes('mp4') ? 'mp4' : a.audio.type.includes('ogg') ? 'ogg' : 'webm'}`);
+    return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f);
+  },
+  end: (id: string) => request<{ interview: Interview }>('POST', `/api/interviews/${encodeURIComponent(id)}/end`),
+  report: (id: string, force = false) => request<{ report: Report }>('POST', `/api/interviews/${encodeURIComponent(id)}/report`, { force }),
+  rate: (id: string, score: number, comment: string) =>
+    request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
+  audioUrl: (id: string, turnId: string) => `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/audio`,
+  tts: async (text: string): Promise<Blob> => {
+    const res = await fetch('/api/tts', {
+      method: 'POST', headers: { 'x-requested-with': 'isim', 'content-type': 'application/json' }, body: JSON.stringify({ text }),
+    });
+    if (!res.ok) throw new ApiError(res.status, 'tts', 'Server speech failed.');
+    return res.blob();
+  },
+
+  /** Fire-and-forget timeline event; never blocks or fails the interview. */
+  event: (id: string, type: string, turnId?: string | null, data?: Record<string, unknown>) => {
+    request('POST', `/api/interviews/${encodeURIComponent(id)}/events`, { type, turnId: turnId ?? null, data }).catch(() => {});
+  },
+
+  teamRows: () => request<{ rows: TeamRow[] }>('GET', '/api/team/interviews'),
+  teamSummary: () => request<TeamSummary>('GET', '/api/team/summary'),
+  trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
+  exportUrl: '/api/team/export',
+};
+
+export const isStaff = (a: Account | null | undefined) => a?.role === 'team' || a?.role === 'instructor';

@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'preact/hooks';
+import { api, ApiError } from '../api.ts';
+import { ErrorBox, Link, Wave } from '../components.tsx';
+
+export function SignIn(props: { onSignedIn: () => Promise<void> }) {
+  const [cfg, setCfg] = useState<{ google: boolean; dev: boolean } | null>(null);
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(
+    new URLSearchParams(location.search).get('signin') === 'failed' ? 'Google sign-in did not finish. Please try again.' : null,
+  );
+
+  useEffect(() => { api.authConfig().then(setCfg).catch(() => setCfg({ google: true, dev: false })); }, []);
+
+  const dev = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.devSignIn(email.trim(), '');
+      history.replaceState(null, '', location.pathname);
+      await props.onSignedIn();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Sign-in failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div class="card narrow signin">
+      <Wave active bars={16} />
+      <h1>Practice a behavioral interview, out loud</h1>
+      <p class="muted">
+        Answer by voice, take your time to think, and get a report on your answers, filler words and timing.
+      </p>
+      {error && <ErrorBox message={error} />}
+      {cfg?.google !== false && (
+        <a class="btn btn-primary btn-block btn-google" href="/auth/google">
+          <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
+            <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+            <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+            <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+            <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+          </svg>
+          Sign in with Google
+        </a>
+      )}
+      {cfg?.google === false && !cfg.dev && <ErrorBox message="Sign-in is not configured on this server yet." />}
+      {cfg?.dev && (
+        <form class="dev-signin" onSubmit={dev}>
+          <p class="muted small">Local testing sign-in (off in production)</p>
+          <div class="row">
+            <input type="email" required placeholder="any@email.test" value={email} aria-label="Email"
+              onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
+            <button class="btn" disabled={busy}>Sign in</button>
+          </div>
+        </form>
+      )}
+      <p class="muted small">Any Google account works. <Link to="/help">How it works</Link></p>
+    </div>
+  );
+}

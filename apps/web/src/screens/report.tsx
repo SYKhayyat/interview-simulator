@@ -1,0 +1,280 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { type AnswerFeedback, type Measures, turnLabels } from '@isim/core';
+import { api, ApiError, isStaff, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
+import { ErrorBox, Link, Loading, Spinner, Tile } from '../components.tsx';
+import { dateTime, duration, seconds, STATUS_LABEL, usd } from '../lib/format.ts';
+import { useSession } from '../session.ts';
+
+type ReportLoad = { kind: 'none' } | { kind: 'generating'; since: number } | { kind: 'error'; message: string; retry: boolean };
+
+export function ReportScreen(props: { id: string }) {
+  const { me } = useSession();
+  const [view, setView] = useState<InterviewView | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [rl, setRl] = useState<ReportLoad>({ kind: 'none' });
+  const [, tick] = useState(0);
+  const staff = isStaff(me.account);
+
+  const generate = async (force: boolean) => {
+    setRl({ kind: 'generating', since: Date.now() });
+    try {
+      const { report } = await api.report(props.id, force);
+      setView((v) => (v ? { ...v, report } : v));
+      setRl(report.status === 'failed'
+        ? { kind: 'error', message: 'The report could not be produced this time. Your interview is saved.', retry: true }
+        : { kind: 'none' });
+    } catch (e) {
+      const noAnswers = e instanceof ApiError && e.code === 'conflict';
+      setRl({ kind: 'error', message: e instanceof ApiError ? e.message : 'The report could not be produced.', retry: !noAnswers });
+    }
+  };
+
+  useEffect(() => {
+    api.view(props.id).then((v) => {
+      setView(v);
+      if (v.interview.status !== 'in_progress' && (!v.report || v.report.status === 'failed') && v.turns.some((t) => t.answer)) {
+        if (v.report?.status === 'failed') setRl({ kind: 'error', message: 'The report could not be produced last time. Your interview is saved.', retry: true });
+        else void generate(false);
+      }
+    }).catch((e) => setLoadError(e instanceof ApiError ? e.message : 'Could not load the interview.'));
+  }, [props.id]);
+
+  useEffect(() => {
+    if (rl.kind !== 'generating') return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [rl.kind]);
+
+  if (loadError) return <div class="narrow"><ErrorBox message={loadError} /><p><Link to="/history">Back to History</Link></p></div>;
+  if (!view) return <Loading />;
+
+  const { interview, turns, report } = view;
+  const answered = turns.filter((t) => t.answer);
+  const owner = interview.ownerId === me.account.id;
+  const labels = turnLabels(turns);
+
+  return (
+    <div class="report">
+      <div class="report-head">
+        <div>
+          <h1>Interview report</h1>
+          <p class="muted">
+            {dateTime(interview.startedAt)} · {interview.targetRole ?? 'No target role'} · {interview.length === 'short' ? 'Short' : 'Standard'} ·{' '}
+            <span class={`status status-${interview.status}`}>{STATUS_LABEL[interview.status]}</span>
+            {interview.deletedByUser && <span class="status status-deleted">Removed by user</span>}
+          </p>
+        </div>
+        <Link to={staff && !owner ? '/team' : '/history'} class="btn">Back</Link>
+      </div>
+
+      {interview.status === 'in_progress' && owner && (
+        <div class="alert">This interview is still in progress. <Link to={`/interviews/${interview.id}/live`}>Continue it</Link></div>
+      )}
+      {interview.status === 'failed' && (
+        <div class="alert alert-error">This interview failed: {interview.failureReason ?? 'an AI service did not respond'}. It does not count toward the daily limit.</div>
+      )}
+      {interview.status !== 'in_progress' && answered.length === 0 && (
+        <div class="alert">No answers were recorded in this interview, so there is no report.</div>
+      )}
+
+      {rl.kind === 'generating' && (
+        <div class="card center-block" role="status">
+          <Spinner /> Writing your report… {Math.round((Date.now() - rl.since) / 1000)} s
+          <p class="muted small">This usually takes 10–30 seconds.</p>
+        </div>
+      )}
+      {rl.kind === 'error' && (
+        <ErrorBox message={rl.message} onRetry={rl.retry ? () => void generate(true) : undefined} />
+      )}
+
+      {report?.status === 'ready' && rl.kind !== 'generating' && (
+        <>
+          <section class="card fixes">
+            <h2>Top 3 things to fix</h2>
+            <ol>
+              {report.fixes.map((f) => (
+                <li><a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}</li>
+              ))}
+            </ol>
+          </section>
+
+          <h2 class="section-title">Your answers</h2>
+          {answered.map((t, i) => {
+            const fb = report.answers.find((a) => a.turnId === t.id);
+            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} open={i === 0} keepsFillers={me.config.sttKeepsFillers} />;
+          })}
+
+          {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
+        </>
+      )}
+
+      {report?.status !== 'ready' && rl.kind !== 'generating' && answered.length > 0 && (
+        <>
+          <h2 class="section-title">Your answers</h2>
+          {answered.map((t, i) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} open={i === 0} keepsFillers={me.config.sttKeepsFillers} />)}
+        </>
+      )}
+
+      {staff && <TracePanel id={interview.id} />}
+    </div>
+  );
+}
+
+
+function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; open: boolean; keepsFillers: boolean }) {
+  const { turn, fb } = props;
+  const a = turn.answer!;
+  const m = fb?.measures;
+  return (
+    <details class="card answer" id={`a-${turn.id}`} open={props.open}>
+      <summary>
+        <span class="answer-label">{props.label}</span>
+        <span class="answer-q">{turn.prompt}</span>
+        {m && <Flags m={m} />}
+      </summary>
+      {fb && (
+        <div class="note">
+          <p>{fb.note}</p>
+          {fb.quotes.map((q) => <blockquote>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}”</blockquote>)}
+        </div>
+      )}
+      {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
+      {a.timedOut && <p class="small muted">This answer reached the 3:00 limit and was sent automatically.</p>}
+      {a.audioKey && <audio controls preload="none" src={api.audioUrl(props.interviewId, turn.id)} class="audio" />}
+      <details class="transcript-details">
+        <summary>Transcript</summary>
+        <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
+      </details>
+    </details>
+  );
+}
+
+function Flags(props: { m: Measures }) {
+  const f = props.m.flags;
+  const names = [f.fillers && 'fillers', f.tooShort && 'short', f.tooLong && 'long', f.slowStart && 'slow start', f.rambling && 'rambling'].filter(Boolean);
+  if (!names.length) return null;
+  return <span class="flags">{names.map((n) => <span class="chip">⚑ {n}</span>)}</span>;
+}
+
+function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
+  const { m } = props;
+  return (
+    <div class="tiles">
+      <Tile label="Filler words" flagged={m.flags.fillers}
+        value={props.keepsFillers ? m.fillerCount : 'n/a'}
+        sub={props.keepsFillers
+          ? (m.fillerPerMinute != null ? `${m.fillerPerMinute.toFixed(1)} per min${m.fillers.length ? ` · ${topFillers(m)}` : ''}` : '—')
+          : 'This transcriber removes fillers'} />
+      <Tile label="Answer length" flagged={m.flags.tooShort || m.flags.tooLong} value={duration(m.answerLengthMs)}
+        sub={m.flags.tooShort ? 'Under 30 s' : m.flags.tooLong ? 'Over 2 min' : '30 s – 2 min is the target'} />
+      <Tile label="Rambling" flagged={m.rambling.flagged} value={m.rambling.flagged ? 'Yes' : 'No'}
+        sub={m.rambling.flagged ? (m.rambling.quote ? `“${m.rambling.quote}”` : m.rambling.reason ?? '') : 'Reached a result'} />
+      <Tile label="Time to start" flagged={m.flags.slowStart} value={seconds(m.timeToStartMs)}
+        sub={m.flags.slowStart ? 'Over 10 s, a short pause is fine' : 'From the question to your first word'} />
+    </div>
+  );
+}
+
+function topFillers(m: Measures): string {
+  const c = new Map<string, number>();
+  for (const f of m.fillers) c.set(f.phrase, (c.get(f.phrase) ?? 0) + 1);
+  return [...c].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([p, n]) => `“${p}” ×${n}`).join(', ');
+}
+
+function highlight(text: string, m: Measures) {
+  const hits = [...m.fillers].filter((f) => f.offset >= 0).sort((a, b) => a.offset - b.offset);
+  const out: (string | preact.JSX.Element)[] = [];
+  let at = 0;
+  for (const h of hits) {
+    if (h.offset < at) continue;
+    const len = text.slice(h.offset).toLowerCase().startsWith(h.phrase) ? h.phrase.length : (text.slice(h.offset).match(/^\S+/)?.[0].length ?? 0);
+    out.push(text.slice(at, h.offset), <mark title="filler">{text.slice(h.offset, h.offset + len)}</mark>);
+    at = h.offset + len;
+  }
+  out.push(text.slice(at));
+  return out;
+}
+
+function Rating(props: { id: string; report: Report; initial: number | null; initialComment: string }) {
+  const [score, setScore] = useState<number | null>(props.initial);
+  const [comment, setComment] = useState(props.initialComment ?? '');
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>(props.initial ? 'saved' : 'idle');
+  const [error, setError] = useState('');
+  const save = async (s: number | null) => {
+    if (!s) return;
+    setState('saving');
+    try {
+      await api.rate(props.id, s, comment.trim());
+      setState('saved');
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not save the rating.');
+      setState('error');
+    }
+  };
+  return (
+    <section class="card rating">
+      <h2>How useful was this report?</h2>
+      <div class="stars" role="radiogroup" aria-label="Rating from 1 to 5">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button role="radio" aria-checked={score === n} class={`star ${score === n ? 'star-on' : ''}`}
+            onClick={() => { setScore(n); setState('idle'); }}>{n}</button>
+        ))}
+        <span class="small muted">1 = not useful · 5 = very useful</span>
+      </div>
+      <textarea rows={2} maxLength={2000} placeholder="Comment (optional)" value={comment}
+        onInput={(e) => { setComment((e.target as HTMLTextAreaElement).value); setState('idle'); }} />
+      <div class="actions">
+        <button class="btn btn-primary" disabled={!score || state === 'saving'} onClick={() => void save(score)}>
+          {state === 'saving' ? 'Saving…' : 'Save rating'}
+        </button>
+        {state === 'saved' && <span class="ok" role="status">✓ Saved. Thank you!</span>}
+        {state === 'error' && <span class="error-text" role="alert">{error}</span>}
+      </div>
+    </section>
+  );
+}
+
+/** Team view extras: every AI call with cost and timing, and the client timeline. */
+function TracePanel(props: { id: string }) {
+  const [trace, setTrace] = useState<Trace | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { api.trace(props.id).then(setTrace).catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load the trace.')); }, [props.id]);
+  if (error) return <ErrorBox message={error} />;
+  if (!trace) return <Loading label="Loading AI call log…" />;
+  const total = trace.aiCalls.reduce((s, c) => s + (c.costUsd ?? 0), 0);
+  return (
+    <section class="card trace">
+      <h2>Team: trace</h2>
+      <p class="muted small">
+        Owner {trace.owner.name} ({trace.owner.email}) · {trace.aiCalls.length} AI calls · {usd(total)} ·
+        strategies {trace.interview.strategies.interviewer} / {trace.interview.strategies.stt} / {trace.interview.strategies.analyzer ?? '—'} ·{' '}
+        <a href={`/api/team/interviews/${trace.interview.id}/trace`} target="_blank" rel="noopener">raw JSON</a>
+      </p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Step</th><th>Model</th><th>Prompt</th><th>Time</th><th>Cost</th><th>Result</th></tr></thead>
+          <tbody>
+            {trace.aiCalls.map((c) => (
+              <tr class={c.error ? 'row-error' : ''}>
+                <td>{c.step}</td><td>{c.provider}/{c.model}</td><td>{c.promptVersion ?? '—'}</td>
+                <td>{(c.ms / 1000).toFixed(1)} s</td><td>{usd(c.costUsd)}</td>
+                <td>
+                  <details><summary>{c.error ? `Error: ${c.error.slice(0, 60)}` : 'OK'}</summary>
+                    <pre class="pre"><b>Input</b>{'\n'}{c.input}{'\n\n'}<b>Output</b>{'\n'}{c.output}</pre>
+                  </details>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <details ref={ref} class="events">
+        <summary>Timeline ({trace.events.length} events)</summary>
+        <ul class="small">
+          {trace.events.map((e) => <li><code>{new Date(e.at).toLocaleTimeString()}</code> {e.type}</li>)}
+        </ul>
+      </details>
+    </section>
+  );
+}

@@ -8,3 +8,4 @@ export * from './analyzers.ts';
 export * from './decorators.ts';
 export * from './time.ts';
 export * from './simulator.ts';
+export * from './labels.ts';

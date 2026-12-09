@@ -1,21 +1,13 @@
 // Local / self-hosted entry: node:sqlite + files on disk. `npm run dev`.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { createNodeSimulator } from '@isim/adapters/node';
+import { createNodeSimulator, loadEnvFiles } from '@isim/adapters/node';
 import { createApp } from './app.ts';
 import { configFromEnv } from './config.ts';
 
-// Load .env / .dev.vars without a dependency.
-for (const f of ['.env', '.dev.vars']) {
-  const p = resolve(process.cwd(), f);
-  if (!existsSync(p)) continue;
-  for (const line of readFileSync(p, 'utf8').split('\n')) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!.replace(/^["']|["']$/g, '');
-  }
-}
+loadEnvFiles();
 
 const env = process.env as Record<string, string | undefined>;
 const dataDir = resolve(env.DATA_DIR ?? 'data');

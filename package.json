@@ -7,10 +7,16 @@
     "apps/*"
   ],
   "scripts": {
+    "dev": "npm run build -w apps/web && npm run dev -w apps/server",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "npm run dev -w apps/server",
-    "build": "npm run build -w apps/web"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm test && npm run build",
+    "cli": "tsx apps/agent/src/cli.ts",
+    "mcp": "tsx apps/agent/src/mcp.ts",
+    "deploy": "npm run build && npm run deploy -w apps/server",
+    "db:migrate": "cd apps/server && wrangler d1 migrations apply interview-simulator --remote"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
