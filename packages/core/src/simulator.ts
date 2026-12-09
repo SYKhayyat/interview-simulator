@@ -96,7 +96,12 @@ export interface TeamSummary {
   averageCostUsd: number | null;
 }
 
-const isStaff = (a: Account) => a.role === 'team' || a.role === 'instructor';
+const isStaff = (a: Account) => a.dev ? a.dev.viewAs === 'staff' : a.role === 'team' || a.role === 'instructor';
+
+/** Dev mode "make this step fail": thrown inside the retry so the real failure path runs. */
+function simulateFailure(account: Account | undefined, step: 'interviewer' | 'transcription' | 'report'): void {
+  if (account?.dev?.fail === step) throw new Error(`Simulated ${step} outage (dev mode)`);
+}
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
   'answer_timeout', 'transcript_hidden', 'transcript_shown', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
@@ -153,7 +158,7 @@ export class Simulator {
     const { start, next } = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const used = await this.repo.countStartedSince(account.id, start.toISOString());
     const limit = this.config.dailyCap;
-    return { exempt: isStaff(account), limit, used, remaining: Math.max(0, limit - used), resetsAt: next.toISOString() };
+    return { exempt: isStaff(account) || !!account.dev?.noCap, limit, used, remaining: Math.max(0, limit - used), resetsAt: next.toISOString() };
   }
 
   // ---- Interview -------------------------------------------------------------
@@ -176,7 +181,7 @@ export class Simulator {
       },
     };
     await this.repo.saveInterview(interview);
-    const turn = await this.askNext(interview, []);
+    const turn = await this.askNext(interview, [], account);
     if (!turn) throw new DomainError('ai_unavailable', 'The interviewer could not open the interview.');
     return { interview: (await this.repo.getInterview(interview.id))!, turn };
   }
@@ -203,7 +208,7 @@ export class Simulator {
       let result;
       try {
         result = await retryOnce(
-          () => withTimeout(stt.transcribe(input.audio!, { step: 'transcription', interviewId, promptVersion: null }), this.config.aiTimeoutMs, 'Transcription'),
+          async () => { simulateFailure(account, 'transcription'); return withTimeout(stt.transcribe(input.audio!, { step: 'transcription', interviewId, promptVersion: null }), this.config.aiTimeoutMs, 'Transcription'); },
           (e) => this.deps.onRetry?.('transcription', e),
         );
       } catch (e) {
@@ -235,7 +240,7 @@ export class Simulator {
     await this.repo.saveTurn(answered);
     await this.touch(interview);
     const all = [...turns.slice(0, -1), answered];
-    const next = await this.askNext(interview, all);
+    const next = await this.askNext(interview, all, account);
     return { interview: (await this.repo.getInterview(interviewId))!, answered, next };
   }
 
@@ -248,12 +253,12 @@ export class Simulator {
     return updated;
   }
 
-  private async askNext(interview: Interview, turns: Turn[]): Promise<Turn | null> {
-    const ctx = { interview, turns, mainQuestions: MAIN_QUESTIONS[interview.length] };
+  private async askNext(interview: Interview, turns: Turn[], account?: Account): Promise<Turn | null> {
+    const ctx = { interview, turns, mainQuestions: account?.dev?.mainQuestions ?? MAIN_QUESTIONS[interview.length] };
     let next;
     try {
       next = await retryOnce(
-        () => withTimeout(this.deps.interviewer.next(ctx), this.config.aiTimeoutMs, 'The interviewer'),
+        async () => { simulateFailure(account, 'interviewer'); return withTimeout(this.deps.interviewer.next(ctx), this.config.aiTimeoutMs, 'The interviewer'); },
         (e) => this.deps.onRetry?.('interviewer', e),
       );
     } catch (e) {
@@ -358,10 +363,10 @@ export class Simulator {
     if (interview.status === 'in_progress') throw new DomainError('conflict', 'The interview is still in progress.');
     const existing = latestReport(await this.repo.listReports(id));
     if (existing && existing.status === 'ready' && !opts.force) return existing;
-    return this.produceReport(interview, this.deps.analyzer);
+    return this.produceReport(interview, this.deps.analyzer, account);
   }
 
-  private async produceReport(interview: Interview, analyzer: AnalyzerStrategy): Promise<Report> {
+  private async produceReport(interview: Interview, analyzer: AnalyzerStrategy, account?: Account): Promise<Report> {
     const turns = (await this.repo.listTurns(interview.id)).filter((t) => t.answer);
     const base = { id: this.deps.ids.next(), interviewId: interview.id, createdAt: this.now(), analyzer: analyzer.id };
     if (turns.length === 0) {
@@ -369,7 +374,7 @@ export class Simulator {
     }
     try {
       const draft = await retryOnce(
-        () => withTimeout(analyzer.analyze({ interview, turns }), this.config.reportTimeoutMs, 'The report'),
+        async () => { simulateFailure(account, 'report'); return withTimeout(analyzer.analyze({ interview, turns }), this.config.reportTimeoutMs, 'The report'); },
         (e) => this.deps.onRetry?.('report', e),
       );
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes, error: null };

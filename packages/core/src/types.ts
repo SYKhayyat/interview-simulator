@@ -12,7 +12,27 @@ export interface Account {
   subject: string;
   createdAt: string;
   noticeAcceptedAt: string | null;
+  /** Dev mode settings of the current session; never stored on the account. */
+  dev?: DevSettings | null;
 }
+
+/** Dev mode: testing switches for the session that typed the dev password. */
+export interface DevSettings {
+  /** 'staff' sees Team view and every interview; 'user' sees the app as a student does. */
+  viewAs: 'staff' | 'user';
+  /** No daily cap, whatever viewAs is. */
+  noCap: boolean;
+  /** Answer time limit in seconds instead of 180 (warning comes 30 s before, or halfway). */
+  maxAnswerSec: number | null;
+  /** Main questions per interview instead of 3 or 5. */
+  mainQuestions: number | null;
+  /** Start is enabled without the microphone check. */
+  skipMicCheck: boolean;
+  /** Make one AI step fail every time, to test retry and the failed-interview path. */
+  fail: 'none' | 'interviewer' | 'transcription' | 'report';
+}
+
+export const DEV_DEFAULTS: DevSettings = { viewAs: 'staff', noCap: true, maxAnswerSec: null, mainQuestions: null, skipMicCheck: false, fail: 'none' };
 
 export type InterviewLength = 'short' | 'standard';
 export const MAIN_QUESTIONS: Record<InterviewLength, number> = { short: 3, standard: 5 };

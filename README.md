@@ -80,6 +80,7 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | — | Google sign-in |
 | `PUBLIC_URL` | request origin | base for the OAuth redirect |
 | `AUTH_DEV` | off | `1` enables email-only sign-in (never in production) |
+| `DEV_PASSWORD` | off | typed in **Target role**, opens dev mode for that session (set as a secret) |
 | `DATA_DIR` | `apps/server/data` | SQLite file and recordings when running on Node |
 
 API keys only ever live on the server. The browser never sees them.
@@ -107,5 +108,7 @@ npm run check       # both, plus the web build
 ```
 
 Tests use the mock strategies, a fixed clock and in-memory SQLite. They make no network calls.
+
+**Dev mode** (manual testing on a live server): sign in, type the `DEV_PASSWORD` value in **Target role** and press Enter (or Start). The `/dev` page then lets this session skip the daily cap and the mic check, see the app as a team member or a student, shorten the answer limit (e.g. 20 s, to see the warning and the timeout quickly), set the number of main questions, make the interviewer, transcription or report fail on purpose, show the recording notice again, and read the server's strategies and settings. The password is checked on the server and never sent to the browser. After 10 wrong guesses a session can't unlock dev mode any more. A guess made by pressing Start, while under the cap, starts a real interview and doesn't count toward those 10.
 
 To check report quality against real data, export interviews from the team view (or run `npm run cli -- export out.jsonl`), then run `npm run cli -- eval out.jsonl`. It re-runs the analyzer and reports how many quotes matched the transcript, how well its rambling flags agree with team grades, and the time and cost.

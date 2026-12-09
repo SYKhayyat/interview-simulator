@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, type GradeTarget, type InterviewLength, type Repository, type Simulator, type TtsStrategy, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewLength, type Repository, type Simulator, type TtsStrategy, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -17,9 +17,15 @@ export interface AppDeps {
   /** Public origin, e.g. https://interview.example.workers.dev. Derived from the request when absent. */
   publicUrl?: string;
   info?: Record<string, string>;
+  /** Typed into Target role, unlocks dev mode for that session. Null: dev mode is off. */
+  devPassword?: string | null;
+  /** Names (never values) of the configuration variables that are set, for the dev page. */
+  envKeys?: string[];
 }
 
-type Env = { Variables: { account: Account } };
+type Env = { Variables: { account: Account; token: string } };
+/** Wrong dev password guesses a session gets before unlocking stops working for it. */
+const DEV_MAX_FAILURES = 10;
 const SESSION = 'isim_session';
 const STATE = 'isim_oauth_state';
 const SESSION_DAYS = 30;
@@ -110,19 +116,111 @@ export function createApp(d: AppDeps) {
     const session = token ? await d.repo.getSession(token) : null;
     const account = session && Date.parse(session.expiresAt) > Date.now() ? await d.repo.getAccount(session.accountId) : null;
     if (!account) return c.json({ error: { code: 'unauthenticated', message: 'Please sign in.' } }, 401);
-    c.set('account', account);
+    const dev = d.devPassword ? (await d.repo.getDevSession(token!)).settings : null;
+    c.set('account', { ...account, dev });
+    c.set('token', token!);
     await next();
   });
 
   const me = (c: Context<Env>) => c.get('account');
+
+  // ---- Dev mode ---------------------------------------------------------------
+  // The password is a server secret (DEV_PASSWORD), compared by hash so timing
+  // says nothing. A session gets DEV_MAX_FAILURES wrong guesses; guesses made by
+  // starting a real interview are not counted, since each one uses up the cap.
+
+  const sha = async (s: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+  async function isDevPassword(guess: string): Promise<boolean> {
+    if (!d.devPassword || !guess) return false;
+    const [a, b] = await Promise.all([sha(guess.trim()), sha(d.devPassword)]);
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
+    return diff === 0;
+  }
+  /** Unlocks dev mode for this session when `guess` is the password; `count` records a miss. */
+  async function tryUnlock(c: Context<Env>, guess: string, count: boolean): Promise<DevSettings | null> {
+    if (!d.devPassword) return null;
+    const token = c.get('token');
+    const state = await d.repo.getDevSession(token);
+    if (state.failures >= DEV_MAX_FAILURES) return null;
+    if (await isDevPassword(guess)) {
+      const settings = state.settings ?? DEV_DEFAULTS;
+      await d.repo.setDevSettings(token, settings);
+      return settings;
+    }
+    if (count) await d.repo.addDevFailure(token);
+    return null;
+  }
+  const requireDev = (c: Context<Env>) => {
+    if (!me(c).dev) return c.json({ error: { code: 'forbidden', message: 'Dev mode is not on for this session.' } }, 403);
+    return null;
+  };
+  const answerLimit = (a: Account) => {
+    const max = a.dev?.maxAnswerSec ? a.dev.maxAnswerSec * 1000 : d.sim.config.maxAnswerMs;
+    return { maxAnswerMs: max, warnAtMs: max - Math.min(30_000, max / 2) };
+  };
+
+  api.post('/dev/unlock', async (c) => {
+    const { password } = await c.req.json<{ password?: string }>().catch(() => ({ password: '' }));
+    const dev = await tryUnlock(c, String(password ?? ''), true);
+    return dev ? c.json({ dev }) : c.json({ error: { code: 'forbidden', message: 'Not unlocked.' } }, 403);
+  });
+  api.get('/dev', async (c) => {
+    const denied = requireDev(c);
+    if (denied) return denied;
+    const a = me(c);
+    const { dev, ...account } = a;
+    return c.json({
+      settings: dev, account, cap: await d.sim.capStatus(a), limits: answerLimit(a),
+      server: {
+        strategies: d.info ?? {}, simulator: d.sim.config, serverTts: !!d.tts, sttKeepsFillers: d.sttKeepsFillers,
+        googleSignIn: !!d.google, devSignIn: d.devAuth, publicUrl: d.publicUrl ?? null, envKeys: d.envKeys ?? [],
+      },
+      counts: {
+        accounts: (await d.repo.listAccounts()).length,
+        interviews: (await d.repo.listInterviews({ includeDeleted: true })).length,
+        mine: (await d.repo.listInterviews({ ownerId: a.id, includeDeleted: true })).length,
+      },
+    });
+  });
+  api.put('/dev', async (c) => {
+    const denied = requireDev(c);
+    if (denied) return denied;
+    const b = await c.req.json<Partial<DevSettings>>().catch(() => ({} as Partial<DevSettings>));
+    const cur = me(c).dev!;
+    const int = (v: unknown, lo: number, hi: number, fallback: number | null) =>
+      v === null ? null : typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : fallback;
+    const next: DevSettings = {
+      viewAs: b.viewAs === 'user' || b.viewAs === 'staff' ? b.viewAs : cur.viewAs,
+      noCap: typeof b.noCap === 'boolean' ? b.noCap : cur.noCap,
+      maxAnswerSec: 'maxAnswerSec' in b ? int(b.maxAnswerSec, 5, 600, cur.maxAnswerSec) : cur.maxAnswerSec,
+      mainQuestions: 'mainQuestions' in b ? int(b.mainQuestions, 1, 10, cur.mainQuestions) : cur.mainQuestions,
+      skipMicCheck: typeof b.skipMicCheck === 'boolean' ? b.skipMicCheck : cur.skipMicCheck,
+      fail: b.fail && ['none', 'interviewer', 'transcription', 'report'].includes(b.fail) ? b.fail : cur.fail,
+    };
+    await d.repo.setDevSettings(c.get('token'), next);
+    return c.json({ settings: next });
+  });
+  api.post('/dev/reset-notice', async (c) => {
+    const denied = requireDev(c);
+    if (denied) return denied;
+    const { dev: _dev, ...account } = me(c);
+    await d.repo.upsertAccount({ ...account, noticeAcceptedAt: null });
+    return c.json({ ok: true });
+  });
+  api.post('/dev/exit', async (c) => {
+    const denied = requireDev(c);
+    if (denied) return denied;
+    await d.repo.setDevSettings(c.get('token'), null);
+    return c.json({ ok: true });
+  });
 
   api.get('/me', async (c) => {
     const account = me(c);
     return c.json({
       account, cap: await d.sim.capStatus(account),
       config: {
-        serverTts: !!d.tts, sttKeepsFillers: d.sttKeepsFillers, maxAnswerMs: d.sim.config.maxAnswerMs,
-        warnAtMs: d.sim.config.maxAnswerMs - 30_000, ...d.info,
+        serverTts: !!d.tts, sttKeepsFillers: d.sttKeepsFillers, ...answerLimit(account), ...d.info,
       },
     });
   });
@@ -130,7 +228,19 @@ export function createApp(d: AppDeps) {
 
   api.post('/interviews', async (c) => {
     const body = await c.req.json<{ targetRole?: string; length?: InterviewLength }>().catch(() => ({} as { targetRole?: string; length?: InterviewLength }));
-    const r = await d.sim.start(me(c), body);
+    const role = String(body.targetRole ?? '');
+    if (await isDevPassword(role)) {
+      const dev = await tryUnlock(c, role, false);
+      if (dev) return c.json({ dev });
+    }
+    let r;
+    try {
+      r = await d.sim.start(me(c), body);
+    } catch (e) {
+      // At the cap a wrong guess costs nothing, so it counts toward the lockout.
+      if (d.devPassword && role.trim() && isDomainError(e) && e.code === 'daily_cap') await d.repo.addDevFailure(c.get('token'));
+      throw e;
+    }
     return c.json({ ...r, cap: await d.sim.capStatus(me(c)) }, 201);
   });
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));

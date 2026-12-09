@@ -3,8 +3,8 @@ import { createNodeSimulator } from '@isim/adapters/node';
 import { createApp } from '../src/app.ts';
 import { configFromEnv } from '../src/config.ts';
 
-function makeApp() {
-  const env = { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock', AUTH_DEV: '1', TEAM_EMAILS: 'ta@example.edu' };
+function makeApp(extra: Record<string, string> = {}) {
+  const env = { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock', AUTH_DEV: '1', TEAM_EMAILS: 'ta@example.edu', ...extra };
   const { sim, repo, strategies } = createNodeSimulator({ env });
   return createApp({ sim, repo, ...configFromEnv(env, strategies) });
 }
@@ -79,5 +79,54 @@ describe('HTTP API', () => {
     expect(over.body.error.details.resetsAt).toBeTruthy();
     const exp = await ta.call('GET', '/api/team/export');
     expect(String(exp.body).trim().split('\n')).toHaveLength(3);
+  });
+
+  it('dev mode: the password in Target role unlocks testing switches for that session only', async () => {
+    const app = makeApp({ DEV_PASSWORD: 'open-sesame' });
+    const a = client(app), other = client(app);
+    await a.signIn('a@example.edu'); await other.signIn('b@example.edu');
+    await a.call('POST', '/api/notice');
+    expect((await a.call('GET', '/api/dev')).status).toBe(403);
+    expect((await a.call('POST', '/api/dev/unlock', { password: 'nope' })).status).toBe(403);
+
+    // Start with the password as the role: unlocks, starts nothing.
+    const unlocked = await a.call('POST', '/api/interviews', { targetRole: ' open-sesame ' });
+    expect(unlocked.status).toBe(200);
+    expect(unlocked.body.dev.viewAs).toBe('staff');
+    expect((await a.call('GET', '/api/interviews')).body.interviews).toHaveLength(0);
+    expect((await a.call('GET', '/api/team/interviews')).status).toBe(200);
+    expect((await other.call('GET', '/api/dev')).status).toBe(403);
+
+    // Switches: short answers, one main question, no cap.
+    await a.call('PUT', '/api/dev', { maxAnswerSec: 20, mainQuestions: 1, viewAs: 'user' });
+    const me = (await a.call('GET', '/api/me')).body;
+    expect(me.config.maxAnswerMs).toBe(20_000);
+    expect(me.config.warnAtMs).toBe(10_000);
+    expect(me.cap.exempt).toBe(true);
+    expect((await a.call('GET', '/api/team/interviews')).status).toBe(403);
+    for (let i = 0; i < 4; i++) expect((await a.call('POST', '/api/interviews', {})).status).toBe(201);
+    const info = (await a.call('GET', '/api/dev')).body;
+    expect(info.server.envKeys).toContain('DEV_PASSWORD');
+    expect(JSON.stringify(info)).not.toContain('open-sesame');
+
+    // A forced interviewer failure runs the real failed path.
+    await a.call('PUT', '/api/dev', { fail: 'interviewer' });
+    const failed = await a.call('POST', '/api/interviews', {});
+    expect(failed.status).toBe(503);
+    expect(failed.body.error.code).toBe('ai_unavailable');
+
+    await a.call('POST', '/api/dev/exit');
+    expect((await a.call('GET', '/api/me')).body.account.dev).toBeNull();
+  });
+
+  it('dev mode: off without DEV_PASSWORD, and locked after 10 wrong guesses', async () => {
+    const off = client(makeApp());
+    await off.signIn('a@example.edu');
+    expect((await off.call('POST', '/api/dev/unlock', { password: '' })).status).toBe(403);
+
+    const c = client(makeApp({ DEV_PASSWORD: '1984' }));
+    await c.signIn('a@example.edu');
+    for (let i = 0; i < 10; i++) await c.call('POST', '/api/dev/unlock', { password: String(i) });
+    expect((await c.call('POST', '/api/dev/unlock', { password: '1984' })).status).toBe(403);
   });
 });

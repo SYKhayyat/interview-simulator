@@ -1,7 +1,7 @@
 // One repository for any SQLite-dialect database. Drivers adapt D1,
 // node:sqlite, bun:sqlite, libSQL/Turso… to the two methods below.
 import type {
-  Account, AiCall, Grade, Interview, InterviewFilter, Report, Repository, TraceEvent, Turn,
+  Account, AiCall, DevSettings, Grade, Interview, InterviewFilter, Report, Repository, TraceEvent, Turn,
 } from '@isim/core';
 
 export type SqlValue = string | number | null;
@@ -78,6 +78,23 @@ export class SqlRepository implements Repository {
   }
   async deleteSession(token: string) {
     await this.db.run('DELETE FROM sessions WHERE token = ?', [token]);
+    await this.db.run('DELETE FROM dev_sessions WHERE token = ?', [token]);
+  }
+  async getDevSession(token: string) {
+    const [r] = await this.db.all('SELECT settings, failures FROM dev_sessions WHERE token = ?', [token]);
+    return { settings: r?.settings ? json<DevSettings>(r.settings) : null, failures: Number(r?.failures ?? 0) };
+  }
+  async setDevSettings(token: string, settings: DevSettings | null) {
+    await this.db.run(
+      `INSERT INTO dev_sessions (token, settings) VALUES (?, ?) ON CONFLICT(token) DO UPDATE SET settings = excluded.settings`,
+      [token, settings ? JSON.stringify(settings) : null],
+    );
+  }
+  async addDevFailure(token: string) {
+    await this.db.run(
+      `INSERT INTO dev_sessions (token, failures) VALUES (?, 1) ON CONFLICT(token) DO UPDATE SET failures = failures + 1`, [token],
+    );
+    return (await this.getDevSession(token)).failures;
   }
 
   async saveInterview(i: Interview) {

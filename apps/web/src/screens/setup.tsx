@@ -49,7 +49,19 @@ export function Setup() {
   const cap = me.cap;
   const capped = !cap.exempt && cap.remaining <= 0;
   const micOk = mic.kind === 'listening' && mic.heard;
-  const canStart = sup.record && micOk && !capped && !busy;
+  const dev = me.account.dev;
+  const canStart = sup.record && (micOk || !!dev?.skipMicCheck) && !capped && !busy;
+
+  /** Enter in Target role: if it is the dev password, open dev mode; otherwise nothing happens. */
+  const tryDev = async () => {
+    if (!role.trim() || busy) return;
+    try {
+      await api.devUnlock(role);
+      stopMeter.current?.();
+      await refresh();
+      navigate('/dev');
+    } catch { /* not the password: say nothing */ }
+  };
 
   const start = async () => {
     setBusy(true);
@@ -57,6 +69,11 @@ export function Setup() {
     try {
       const r = await api.start({ targetRole: role.trim(), length });
       stopMeter.current?.();
+      if ('dev' in r) {
+        await refresh();
+        navigate('/dev');
+        return;
+      }
       markStartedHere(r.interview.id);
       void refresh();
       navigate(`/interviews/${r.interview.id}/live`);
@@ -83,7 +100,8 @@ export function Setup() {
         <label class="field">
           <span class="field-label">Target role <span class="muted">(optional)</span></span>
           <input type="text" maxLength={120} placeholder="e.g. Software intern" value={role}
-            onInput={(e) => setRole((e.target as HTMLInputElement).value)} />
+            onInput={(e) => setRole((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void tryDev(); }} />
         </label>
 
         <div class="field">
@@ -98,7 +116,7 @@ export function Setup() {
               <label class={`choice ${length === l.id ? 'choice-on' : ''}`}>
                 <input type="radio" name="length" value={l.id} checked={length === l.id} onChange={() => setLength(l.id)} />
                 <strong>{l.title}</strong>
-                <span>{l.questions} questions</span>
+                <span>{dev?.mainQuestions ?? l.questions} questions{dev?.mainQuestions ? ' (dev)' : ''}</span>
                 <span class="muted small">+ 1–2 follow-ups each, {l.minutes}</span>
               </label>
             ))}
@@ -127,14 +145,14 @@ export function Setup() {
 
       <div class="start-row">
         <p class={`muted ${capped ? 'cap-out' : ''}`}>
-          {cap.exempt ? 'Team account: no daily limit.'
+          {cap.exempt ? (dev ? 'Dev mode: no daily limit.' : 'Team account: no daily limit.')
             : capped ? `You've used all ${cap.limit} interviews for today. Start is available again ${time(cap.resetsAt)}.`
             : `${cap.remaining} of ${cap.limit} interviews left today.`}
         </p>
         <button class="btn btn-primary btn-lg" disabled={!canStart} onClick={start}>
           {busy ? <><Spinner /> Starting…</> : capped ? `Resets ${time(cap.resetsAt)}` : 'Start interview'}
         </button>
-        {!micOk && !capped && sup.record && <p class="muted small">Run the microphone check to enable Start.</p>}
+        {!micOk && !dev?.skipMicCheck && !capped && sup.record && <p class="muted small">Run the microphone check to enable Start.</p>}
       </div>
     </div>
   );

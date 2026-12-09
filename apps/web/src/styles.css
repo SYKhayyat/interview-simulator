@@ -214,3 +214,15 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 /* Wide trace tables scroll inside their box instead of wrapping cells. */
 .trace .table th, .trace .table td { white-space: nowrap; }
 .star-on { box-shadow: 0 0 0 2px var(--blue); }
+
+/* Dev mode */
+.dev-badge { display: inline-block; padding: .05rem .45rem; border-radius: 6px; background: var(--amber-l); color: var(--amber); border: 1px solid #fde68a; font-size: .75rem; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
+.dev h2 { font-size: 1.05rem; margin: 0 0 1rem; }
+.dev-check { display: flex; align-items: baseline; gap: .5rem; margin: 0 0 .75rem; cursor: pointer; flex-wrap: wrap; }
+.dev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; margin-top: 1rem; }
+.dev-grid .field > .muted { display: block; margin-top: .3rem; }
+.dev-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.dev-kv { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .4rem 1rem; margin: 0; font-size: .95rem; }
+.dev-kv dt { color: var(--ink-2); }
+.dev-kv dd { margin: 0; overflow-wrap: anywhere; }
+.dev-tag { display: inline-block; margin: 0 .3rem .3rem 0; }

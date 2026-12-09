@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, Grade, Interview, Report, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DevSettings, Grade, Interview, Report, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -129,6 +129,11 @@ export interface Repository {
   createSession(token: string, accountId: string, expiresAt: string): Promise<void>;
   getSession(token: string): Promise<{ accountId: string; expiresAt: string } | null>;
   deleteSession(token: string): Promise<void>;
+  /** Dev mode state of a session: its settings (null = off) and wrong password guesses. */
+  getDevSession(token: string): Promise<{ settings: DevSettings | null; failures: number }>;
+  setDevSettings(token: string, settings: DevSettings | null): Promise<void>;
+  /** Counts a wrong dev password guess; returns the new total. */
+  addDevFailure(token: string): Promise<number>;
 
   saveInterview(i: Interview): Promise<void>;
   getInterview(id: string): Promise<Interview | null>;

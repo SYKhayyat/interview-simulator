@@ -1,10 +1,10 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, Grade, Interview, InterviewLength, Report, Trace, TraceEvent, Turn,
+  Account, AiCall, DevSettings, Grade, Interview, InterviewLength, Report, Trace, TraceEvent, Turn,
 } from '@isim/core';
 
-export type { Account, AiCall, Grade, Interview, Report, Trace, TraceEvent, Turn };
+export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, Turn };
 
 export interface CapStatus { exempt: boolean; limit: number; used: number; remaining: number; resetsAt: string }
 export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
@@ -51,8 +51,9 @@ export const api = {
   me: () => request<Me>('GET', '/api/me'),
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
 
+  /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
   start: (opts: { targetRole: string; length: InterviewLength }) =>
-    request<{ interview: Interview; turn: Turn; cap: CapStatus }>('POST', '/api/interviews', opts),
+    request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),
   remove: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}`),
@@ -83,10 +84,30 @@ export const api = {
     request('POST', `/api/interviews/${encodeURIComponent(id)}/events`, { type, turnId: turnId ?? null, data }).catch(() => {});
   },
 
+  devUnlock: (password: string) => request<{ dev: DevSettings }>('POST', '/api/dev/unlock', { password }),
+  devInfo: () => request<DevInfo>('GET', '/api/dev'),
+  devSave: (s: Partial<DevSettings>) => request<{ settings: DevSettings }>('PUT', '/api/dev', s),
+  devResetNotice: () => request<{ ok: true }>('POST', '/api/dev/reset-notice'),
+  devExit: () => request<{ ok: true }>('POST', '/api/dev/exit'),
+
   teamRows: () => request<{ rows: TeamRow[] }>('GET', '/api/team/interviews'),
   teamSummary: () => request<TeamSummary>('GET', '/api/team/summary'),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
   exportUrl: '/api/team/export',
 };
 
-export const isStaff = (a: Account | null | undefined) => a?.role === 'team' || a?.role === 'instructor';
+export interface DevInfo {
+  settings: DevSettings;
+  account: Account;
+  cap: CapStatus;
+  limits: { maxAnswerMs: number; warnAtMs: number };
+  server: {
+    strategies: Record<string, string>; simulator: Record<string, number | string>; serverTts: boolean; sttKeepsFillers: boolean;
+    googleSignIn: boolean; devSignIn: boolean; publicUrl: string | null; envKeys: string[];
+  };
+  counts: { accounts: number; interviews: number; mine: number };
+}
+
+/** Staff, or a dev-mode session viewing as staff (the server decides the same way). */
+export const isStaff = (a: Account | null | undefined) =>
+  a?.dev ? a.dev.viewAs === 'staff' : a?.role === 'team' || a?.role === 'instructor';

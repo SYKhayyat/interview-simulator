@@ -34,3 +34,8 @@ AUTH_DEV=1
 # Google sign-in
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
+
+# Dev mode: type this in the Target role field (press Enter, or Start) to get
+# a testing panel at /dev. Unset = dev mode off. Set it in production with
+# `wrangler secret put DEV_PASSWORD`, never in wrangler.toml.
+# DEV_PASSWORD=

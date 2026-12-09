@@ -14,6 +14,7 @@ import { ReportScreen } from './screens/report.tsx';
 import { History } from './screens/history.tsx';
 import { Team } from './screens/team.tsx';
 import { Help } from './screens/help.tsx';
+import { Dev } from './screens/dev.tsx';
 
 type Load = { kind: 'loading' } | { kind: 'signed_out' } | { kind: 'error'; message: string } | { kind: 'ok'; me: Me };
 
@@ -51,6 +52,7 @@ export function App() {
   else if ((p = match('/interviews/:id/live', path))) screen = <Live id={p.id!} />;
   else if ((p = match('/interviews/:id', path))) screen = <ReportScreen id={p.id!} />;
   else if (path === '/history') screen = <History />;
+  else if (path === '/dev') screen = <Dev />;
   else if (path === '/team') screen = isStaff(load.me.account) ? <Team /> : <NotFound />;
   else screen = <NotFound />;
 
@@ -79,6 +81,7 @@ function Shell(props: { me?: Me; onSignOut?: () => void; children: preact.Compon
             {ready && <Link to="/history" aria-current={cur('/history')}>History</Link>}
             {ready && isStaff(me.account) && <Link to="/team" aria-current={cur('/team')}>Team view</Link>}
             <Link to="/help" aria-current={cur('/help')}>Help</Link>
+            {ready && me.account.dev && <Link to="/dev" aria-current={cur('/dev')}><span class="dev-badge">DEV</span></Link>}
             <span class="nav-user" title={me.account.email}>{me.account.name}</span>
             <button class="btn-link" onClick={props.onSignOut}>Sign out</button>
           </nav>
