@@ -3,6 +3,10 @@ main = "src/worker.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Served at the custom domain (siachshai.online is a zone on this account); workers.dev stays on as a fallback.
+workers_dev = true
+routes = [{ pattern = "interview.siachshai.online", custom_domain = true }]
+
 [assets]
 directory = "../web/dist"
 binding = "ASSETS"
@@ -20,6 +24,7 @@ binding = "BLOBS"
 bucket_name = "interview-simulator-audio"
 
 [vars]
+PUBLIC_URL = "https://interview.siachshai.online"
 DAILY_CAP = "3"
 CAP_TIME_ZONE = "America/New_York"
 INTERVIEWER = "llm"

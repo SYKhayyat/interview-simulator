@@ -2,7 +2,7 @@
 
 A spoken mock job interview. You talk, an AI interviewer asks questions and follow-ups, and at the end you get a report: the three fixes that matter most, quotes from your own answers, and measures for each answer (length, filler words, rambling).
 
-**Live:** _link goes here after deploy_ · works on a phone and a laptop.
+**Live:** https://interview.siachshai.online · works on a phone and a laptop.
 
 Built for MCON 368. [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) lists the places where the v1 spec contradicts itself or reads like AI output, and the choice made for each one.
 
