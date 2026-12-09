@@ -1,0 +1,29 @@
+name = "interview-simulator"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/auth/*", "/healthz"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "interview-simulator"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "../../migrations"
+
+[[r2_buckets]]
+binding = "BLOBS"
+bucket_name = "interview-simulator-audio"
+
+[vars]
+DAILY_CAP = "3"
+CAP_TIME_ZONE = "America/New_York"
+INTERVIEWER = "llm"
+ANALYZER = "hybrid"
+TTS_PROVIDER = "browser"
+# Secrets (wrangler secret put): GEMINI_API_KEY, DEEPGRAM_API_KEY, GOOGLE_CLIENT_ID,
+# GOOGLE_CLIENT_SECRET, TEAM_EMAILS, INSTRUCTOR_EMAILS, and any other provider keys.
