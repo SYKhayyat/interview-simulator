@@ -1,0 +1,19 @@
+{
+  "name": "@isim/agent",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "isim": "./src/cli.ts",
+    "isim-mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "mcp": "tsx src/mcp.ts"
+  },
+  "dependencies": {
+    "@isim/adapters": "*",
+    "@isim/core": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}
