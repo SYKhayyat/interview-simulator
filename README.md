@@ -1,0 +1,111 @@
+# AI Interview Simulator
+
+A spoken mock job interview. You talk, an AI interviewer asks questions and follow-ups, and at the end you get a report: the three fixes that matter most, quotes from your own answers, and measures for each answer (length, filler words, rambling).
+
+**Live:** _link goes here after deploy_ · works on a phone and a laptop.
+
+Built for MCON 368. [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) lists the places where the v1 spec contradicts itself or reads like AI output, and the choice made for each one.
+
+## Features
+
+- **Voice interview.** The interviewer speaks (browser speech by default, or OpenAI TTS). You answer by voice, with a live mic level and a time limit per answer that warns you before it runs out. If the mic fails, you can type instead.
+- **Real follow-ups.** There are 3 main questions in *short* mode and 5 in *standard*, and each one can get a follow-up based on what you actually said.
+- **Grounded report.** Every quote in the report is checked against the transcript. Measures such as word count, filler rate and rambling come from rules, so they stay the same from one run to the next. The LLM writes the coaching.
+- **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and delete an interview.
+- **Daily cap.** Each person gets a limited number of interviews per day (3 by default), counted in a fixed time zone.
+- **Team view.** Team members see every interview, a trace of each one (turns, events, AI calls with tokens, cost and time), and can add grades to an interview, a turn, a report or a fix. They can also export everything as JSONL.
+- **Pick your models.** Gemini, Claude, OpenAI, DeepSeek, Qwen, Kimi, GLM, Groq, OpenRouter, Ollama or LM Studio for the LLM; Deepgram, OpenAI Whisper, Groq or a local Whisper server for speech-to-text. Everything falls back to a mock with no keys, so the app runs offline.
+- **Plugin.** The same core runs as a CLI, an MCP server (for opencode, Claude Code and similar tools) and a REST API. See [docs/PLUGIN.md](docs/PLUGIN.md).
+
+## Quick start
+
+Needs Node 22+.
+
+```sh
+npm install
+cp apps/server/.dev.vars.example apps/server/.dev.vars   # optional: add keys
+AUTH_DEV=1 npm run dev                                   # http://localhost:8787
+```
+
+With no keys everything runs on mocks: the interviewer asks scripted questions, transcripts are canned and reports are rule-based. `AUTH_DEV=1` adds an email-only sign-in, so you don't need Google OAuth on your machine.
+
+Try it without a browser:
+
+```sh
+npm run cli -- interview --role "Backend engineer" --length short
+npm run cli -- history
+```
+
+## Architecture
+
+```
+packages/core       domain: Simulator facade, ports (interfaces), interviewer + analyzer strategies,
+                    measures (fillers, rambling), labels. No I/O, no framework.
+packages/adapters   strategy implementations: LLM providers, STT/TTS, SQL repository (D1 + node:sqlite),
+                    blob stores (R2 + filesystem), and registry.ts, which builds everything from env vars.
+apps/server         Hono HTTP app (controllers only): Google OAuth, sessions, REST API.
+                    Entry points: worker.ts (Cloudflare) and node.ts (local).
+apps/web            Preact SPA. Screens are views; interview/ holds the controller state machine
+                    and the recorder; api.ts is the only place that calls the server.
+apps/agent          CLI, MCP server, and the offline evaluator, all on the same core.
+migrations          D1 / SQLite schema.
+```
+
+- **MVC.** The model is `packages/core`, the controllers are the Hono routes and the web interview controller, and the views are the Preact screens. The core has no I/O, so it is tested with in-memory adapters and a fixed clock.
+- **Strategy pattern.** Each pluggable part is a port in `packages/core/src/ports.ts`: `LlmStrategy`, `SttStrategy`, `TtsStrategy`, `InterviewerStrategy`, `AnalyzerStrategy`, `Repository`, `BlobStore` and `RolePolicy`. `packages/adapters/src/registry.ts` picks the implementations from env vars, so switching models is a config change with no code edit.
+- **Traces.** Every AI call goes through a logging decorator that records the provider, model, prompt version, tokens, cost and time. Each grade points at the exact part it judges: an interview, a turn, a time span inside a recording, a report, a fix or a note.
+
+## Configuration
+
+Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets in production. All of them are optional.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LLM_PROVIDER` | first provider with a key, else `mock` | `gemini`, `anthropic`, `openai`, `deepseek`, `qwen`, `kimi`, `glm`, `groq`, `openrouter`, `ollama`, `lmstudio`, `mock` |
+| `LLM_MODEL` | `gemini-2.5-flash` / `claude-haiku-4-5` / `gpt-5-mini` / preset | model for the interviewer (and for the report, unless overridden) |
+| `LLM_BASE_URL` | preset | any other OpenAI-compatible endpoint |
+| `REPORT_PROVIDER`, `REPORT_MODEL` | same as LLM | a different (e.g. stronger) model for the report |
+| `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, … | — | `<PROVIDER>_API_KEY`; `LLM_API_KEY` is the fallback |
+| `STT_PROVIDER` | `deepgram` if its key is set, else `openai`, else `mock` | `deepgram`, `openai`, `groq`, `local`, `mock` |
+| `DEEPGRAM_API_KEY` | — | Deepgram nova-3 (cheapest, and it keeps filler words) |
+| `STT_MODEL`, `STT_BASE_URL` | provider default | e.g. a local faster-whisper server for `local` |
+| `TTS_PROVIDER` | `browser` | `browser` (free, in the page), `openai`, `mock` |
+| `TTS_MODEL`, `TTS_VOICE` | provider default | |
+| `INTERVIEWER` | `llm` | `llm` or `scripted` |
+| `ANALYZER` | `hybrid` | `hybrid` (rules + LLM coaching) or `rules` (no LLM) |
+| `DAILY_CAP` | `3` | interviews per person per day |
+| `CAP_TIME_ZONE` | `America/New_York` | the time zone that defines "a day" |
+| `AI_TIMEOUT_MS`, `REPORT_TIMEOUT_MS` | `20000`, `50000` | per-call limits; on timeout the user gets a retry option |
+| `TEAM_EMAILS`, `INSTRUCTOR_EMAILS` | — | comma-separated; these accounts see the team view |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | — | Google sign-in |
+| `PUBLIC_URL` | request origin | base for the OAuth redirect |
+| `AUTH_DEV` | off | `1` enables email-only sign-in (never in production) |
+| `DATA_DIR` | `apps/server/data` | SQLite file and recordings when running on Node |
+
+API keys only ever live on the server. The browser never sees them.
+
+## Deploy (Cloudflare)
+
+```sh
+npx wrangler login
+npx wrangler d1 create interview-simulator        # paste the id into apps/server/wrangler.toml
+npx wrangler r2 bucket create interview-simulator-audio
+npm run db:migrate
+cd apps/server
+for s in GEMINI_API_KEY DEEPGRAM_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET TEAM_EMAILS INSTRUCTOR_EMAILS; do npx wrangler secret put $s; done
+cd ../.. && npm run deploy
+```
+
+In the Google Cloud console, create an OAuth client of type *Web application* with the redirect URI `https://<your-worker-url>/auth/google/callback`.
+
+## Testing
+
+```sh
+npm test            # core, adapters (full simulator flows), server routes, agent CLI + eval
+npm run typecheck
+npm run check       # both, plus the web build
+```
+
+Tests use the mock strategies, a fixed clock and in-memory SQLite. They make no network calls.
+
+To check report quality against real data, export interviews from the team view (or run `npm run cli -- export out.jsonl`), then run `npm run cli -- eval out.jsonl`. It re-runs the analyzer and reports how many quotes matched the transcript, how well its rambling flags agree with team grades, and the time and cost.

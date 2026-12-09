@@ -1,0 +1,36 @@
+# Copy to .dev.vars (gitignored). Everything is optional: with no keys the app runs on mocks.
+
+# Local sign-in without Google (never set in production)
+AUTH_DEV=1
+
+# LLM: gemini | anthropic | openai | deepseek | qwen | kimi | glm | groq | openrouter | ollama | lmstudio | mock
+# LLM_PROVIDER=gemini
+# LLM_MODEL=gemini-2.5-flash
+# GEMINI_API_KEY=
+# ANTHROPIC_API_KEY=
+# OPENAI_API_KEY=
+# DEEPSEEK_API_KEY=
+
+# Optional separate model for the report
+# REPORT_PROVIDER=
+# REPORT_MODEL=
+
+# Speech-to-text: deepgram | openai | groq | local | mock
+# DEEPGRAM_API_KEY=
+# STT_PROVIDER=
+
+# Text-to-speech: browser | openai | mock
+# TTS_PROVIDER=browser
+
+# INTERVIEWER=llm        # llm | scripted
+# ANALYZER=hybrid        # hybrid | rules
+# DAILY_CAP=3
+# CAP_TIME_ZONE=America/New_York
+
+# Team view access (comma-separated)
+# TEAM_EMAILS=
+# INSTRUCTOR_EMAILS=
+
+# Google sign-in
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
