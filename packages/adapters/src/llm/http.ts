@@ -7,8 +7,9 @@ export class ProviderError extends Error {
 
 export type FetchLike = typeof fetch;
 
-export async function postJson<T>(f: FetchLike, provider: string, url: string, headers: Record<string, string>, body: unknown): Promise<T> {
-  const res = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+/** POSTs JSON. `signal` cancels the request when the caller gives up (a timeout), so it is not paid for twice. */
+export async function postJson<T>(f: FetchLike, provider: string, url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
   const text = await res.text();
   if (!res.ok) throw new ProviderError(provider, res.status, text);
   return JSON.parse(text) as T;

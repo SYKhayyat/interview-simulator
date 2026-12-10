@@ -2,7 +2,7 @@
 // it, so a new prompt can be replayed over old interviews and compared.
 import type { Interview, Turn } from './types.ts';
 
-export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v1';
+export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v2';
 export const ANALYZER_PROMPT_VERSION = 'analyzer-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
@@ -21,10 +21,32 @@ export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestion
   ].join('\n');
 }
 
+/** Answers quoted in full; older ones shrink to their first sentence (AUDIT 2.3). */
+const VERBATIM_ANSWERS = 2;
+const GIST_CHARS = 200;
+
+/** First sentence of an answer, capped: enough to avoid repeating a topic. */
+export function gist(text: string): string {
+  const t = text.trim().replace(/\s+/g, ' ');
+  const m = /^.*?[.!?](?=\s|$)/.exec(t);
+  const first = m ? m[0] : t;
+  return first.length > GIST_CHARS ? `${first.slice(0, GIST_CHARS).trimEnd()}…` : first.length < t.length ? `${first} …` : first;
+}
+
+/**
+ * The interview so far, for the interviewer prompt. Every question is kept (so
+ * no topic repeats); only the last answers are verbatim, which keeps each
+ * call's input near constant instead of growing with the square of the turns.
+ */
 export function transcriptForPrompt(turns: Turn[]): string {
   if (turns.length === 0) return '(the interview has not started)';
+  const answered = turns.filter((t) => t.answer).map((t) => t.id);
+  const verbatim = new Set(answered.slice(-VERBATIM_ANSWERS));
   return turns
-    .map((t) => `Interviewer (${t.kind === 'question' ? `main question ${t.mainIndex + 1}` : 'follow-up'}): ${t.prompt}\nCandidate: ${t.answer?.transcript ?? '(no answer)'}`)
+    .map((t) => {
+      const a = t.answer ? (verbatim.has(t.id) ? t.answer.transcript : `(gist) ${gist(t.answer.transcript)}`) : '(no answer)';
+      return `Interviewer (${t.kind === 'question' ? `main question ${t.mainIndex + 1}` : 'follow-up'}): ${t.prompt}\nCandidate: ${a}`;
+    })
     .join('\n\n');
 }
 

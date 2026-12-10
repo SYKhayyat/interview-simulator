@@ -1,7 +1,7 @@
 // Cloudflare Workers entry: D1 + R2 + static assets.
 import { Simulator } from '@isim/core';
 import { D1Driver, type D1Like, R2BlobStore, type R2Like, SqlRepository, buildStrategies } from '@isim/adapters';
-import { createApp } from './app.ts';
+import { CSP, createApp } from './app.ts';
 import { configFromEnv } from './config.ts';
 
 interface Bindings {
@@ -11,16 +11,43 @@ interface Bindings {
   [k: string]: unknown;
 }
 
+interface ExecutionContext {
+  waitUntil(p: Promise<unknown>): void;
+}
+
+// The string variables of one deployment never change while an isolate lives,
+// so they are read once per env object.
+const varsCache = new WeakMap<object, Record<string, string>>();
+function varsOf(env: Bindings): Record<string, string> {
+  let v = varsCache.get(env);
+  if (!v) {
+    v = Object.fromEntries(Object.entries(env).filter(([, x]) => typeof x === 'string')) as Record<string, string>;
+    varsCache.set(env, v);
+  }
+  return v;
+}
+
 export default {
-  async fetch(req: Request, env: Bindings): Promise<Response> {
+  async fetch(req: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/') && url.pathname !== '/healthz') {
-      return env.ASSETS.fetch(req);
+      const res = await env.ASSETS.fetch(req);
+      const out = new Response(res.body, res);
+      out.headers.set('content-security-policy', CSP);
+      out.headers.set('x-content-type-options', 'nosniff');
+      return out;
     }
-    const vars = Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+    // Built per request on purpose (AUDIT 1.6): every piece of state that two
+    // requests share lives in D1 (claims, rate windows, interview rows), so two
+    // isolates serving the same user agree without any module-level memory.
+    // Construction is a handful of object allocations, no I/O.
+    const vars = varsOf(env);
     const repo = new SqlRepository(new D1Driver(env.DB));
     const s = buildStrategies(vars, repo);
     const sim = new Simulator({ repo, blobs: new R2BlobStore(env.BLOBS), ...s });
-    return createApp({ sim, repo, ...configFromEnv(vars, s) }).fetch(req);
+    const res = await createApp({ sim, repo, ...configFromEnv(vars, s) }).fetch(req);
+    // AI call logs are written in the background; keep the isolate alive for them.
+    ctx.waitUntil(sim.drain());
+    return res;
   },
 };

@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, DevSettings, Grade, Interview, Report, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DevSettings, Grade, Interview, InterviewStatus, Report, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -26,6 +26,8 @@ export interface LlmRequest {
   maxTokens?: number;
   temperature?: number;
   meta?: CallMeta;
+  /** Aborted when the caller gives up (timeout): providers cancel the HTTP call. */
+  signal?: AbortSignal;
 }
 
 export interface LlmResponse {
@@ -59,7 +61,7 @@ export interface SttStrategy {
   readonly model: string;
   /** True when the transcript keeps "um"/"uh". The report depends on it. */
   readonly keepsFillers: boolean;
-  transcribe(audio: AudioInput, meta?: CallMeta): Promise<Transcription>;
+  transcribe(audio: AudioInput, meta?: CallMeta, signal?: AbortSignal): Promise<Transcription>;
 }
 
 export interface SpeechAudio {
@@ -71,7 +73,7 @@ export interface SpeechAudio {
 export interface TtsStrategy {
   readonly provider: string;
   readonly model: string;
-  synthesize(text: string, meta?: CallMeta): Promise<SpeechAudio>;
+  synthesize(text: string, meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio>;
 }
 
 // ---- Interview behaviour ---------------------------------------------------
@@ -81,6 +83,7 @@ export interface InterviewContext {
   /** Turns so far, in order, the last one answered. */
   turns: Turn[];
   mainQuestions: number;
+  signal?: AbortSignal;
 }
 
 export type NextTurn =
@@ -98,6 +101,7 @@ export interface AnalyzerInput {
   interview: Interview;
   /** Answered turns only, in order. */
   turns: Turn[];
+  signal?: AbortSignal;
 }
 
 export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'promptVersion' | 'model'> & {
@@ -120,6 +124,35 @@ export interface InterviewFilter {
   limit?: number;
 }
 
+/** Room left under the daily cap, checked by the insert itself. */
+export interface CapGuard {
+  /** Count interviews started at or after this instant… */
+  sinceIso: string;
+  /** …and insert only while there are fewer than this many. */
+  limit: number;
+}
+
+export interface FinishInterview {
+  status: Exclude<InterviewStatus, 'in_progress'>;
+  endedAt: string;
+  lastActivityAt?: string;
+  failureReason?: string;
+}
+
+/** Everything stored about one interview besides the row itself. */
+export interface TraceParts {
+  turns: Turn[];
+  reports: Report[];
+  grades: Grade[];
+  aiCalls: AiCall[];
+  events: TraceEvent[];
+}
+
+/**
+ * Storage. Writes that can race are conditional and return whether they took
+ * effect, so callers never decide on a value another request can change
+ * before their write lands (docs/AUDIT.md §1).
+ */
 export interface Repository {
   getAccount(id: string): Promise<Account | null>;
   getAccountBySubject(subject: string): Promise<Account | null>;
@@ -129,26 +162,43 @@ export interface Repository {
   createSession(token: string, accountId: string, expiresAt: string): Promise<void>;
   getSession(token: string): Promise<{ accountId: string; expiresAt: string } | null>;
   deleteSession(token: string): Promise<void>;
-  /** Dev mode state of a session: its settings (null = off) and wrong password guesses. */
-  getDevSession(token: string): Promise<{ settings: DevSettings | null; failures: number }>;
+  /** Dev mode settings of a session; null = off. */
+  getDevSettings(token: string): Promise<DevSettings | null>;
   setDevSettings(token: string, settings: DevSettings | null): Promise<void>;
-  /** Counts a wrong dev password guess; returns the new total. */
-  addDevFailure(token: string): Promise<number>;
+  /** Deletes expired sessions and their dev settings, and claims and rate-limit windows older than `olderThanIso`. */
+  purgeExpired(nowIso: string, olderThanIso: string): Promise<void>;
 
-  saveInterview(i: Interview): Promise<void>;
+  /** Inserts a new interview. With a cap, only while under it; false = the cap refused it. */
+  createInterview(i: Interview, cap: CapGuard | null): Promise<boolean>;
   getInterview(id: string): Promise<Interview | null>;
   listInterviews(f: InterviewFilter): Promise<Interview[]>;
   /** Interviews started at or after `sinceIso` that count toward the cap. */
   countStartedSince(ownerId: string, sinceIso: string): Promise<number>;
+  /**
+   * Ends an interview that is still in progress (and, given `ifLastActivityAt`,
+   * untouched since then). False = it had already moved on; leave it be.
+   */
+  finishInterview(id: string, f: FinishInterview, ifLastActivityAt?: string): Promise<boolean>;
+  /** Marks activity on an interview in progress. */
+  touchInterview(id: string, at: string): Promise<void>;
+  /** Hides from the owner's History; one still in progress becomes ended early. */
+  hideInterview(id: string, endedAt: string): Promise<void>;
 
-  saveTurn(t: Turn): Promise<void>;
+  /** Adds a turn to an interview in progress. False = it has ended, or that position is taken. */
+  addTurn(t: Turn): Promise<boolean>;
+  /** Records the answer of a turn not yet answered. False = it already was. */
+  answerTurn(turnId: string, answer: Answer): Promise<boolean>;
   listTurns(interviewId: string): Promise<Turn[]>;
 
   saveReport(r: Report): Promise<void>;
   listReports(interviewId: string): Promise<Report[]>;
 
   saveGrade(g: Grade): Promise<void>;
+  /** Many grades in one round trip. */
+  saveGrades(gs: Grade[]): Promise<void>;
   listGrades(interviewId: string): Promise<Grade[]>;
+  /** For the team view: each interview's latest usefulness rating by its owner. */
+  latestRatings(): Promise<Map<string, number>>;
 
   saveAiCall(c: AiCall): Promise<void>;
   listAiCalls(interviewId: string): Promise<AiCall[]>;
@@ -157,6 +207,23 @@ export interface Repository {
 
   saveEvent(e: TraceEvent): Promise<void>;
   listEvents(interviewId: string): Promise<TraceEvent[]>;
+
+  /** Turns, reports, grades, AI calls and events of many interviews in a few queries. */
+  traceParts(ids: string[]): Promise<Map<string, TraceParts>>;
+
+  /**
+   * Takes an exclusive claim on `key` (e.g. "report:<id>"), or takes one over
+   * that was last taken before `staleBeforeIso`. False = someone else holds it.
+   */
+  claim(key: string, owner: string, atIso: string, staleBeforeIso: string): Promise<boolean>;
+  release(key: string, owner: string): Promise<void>;
+
+  /**
+   * Counts one use of `key` in the window starting at `windowStart` (a later
+   * window resets the count). False = the limit was already reached, nothing counted.
+   */
+  hit(key: string, limit: number, windowStart: string): Promise<boolean>;
+  resetHits(key: string): Promise<void>;
 }
 
 export interface BlobStore {

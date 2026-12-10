@@ -1,7 +1,7 @@
 // Builds every strategy from plain env vars. The one place that knows which
 // providers exist; Workers, Node, the CLI and the MCP server all call it.
 import {
-  type AiCallSink, type AnalyzerStrategy, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy,
+  type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy,
   LlmInterviewer, type LlmStrategy, loggedLlm, type Repository, type Role, type RolePolicy, RuleAnalyzer,
   ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy,
 } from '@isim/core';
@@ -117,11 +117,12 @@ export function configFrom(env: Env): Partial<SimulatorConfig> {
 /** Everything the Simulator needs except storage, built from env. */
 export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: FetchLike; ids?: IdGenerator; clock?: Clock } = {}) {
   const ids = opts.ids ?? uuidIds, clock = opts.clock ?? systemClock;
-  const sink = aiSinkFor(repo, ids, clock);
-  const llm = loggedLlm(buildLlm(env, 'LLM', opts.fetch), sink);
-  const reportLlm = env.REPORT_PROVIDER || env.REPORT_MODEL ? loggedLlm(buildLlm(env, 'REPORT', opts.fetch), sink) : llm;
+  // One background sink for every AI call log: the Simulator gets it too, so its drain() covers them all.
+  const aiSink = backgroundSink(aiSinkFor(repo, ids, clock));
+  const llm = loggedLlm(buildLlm(env, 'LLM', opts.fetch), aiSink);
+  const reportLlm = env.REPORT_PROVIDER || env.REPORT_MODEL ? loggedLlm(buildLlm(env, 'REPORT', opts.fetch), aiSink) : llm;
   return {
-    ids, clock, roles: emailRoles(env),
+    ids, clock, aiSink, roles: emailRoles(env),
     interviewer: buildInterviewer(env, llm),
     analyzer: buildAnalyzer(env, reportLlm),
     stt: buildStt(env, opts.fetch),

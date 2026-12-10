@@ -53,8 +53,12 @@ export function releaseMicrophone(): void {
   stream = null;
 }
 
-/** Calls `onLevel` (0..1) about 30 times a second until stopped. */
-export function levelMeter(s: MediaStream, onLevel: (level: number) => void): () => void {
+/**
+ * Calls `onLevel` (0..1) about 12 times a second until stopped, with the peak
+ * of the frames since the last call: enough for a meter and a "heard you"
+ * check, without re-rendering the caller every frame (AUDIT 2.5).
+ */
+export function levelMeter(s: MediaStream, onLevel: (level: number) => void, everyMs = 80): () => void {
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new Ctx();
   const src = ctx.createMediaStreamSource(s);
@@ -63,14 +67,21 @@ export function levelMeter(s: MediaStream, onLevel: (level: number) => void): ()
   src.connect(analyser);
   const buf = new Uint8Array(analyser.fftSize);
   let raf = 0;
-  const tick = () => {
+  let peak = 0;
+  let last = 0;
+  const tick = (now: number) => {
     analyser.getByteTimeDomainData(buf);
     let sum = 0;
     for (const v of buf) { const x = (v - 128) / 128; sum += x * x; }
-    onLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4));
+    peak = Math.max(peak, Math.min(1, Math.sqrt(sum / buf.length) * 4));
+    if (now - last >= everyMs) {
+      onLevel(peak);
+      peak = 0;
+      last = now;
+    }
     raf = requestAnimationFrame(tick);
   };
-  void ctx.resume().then(tick);
+  void ctx.resume().then(() => { raf = requestAnimationFrame(tick); });
   return () => { cancelAnimationFrame(raf); src.disconnect(); void ctx.close(); };
 }
 

@@ -1,5 +1,6 @@
 // Dev mode: testing switches for this session. Reached by typing the dev
 // password (a server secret) in Target role. Every change is saved at once.
+import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, type DevInfo, type DevSettings } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
@@ -12,6 +13,11 @@ export function Dev() {
   const [info, setInfo] = useState<DevInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), 1200);
+    return () => clearTimeout(t);
+  }, [saved]);
 
   const load = async () => {
     try {
@@ -41,7 +47,6 @@ export function Dev() {
       await api.devSave(patch);
       await Promise.all([refresh(), load()]);
       setSaved(true);
-      setTimeout(() => setSaved(false), 1200);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not save.');
     }
@@ -59,7 +64,7 @@ export function Dev() {
           <legend class="field-label">See the app as</legend>
           <div class="choice-row">
             {(['staff', 'user'] as const).map((v) => (
-              <label class={`choice ${s.viewAs === v ? 'choice-on' : ''}`}>
+              <label key={v} class={`choice ${s.viewAs === v ? 'choice-on' : ''}`}>
                 <input type="radio" name="viewAs" checked={s.viewAs === v} onChange={() => void save({ viewAs: v })} />
                 <strong>{v === 'staff' ? 'Team / instructor' : 'Student'}</strong>
                 <span class="muted small">{v === 'staff' ? 'Team view, every interview, traces, grading, export.' : 'Only your own interviews, as a student sees them.'}</span>
@@ -124,13 +129,13 @@ export function Dev() {
       <div class="card">
         <h2>Server</h2>
         <dl class="dev-kv">
-          {Object.entries(info.server.strategies).map(([k, v]) => <><dt>{k}</dt><dd><code>{v}</code></dd></>)}
+          {Object.entries(info.server.strategies).map(([k, v]) => <Fragment key={`s-${k}`}><dt>{k}</dt><dd><code>{v}</code></dd></Fragment>)}
           <dt>Server speech</dt><dd>{info.server.serverTts ? 'on' : 'off (browser speaks)'}</dd>
           <dt>Keeps fillers</dt><dd>{info.server.sttKeepsFillers ? 'yes' : 'no'}</dd>
           <dt>Sign-in</dt><dd>{[info.server.googleSignIn && 'Google', info.server.devSignIn && 'dev email'].filter(Boolean).join(', ') || 'none'}</dd>
           <dt>Public URL</dt><dd>{info.server.publicUrl ?? '(from request)'}</dd>
-          {Object.entries(info.server.simulator).map(([k, v]) => <><dt>{k}</dt><dd><code>{String(v)}</code></dd></>)}
-          <dt>Variables set</dt><dd>{info.server.envKeys.map((k) => <code class="dev-tag">{k}</code>)}</dd>
+          {Object.entries(info.server.simulator).map(([k, v]) => <Fragment key={`c-${k}`}><dt>{k}</dt><dd><code>{String(v)}</code></dd></Fragment>)}
+          <dt>Variables set</dt><dd>{info.server.envKeys.map((k) => <code key={k} class="dev-tag">{k}</code>)}</dd>
         </dl>
       </div>
     </div>

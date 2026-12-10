@@ -14,10 +14,10 @@ export class DeepgramStt implements SttStrategy {
   constructor(private readonly o: { apiKey: string; model?: string; fetch?: FetchLike; usdPerMinute?: number }) {
     this.model = o.model ?? 'nova-3';
   }
-  async transcribe(audio: AudioInput, _meta?: CallMeta): Promise<Transcription> {
+  async transcribe(audio: AudioInput, _meta?: CallMeta, signal?: AbortSignal): Promise<Transcription> {
     const q = new URLSearchParams({ model: this.model, language: 'en', filler_words: 'true', punctuate: 'true', smart_format: 'false' });
     const res = await ff(this.o.fetch)(`https://api.deepgram.com/v1/listen?${q}`, {
-      method: 'POST', headers: { authorization: `Token ${this.o.apiKey}`, 'content-type': audio.mime.split(';')[0] || 'audio/webm' }, body: new Blob([audio.bytes as BlobPart]),
+      method: 'POST', headers: { authorization: `Token ${this.o.apiKey}`, 'content-type': audio.mime.split(';')[0] || 'audio/webm' }, body: new Blob([audio.bytes as BlobPart]), signal,
     });
     const text = await res.text();
     if (!res.ok) throw new ProviderError('deepgram', res.status, text);
@@ -39,7 +39,7 @@ export class WhisperStt implements SttStrategy {
     this.provider = o.name ?? 'openai';
     this.model = o.model ?? 'whisper-1';
   }
-  async transcribe(audio: AudioInput): Promise<Transcription> {
+  async transcribe(audio: AudioInput, _meta?: CallMeta, signal?: AbortSignal): Promise<Transcription> {
     const form = new FormData();
     const ext = audio.mime.includes('mp4') ? 'mp4' : audio.mime.includes('ogg') ? 'ogg' : audio.mime.includes('wav') ? 'wav' : 'webm';
     form.append('file', new Blob([audio.bytes as BlobPart], { type: audio.mime }), `answer.${ext}`);
@@ -49,7 +49,7 @@ export class WhisperStt implements SttStrategy {
     // A prompt full of fillers nudges Whisper to keep them.
     form.append('prompt', this.o.prompt ?? 'Umm, let me think, like, hmm... uh, I mean, you know, so, um, yeah.');
     const headers: Record<string, string> = this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {};
-    const res = await ff(this.o.fetch)(`${this.o.baseUrl ?? 'https://api.openai.com/v1'}/audio/transcriptions`, { method: 'POST', headers, body: form });
+    const res = await ff(this.o.fetch)(`${this.o.baseUrl ?? 'https://api.openai.com/v1'}/audio/transcriptions`, { method: 'POST', headers, body: form, signal });
     const text = await res.text();
     if (!res.ok) throw new ProviderError(this.provider, res.status, text);
     const r = JSON.parse(text) as { text: string; duration?: number; words?: { word: string; start: number; end: number }[] };

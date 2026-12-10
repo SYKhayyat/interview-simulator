@@ -28,10 +28,10 @@ describe('agent', () => {
   });
 
   it('evaluates exported traces: every quote is checked against its transcript', async () => {
-    const { sim, account, interview, strategies, repo } = await finishedInterview();
+    const { sim, account, interview, strategies } = await finishedInterview();
     await sim.report(account, interview.id);
     const traces = parseTraces(await sim.exportJsonl(account));
-    const rows = await evaluate(traces, strategies.analyzer, repo);
+    const rows = await evaluate(traces, strategies.analyzer);
     const s = summarize(rows);
     expect(s.interviews).toBe(1);
     expect(s.quotesVerified).toBe('100%');

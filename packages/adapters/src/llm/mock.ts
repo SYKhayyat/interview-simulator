@@ -2,6 +2,15 @@
 // well enough to drive a full interview and a valid report with no network.
 import { type LlmRequest, type LlmResponse, type LlmStrategy, QUESTION_BANK, representativeQuote } from '@isim/core';
 
+/** Waits like a slow provider, and stops waiting when the caller aborts, as fetch does. */
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); reject(signal.reason); }, { once: true });
+  });
+}
+
 export class MockLlm implements LlmStrategy {
   readonly provider = 'mock';
   readonly model = 'mock-1';
@@ -10,7 +19,7 @@ export class MockLlm implements LlmStrategy {
 
   async complete(req: LlmRequest): Promise<LlmResponse> {
     this.calls.push(req);
-    if (this.opts.delayMs) await new Promise((r) => setTimeout(r, this.opts.delayMs));
+    if (this.opts.delayMs) await abortableDelay(this.opts.delayMs, req.signal);
     if (this.opts.failTimes && this.opts.failTimes > 0) { this.opts.failTimes--; throw new Error('mock failure'); }
     const last = req.messages[req.messages.length - 1]?.content ?? '';
     return { text: JSON.stringify(this.reply(last, req)), inputTokens: last.length / 4, outputTokens: 50, costUsd: 0 };

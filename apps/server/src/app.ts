@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewLength, type Repository, type Simulator, type TtsStrategy, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewLength, type Repository, type Simulator, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -24,16 +24,31 @@ export interface AppDeps {
 }
 
 type Env = { Variables: { account: Account; token: string } };
-/** Wrong dev password guesses a session gets before unlocking stops working for it. */
-const DEV_MAX_FAILURES = 10;
+/** Dev password guesses an account gets per day, counted before comparing (AUDIT 1.5). */
+const DEV_GUESSES_PER_DAY = 10;
 const SESSION = 'isim_session';
 const STATE = 'isim_oauth_state';
 const SESSION_DAYS = 30;
 
 const STATUS: Record<string, number> = {
   unauthenticated: 401, forbidden: 403, not_found: 404, notice_required: 403, daily_cap: 429,
-  empty_transcript: 422, ai_unavailable: 503, invalid: 400, conflict: 409,
+  empty_transcript: 422, ai_unavailable: 503, invalid: 400, conflict: 409, rate_limited: 429,
 };
+
+/** Sent on every response, the static app's included (AUDIT 3.8). */
+export const CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+  "media-src 'self' blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
+].join('; ');
+
+/** Parses a JSON body; a malformed one is a 400, not a 500 (AUDIT 3.7). */
+async function jsonBody<T>(c: Context): Promise<T> {
+  try {
+    const v = await c.req.json<T>();
+    if (v && typeof v === 'object') return v;
+  } catch { /* fall through */ }
+  throw new DomainError('invalid', 'The request body is not valid JSON.');
+}
 
 export function createApp(d: AppDeps) {
   const app = new Hono<Env>();
@@ -53,12 +68,16 @@ export function createApp(d: AppDeps) {
     c.header('x-content-type-options', 'nosniff');
     c.header('referrer-policy', 'same-origin');
     c.header('permissions-policy', 'microphone=(self)');
+    c.header('content-security-policy', CSP);
   });
 
   async function startSession(c: Context, identity: Identity) {
     const account = await d.sim.signIn(identity);
     const token = randomToken();
     const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+    const now = Date.now();
+    // Housekeeping rides on sign-in: expired sessions, stale claims, old rate windows.
+    await d.repo.purgeExpired(new Date(now).toISOString(), new Date(now - 2 * 86_400_000).toISOString());
     await d.repo.createSession(token, account.id, expires.toISOString());
     setCookie(c, SESSION, token, { httpOnly: true, secure: secure(c), sameSite: 'Lax', path: '/', expires });
     return account;
@@ -89,7 +108,7 @@ export function createApp(d: AppDeps) {
 
   app.post('/auth/dev', async (c) => {
     if (!d.devAuth) return c.json({ error: { code: 'forbidden', message: 'Dev sign-in is off.' } }, 403);
-    const { email, name } = await c.req.json<{ email?: string; name?: string }>();
+    const { email, name } = await jsonBody<{ email?: string; name?: string }>(c);
     if (!email || !/^[^@\s]+@[^@\s]+$/.test(email)) return c.json({ error: { code: 'invalid', message: 'Enter an email.' } }, 400);
     const account = await startSession(c, { subject: `dev:${email.toLowerCase()}`, email: email.toLowerCase(), name: name || email.split('@')[0]! });
     return c.json({ account });
@@ -116,7 +135,7 @@ export function createApp(d: AppDeps) {
     const session = token ? await d.repo.getSession(token) : null;
     const account = session && Date.parse(session.expiresAt) > Date.now() ? await d.repo.getAccount(session.accountId) : null;
     if (!account) return c.json({ error: { code: 'unauthenticated', message: 'Please sign in.' } }, 401);
-    const dev = d.devPassword ? (await d.repo.getDevSession(token!)).settings : null;
+    const dev = d.devPassword ? await d.repo.getDevSettings(token!) : null;
     c.set('account', { ...account, dev });
     c.set('token', token!);
     await next();
@@ -126,8 +145,8 @@ export function createApp(d: AppDeps) {
 
   // ---- Dev mode ---------------------------------------------------------------
   // The password is a server secret (DEV_PASSWORD), compared by hash so timing
-  // says nothing. A session gets DEV_MAX_FAILURES wrong guesses; guesses made by
-  // starting a real interview are not counted, since each one uses up the cap.
+  // says nothing. Every guess is counted before it is compared, in one atomic
+  // write per guess, so a parallel burst cannot outrun the limit (AUDIT 1.5).
 
   const sha = async (s: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   async function isDevPassword(guess: string): Promise<boolean> {
@@ -137,19 +156,18 @@ export function createApp(d: AppDeps) {
     for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
     return diff === 0;
   }
-  /** Unlocks dev mode for this session when `guess` is the password; `count` records a miss. */
-  async function tryUnlock(c: Context<Env>, guess: string, count: boolean): Promise<DevSettings | null> {
-    if (!d.devPassword) return null;
+  /** Unlocks dev mode for this session when `guess` is the password and the account has guesses left today. */
+  async function tryUnlock(c: Context<Env>, guess: string): Promise<DevSettings | null> {
+    if (!d.devPassword || !guess.trim()) return null;
+    const key = `dev:${me(c).id}`;
+    const day = new Date().toISOString().slice(0, 10);
+    if (!(await d.repo.hit(key, DEV_GUESSES_PER_DAY, `${day}T00:00:00.000Z`))) return null;
+    if (!(await isDevPassword(guess))) return null;
+    await d.repo.resetHits(key);
     const token = c.get('token');
-    const state = await d.repo.getDevSession(token);
-    if (state.failures >= DEV_MAX_FAILURES) return null;
-    if (await isDevPassword(guess)) {
-      const settings = state.settings ?? DEV_DEFAULTS;
-      await d.repo.setDevSettings(token, settings);
-      return settings;
-    }
-    if (count) await d.repo.addDevFailure(token);
-    return null;
+    const settings = (await d.repo.getDevSettings(token)) ?? DEV_DEFAULTS;
+    await d.repo.setDevSettings(token, settings);
+    return settings;
   }
   const requireDev = (c: Context<Env>) => {
     if (!me(c).dev) return c.json({ error: { code: 'forbidden', message: 'Dev mode is not on for this session.' } }, 403);
@@ -162,7 +180,7 @@ export function createApp(d: AppDeps) {
 
   api.post('/dev/unlock', async (c) => {
     const { password } = await c.req.json<{ password?: string }>().catch(() => ({ password: '' }));
-    const dev = await tryUnlock(c, String(password ?? ''), true);
+    const dev = await tryUnlock(c, String(password ?? ''));
     return dev ? c.json({ dev }) : c.json({ error: { code: 'forbidden', message: 'Not unlocked.' } }, 403);
   });
   api.get('/dev', async (c) => {
@@ -229,18 +247,10 @@ export function createApp(d: AppDeps) {
   api.post('/interviews', async (c) => {
     const body = await c.req.json<{ targetRole?: string; length?: InterviewLength }>().catch(() => ({} as { targetRole?: string; length?: InterviewLength }));
     const role = String(body.targetRole ?? '');
-    if (await isDevPassword(role)) {
-      const dev = await tryUnlock(c, role, false);
-      if (dev) return c.json({ dev });
-    }
-    let r;
-    try {
-      r = await d.sim.start(me(c), body);
-    } catch (e) {
-      // At the cap a wrong guess costs nothing, so it counts toward the lockout.
-      if (d.devPassword && role.trim() && isDomainError(e) && e.code === 'daily_cap') await d.repo.addDevFailure(c.get('token'));
-      throw e;
-    }
+    // Every role typed while dev mode exists is a guess, counted before comparing.
+    const dev = await tryUnlock(c, role);
+    if (dev) return c.json({ dev });
+    const r = await d.sim.start(me(c), body);
     return c.json({ ...r, cap: await d.sim.capStatus(me(c)) }, 201);
   });
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));
@@ -248,7 +258,7 @@ export function createApp(d: AppDeps) {
   api.delete('/interviews/:id', async (c) => { await d.sim.delete(me(c), c.req.param('id')); return c.json({ ok: true }); });
 
   api.post('/interviews/:id/answer', async (c) => {
-    const form = await c.req.formData();
+    const form = await c.req.formData().catch(() => { throw new DomainError('invalid', 'The request body is not a form.'); });
     const file = form.get('audio');
     const text = form.get('text');
     const audio = file && typeof file !== 'string'
@@ -265,7 +275,7 @@ export function createApp(d: AppDeps) {
   });
   api.post('/interviews/:id/end', async (c) => c.json({ interview: await d.sim.end(me(c), c.req.param('id')) }));
   api.post('/interviews/:id/events', async (c) => {
-    const body = await c.req.json<{ type: string; turnId?: string; data?: Record<string, unknown> }>();
+    const body = await jsonBody<{ type: string; turnId?: string; data?: Record<string, unknown> }>(c);
     await d.sim.event(me(c), c.req.param('id'), body);
     return c.json({ ok: true });
   });
@@ -274,7 +284,7 @@ export function createApp(d: AppDeps) {
     return c.json({ report: await d.sim.report(me(c), c.req.param('id'), { force: !!body.force }) });
   });
   api.post('/interviews/:id/rating', async (c) => {
-    const body = await c.req.json<{ score: number; comment?: string }>();
+    const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });
   });
   api.get('/interviews/:id/turns/:turnId/audio', async (c) => {
@@ -283,7 +293,8 @@ export function createApp(d: AppDeps) {
   });
   api.post('/tts', async (c) => {
     if (!d.tts) return c.json({ error: { code: 'invalid', message: 'Server speech is off; the browser speaks.' } }, 400);
-    const { text } = await c.req.json<{ text: string }>();
+    const { text } = await jsonBody<{ text: string }>(c);
+    await d.sim.allowSpeech(me(c));
     const a = await d.tts.synthesize(String(text).slice(0, 1000));
     return new Response(a.bytes as BodyInit, { headers: { 'content-type': a.mime } });
   });
@@ -293,14 +304,23 @@ export function createApp(d: AppDeps) {
   api.get('/team/interviews', async (c) => c.json({ rows: await d.sim.teamList(me(c)) }));
   api.get('/team/summary', async (c) => c.json(await d.sim.teamSummary(me(c))));
   api.get('/team/export', async (c) => {
-    const body = await d.sim.exportJsonl(me(c));
+    const lines = d.sim.exportLines(me(c)); // throws forbidden before streaming starts
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(ctl) {
+        const { value, done } = await lines.next();
+        if (done) ctl.close();
+        else ctl.enqueue(enc.encode(value));
+      },
+      async cancel() { await lines.return(undefined); },
+    });
     return new Response(body, {
       headers: { 'content-type': 'application/x-ndjson', 'content-disposition': `attachment; filename="interviews-${new Date().toISOString().slice(0, 10)}.jsonl"` },
     });
   });
   api.get('/team/interviews/:id/trace', async (c) => c.json(await d.sim.trace(me(c), c.req.param('id'))));
   api.post('/team/interviews/:id/grades', async (c) => {
-    const body = await c.req.json<{ target: GradeTarget; metric: string; score?: number; label?: string; comment?: string }>();
+    const body = await jsonBody<{ target: GradeTarget; metric: string; score?: number; label?: string; comment?: string }>(c);
     return c.json({ grade: await d.sim.grade(me(c), c.req.param('id'), body) });
   });
 

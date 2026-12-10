@@ -38,9 +38,9 @@ async function main() {
   if (cmd === 'eval') {
     if (!arg) throw new Error('Usage: isim eval <file.jsonl>');
     const traces = parseTraces(readFileSync(arg, 'utf8'));
-    const { strategies, repo } = await openLocal({ memory: true });
+    const { strategies } = await openLocal({ memory: true });
     console.error(`Evaluating ${strategies.analyzer.id} on ${traces.length} interviews…`);
-    const rows = await evaluate(traces, strategies.analyzer, repo, (r) => {
+    const rows = await evaluate(traces, strategies.analyzer, (r) => {
       if (!values.json) console.error(`  ${r.interviewId}  ${r.error ? `ERROR ${r.error}` : `${r.quotesVerified}/${r.quotes} quotes real, ${r.ramblingFlags} rambling, ${r.ms}ms`}`);
     });
     const summary = summarize(rows);

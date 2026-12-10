@@ -1,16 +1,20 @@
 // The application layer: every use case in the spec, as plain async methods.
 // HTTP, CLI and MCP adapters call these and add nothing but transport.
-import { loggedLlm, loggedStt, retryOnce, withTimeout, type AiCallSink } from './decorators.ts';
+import { isStaff } from './access.ts';
+import { backgroundSink, loggedLlm, loggedStt, retryOnce, withTimeout, type BackgroundSink } from './decorators.ts';
 import { DomainError, errorMessage } from './errors.ts';
 import { timingFromWords } from './measures.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, Repository, RolePolicy, SttStrategy,
 } from './ports.ts';
+import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { dayBounds } from './time.ts';
 import {
   MAIN_QUESTIONS, type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type Report,
   type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
+
+export type { TeamRow, TeamSummary } from './team.ts';
 
 export interface SimulatorConfig {
   dailyCap: number;
@@ -21,6 +25,10 @@ export interface SimulatorConfig {
   aiTimeoutMs: number;
   reportTimeoutMs: number;
   maxAnswerMs: number;
+  /** Analyzer runs (report generations) one account may start per cap day. */
+  reportsPerDay: number;
+  /** Client timeline events stored per interview. */
+  eventsPerInterview: number;
 }
 
 export const DEFAULT_CONFIG: SimulatorConfig = {
@@ -30,6 +38,8 @@ export const DEFAULT_CONFIG: SimulatorConfig = {
   aiTimeoutMs: 20_000,
   reportTimeoutMs: 50_000,
   maxAnswerMs: 180_000,
+  reportsPerDay: 20,
+  eventsPerInterview: 1000,
 };
 
 export interface SimulatorDeps {
@@ -45,6 +55,11 @@ export interface SimulatorDeps {
   config?: Partial<SimulatorConfig>;
   /** Called on each retry; handy for metrics. */
   onRetry?: (step: string, error: unknown) => void;
+  /**
+   * Where AI call logs go. Pass the sink the LLMs were wrapped with so one
+   * `drain()` covers every log write; defaults to one writing to `repo`.
+   */
+  aiSink?: BackgroundSink;
 }
 
 export interface CapStatus {
@@ -80,28 +95,12 @@ export interface InterviewView {
   rating: Grade | null;
 }
 
-export interface TeamRow {
-  interview: Interview;
-  owner: Pick<Account, 'id' | 'email' | 'name'>;
-  rating: number | null;
-  costUsd: number;
-}
-
-export interface TeamSummary {
-  started: number;
-  completed: number;
-  failed: number;
-  endedEarly: number;
-  averageRating: number | null;
-  averageCostUsd: number | null;
-}
-
-const isStaff = (a: Account) => a.dev ? a.dev.viewAs === 'staff' : a.role === 'team' || a.role === 'instructor';
-
 /** Dev mode "make this step fail": thrown inside the retry so the real failure path runs. */
 function simulateFailure(account: Account | undefined, step: 'interviewer' | 'transcription' | 'report'): void {
   if (account?.dev?.fail === step) throw new Error(`Simulated ${step} outage (dev mode)`);
 }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
   'answer_timeout', 'transcript_hidden', 'transcript_shown', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
@@ -115,14 +114,20 @@ export class Simulator {
   constructor(private readonly deps: SimulatorDeps) {
     this.config = { ...DEFAULT_CONFIG, ...deps.config };
     this.repo = deps.repo;
+    this.aiSink = deps.aiSink ?? backgroundSink(async (c) => {
+      await this.repo.saveAiCall({ ...c, id: this.deps.ids.next(), createdAt: this.now() });
+    });
     // Every transcription is logged; LLM logging is applied where the LLM is built.
     this.stt = deps.stt ? loggedStt(deps.stt, this.aiSink) : undefined;
   }
 
   /** Sink for AI call logs; also used to wrap LLMs before they are given to strategies. */
-  readonly aiSink: AiCallSink = async (c) => {
-    await this.repo.saveAiCall({ ...c, id: this.deps.ids.next(), createdAt: this.now() });
-  };
+  readonly aiSink: BackgroundSink;
+
+  /** Waits for AI call log writes still in flight. Call before the runtime may stop. */
+  drain(): Promise<void> {
+    return this.aiSink.drain();
+  }
 
   /** Wraps an LLM so its calls go to this simulator's AI call log. */
   static withLogging = loggedLlm;
@@ -165,10 +170,8 @@ export class Simulator {
 
   async start(account: Account, opts: { targetRole?: string | null; length?: InterviewLength }): Promise<{ interview: Interview; turn: Turn }> {
     if (!account.noticeAcceptedAt) throw new DomainError('notice_required', 'Please read and accept the recording notice first.');
-    const cap = await this.capStatus(account);
-    if (!cap.exempt && cap.remaining <= 0) {
-      throw new DomainError('daily_cap', `You have used all ${cap.limit} interviews for today.`, { resetsAt: cap.resetsAt });
-    }
+    const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
+    const exempt = isStaff(account) || !!account.dev?.noCap;
     const length: InterviewLength = opts.length === 'standard' ? 'standard' : 'short';
     const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
     const now = this.now();
@@ -180,7 +183,11 @@ export class Simulator {
         analyzer: this.deps.analyzer.id,
       },
     };
-    await this.repo.saveInterview(interview);
+    // The insert is the cap check (AUDIT 1.1): it counts and inserts in one statement.
+    const cap = exempt ? null : { sinceIso: day.start.toISOString(), limit: this.config.dailyCap };
+    if (!(await this.repo.createInterview(interview, cap))) {
+      throw new DomainError('daily_cap', `You have used all ${this.config.dailyCap} interviews for today.`, { resetsAt: day.next.toISOString() });
+    }
     const turn = await this.askNext(interview, [], account);
     if (!turn) throw new DomainError('ai_unavailable', 'The interviewer could not open the interview.');
     return { interview: (await this.repo.getInterview(interview.id))!, turn };
@@ -188,12 +195,33 @@ export class Simulator {
 
   /** Records an answer and returns the interviewer's next turn (null when the interview is over). */
   async answer(account: Account, interviewId: string, input: AnswerInput): Promise<AnswerResult> {
+    // The stored row, not the settled view: an answer is activity, so it is
+    // never refused for having been idle (AUDIT 1.7).
     const interview = await this.ownInterview(account, interviewId);
     if (interview.status !== 'in_progress') throw new DomainError('conflict', 'This interview has already ended.', { status: interview.status });
     const turns = await this.repo.listTurns(interviewId);
     const turn = turns[turns.length - 1];
     if (!turn || turn.id !== input.turnId) throw new DomainError('conflict', 'That question is no longer the current one.');
     if (turn.answer) throw new DomainError('conflict', 'That question was already answered.');
+
+    // One request per turn does the paid work (AUDIT 1.2). The claim outlives a
+    // crashed request only until it goes stale: STT and the interviewer, each retried.
+    const owner = this.deps.ids.next();
+    const key = `turn:${turn.id}`;
+    const nowMs = this.deps.clock.now().getTime();
+    const staleBefore = new Date(nowMs - (4 * this.config.aiTimeoutMs + 30_000)).toISOString();
+    if (!(await this.repo.claim(key, owner, this.now(), staleBefore))) {
+      throw new DomainError('conflict', 'That answer is already being saved.');
+    }
+    try {
+      return await this.answerClaimed(account, interview, turns, turn, input);
+    } finally {
+      await this.repo.release(key, owner);
+    }
+  }
+
+  private async answerClaimed(account: Account, interview: Interview, turns: Turn[], turn: Turn, input: AnswerInput): Promise<AnswerResult> {
+    const interviewId = interview.id;
 
     let transcript = '';
     let words: Word[] = [];
@@ -208,7 +236,10 @@ export class Simulator {
       let result;
       try {
         result = await retryOnce(
-          async () => { simulateFailure(account, 'transcription'); return withTimeout(stt.transcribe(input.audio!, { step: 'transcription', interviewId, promptVersion: null }), this.config.aiTimeoutMs, 'Transcription'); },
+          async () => {
+            simulateFailure(account, 'transcription');
+            return withTimeout((signal) => stt.transcribe(input.audio!, { step: 'transcription', interviewId, promptVersion: null }, signal), this.config.aiTimeoutMs, 'Transcription');
+          },
           (e) => this.deps.onRetry?.('transcription', e),
         );
       } catch (e) {
@@ -237,8 +268,11 @@ export class Simulator {
         durationMs, submittedAt: this.now(), timedOut: !!input.timedOut,
       },
     };
-    await this.repo.saveTurn(answered);
-    await this.touch(interview);
+    // The write is the check: only a turn still unanswered takes the answer.
+    if (!(await this.repo.answerTurn(turn.id, answered.answer!))) {
+      throw new DomainError('conflict', 'That question was already answered.');
+    }
+    await this.repo.touchInterview(interviewId, this.now());
     const all = [...turns.slice(0, -1), answered];
     const next = await this.askNext(interview, all, account);
     return { interview: (await this.repo.getInterview(interviewId))!, answered, next };
@@ -247,10 +281,11 @@ export class Simulator {
   /** End by the user. Ended before the plan ran out → "ended early". */
   async end(account: Account, interviewId: string): Promise<Interview> {
     const interview = await this.ownInterview(account, interviewId);
-    if (interview.status !== 'in_progress') return interview;
-    const updated: Interview = { ...interview, status: 'ended_early', endedAt: this.now(), lastActivityAt: this.now() };
-    await this.repo.saveInterview(updated);
-    return updated;
+    if (interview.status !== 'in_progress') return this.settle(interview);
+    const now = this.now();
+    await this.repo.finishInterview(interviewId, { status: 'ended_early', endedAt: now, lastActivityAt: now });
+    // Whoever won (this call, or an interviewer that just completed it) is what the row says.
+    return this.settle((await this.repo.getInterview(interviewId))!);
   }
 
   private async askNext(interview: Interview, turns: Turn[], account?: Account): Promise<Turn | null> {
@@ -258,7 +293,10 @@ export class Simulator {
     let next;
     try {
       next = await retryOnce(
-        async () => { simulateFailure(account, 'interviewer'); return withTimeout(this.deps.interviewer.next(ctx), this.config.aiTimeoutMs, 'The interviewer'); },
+        async () => {
+          simulateFailure(account, 'interviewer');
+          return withTimeout((signal) => this.deps.interviewer.next({ ...ctx, signal }), this.config.aiTimeoutMs, 'The interviewer');
+        },
         (e) => this.deps.onRetry?.('interviewer', e),
       );
     } catch (e) {
@@ -266,7 +304,9 @@ export class Simulator {
       throw new DomainError('ai_unavailable', 'The AI interviewer is not responding, even after retrying. Your answers so far are saved; the interview was marked as failed and does not count toward your daily limit.');
     }
     if (next.kind === 'end') {
-      await this.repo.saveInterview({ ...interview, status: 'completed', endedAt: this.now(), lastActivityAt: this.now() });
+      // Only an interview still in progress completes; one the user ended stays ended (AUDIT 1.5).
+      const now = this.now();
+      await this.repo.finishInterview(interview.id, { status: 'completed', endedAt: now, lastActivityAt: now });
       return null;
     }
     const last = turns[turns.length - 1];
@@ -275,27 +315,63 @@ export class Simulator {
       mainIndex: !last ? 0 : next.kind === 'question' ? last.mainIndex + 1 : last.mainIndex,
       prompt: next.text, askedAt: this.now(), answer: null,
     };
-    await this.repo.saveTurn(turn);
-    return turn;
+    // Refused when the interview ended meanwhile, or the position is taken.
+    return (await this.repo.addTurn(turn)) ? turn : null;
   }
 
   private async fail(interview: Interview, reason: string): Promise<void> {
-    const current = (await this.repo.getInterview(interview.id)) ?? interview;
-    await this.repo.saveInterview({ ...current, status: 'failed', failureReason: reason, endedAt: this.now(), lastActivityAt: this.now() });
+    const now = this.now();
+    await this.repo.finishInterview(interview.id, { status: 'failed', endedAt: now, lastActivityAt: now, failureReason: reason });
   }
 
-  private async touch(interview: Interview): Promise<void> {
-    const current = (await this.repo.getInterview(interview.id)) ?? interview;
-    await this.repo.saveInterview({ ...current, lastActivityAt: this.now() });
-  }
-
-  /** A tab closed mid-interview leaves it in progress; after a while it is "ended early". */
-  private async settle(i: Interview): Promise<Interview> {
+  /**
+   * A tab closed mid-interview leaves it in progress; after a while it reads as
+   * "ended early". Only a view: reading never writes (AUDIT 1.5, 1.7).
+   */
+  private settle(i: Interview): Interview {
     if (i.status !== 'in_progress') return i;
     if (this.deps.clock.now().getTime() - Date.parse(i.lastActivityAt) < this.config.staleAfterMs) return i;
-    const settled: Interview = { ...i, status: 'ended_early', endedAt: i.lastActivityAt };
-    await this.repo.saveInterview(settled);
-    return settled;
+    return { ...i, status: 'ended_early', endedAt: i.lastActivityAt };
+  }
+
+  /** Stores what `settle` shows, unless the interview saw activity since. Returns the row as it now stands. */
+  private async persistSettled(i: Interview): Promise<Interview> {
+    if (this.settle(i).status === i.status) return i;
+    await this.repo.finishInterview(i.id, { status: 'ended_early', endedAt: i.lastActivityAt }, i.lastActivityAt);
+    return this.settle((await this.repo.getInterview(i.id)) ?? i);
+  }
+
+  /**
+   * Runs `fn` holding the claim on `key`, waiting while another request holds
+   * it. A claim older than `staleMs` (a crashed holder) is taken over.
+   */
+  private async exclusive<T>(key: string, staleMs: number, fn: () => Promise<T>): Promise<T> {
+    const owner = this.deps.ids.next();
+    const giveUpAt = Date.now() + staleMs;
+    for (;;) {
+      const now = this.deps.clock.now();
+      if (await this.repo.claim(key, owner, now.toISOString(), new Date(now.getTime() - staleMs).toISOString())) break;
+      if (Date.now() > giveUpAt) throw new DomainError('conflict', 'This is already being worked on. Please try again in a minute.');
+      await sleep(250);
+    }
+    try {
+      return await fn();
+    } finally {
+      await this.repo.release(key, owner);
+    }
+  }
+
+  /** Counts one use against a per-day limit; refuses once it is reached. */
+  private async limit(key: string, perDay: number, what: string): Promise<void> {
+    const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
+    if (!(await this.repo.hit(key, perDay, day.start.toISOString()))) {
+      throw new DomainError('rate_limited', `You have reached today's limit for ${what}.`, { resetsAt: day.next.toISOString() });
+    }
+  }
+
+  /** Text to speech is paid per character: a daily allowance per account. */
+  async allowSpeech(account: Account, perDay = 200): Promise<void> {
+    await this.limit(`tts:${account.id}`, perDay, 'spoken questions');
   }
 
   /** Records a client timeline event (question spoken, warning shown, …). */
@@ -304,31 +380,37 @@ export class Simulator {
     if (!internal && !EVENT_TYPES.has(e.type)) throw new DomainError('invalid', `Unknown event type "${e.type}".`);
     const data = e.data ?? {};
     if (JSON.stringify(data).length > 4000) throw new DomainError('invalid', 'Event data too large.');
+    // A stuck client cannot fill the table: a fixed allowance per interview (window '' never resets).
+    if (!internal && !(await this.repo.hit(`events:${interviewId}`, this.config.eventsPerInterview, ''))) return;
     const ev: TraceEvent = { id: this.deps.ids.next(), interviewId, at: this.now(), type: e.type, turnId: e.turnId ?? null, data };
     await this.repo.saveEvent(ev);
   }
 
   // ---- Access ----------------------------------------------------------------
 
-  /** Owner (not deleted) or staff. Anyone else gets "not found", never a hint. */
-  private async visibleInterview(account: Account, id: string): Promise<Interview> {
+  /** Owner (not deleted) or staff. Anyone else gets "not found", never a hint. The stored row. */
+  private async visibleRow(account: Account, id: string): Promise<Interview> {
     const i = await this.repo.getInterview(id);
     if (!i) throw new DomainError('not_found', 'Interview not found.');
-    if (isStaff(account)) return this.settle(i);
+    if (isStaff(account)) return i;
     if (i.ownerId !== account.id || i.deletedByUser) throw new DomainError('not_found', 'Interview not found.');
-    return this.settle(i);
+    return i;
   }
 
-  /** Only the owner may act in an interview. */
+  private async visibleInterview(account: Account, id: string): Promise<Interview> {
+    return this.settle(await this.visibleRow(account, id));
+  }
+
+  /** Only the owner may act in an interview. The stored row, not settled. */
   private async ownInterview(account: Account, id: string): Promise<Interview> {
     const i = await this.repo.getInterview(id);
     if (!i || i.ownerId !== account.id || i.deletedByUser) throw new DomainError('not_found', 'Interview not found.');
-    return this.settle(i);
+    return i;
   }
 
   async history(account: Account): Promise<Interview[]> {
     const list = await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false });
-    return Promise.all(list.map((i) => this.settle(i)));
+    return list.map((i) => this.settle(i));
   }
 
   async view(account: Account, id: string): Promise<InterviewView> {
@@ -350,20 +432,31 @@ export class Simulator {
 
   /** Hides from the user's History; nothing is erased (H3). */
   async delete(account: Account, id: string): Promise<void> {
-    const i = await this.ownInterview(account, id);
-    const settled = i.status === 'in_progress' ? { ...i, status: 'ended_early' as const, endedAt: this.now() } : i;
-    await this.repo.saveInterview({ ...settled, deletedByUser: true });
+    await this.ownInterview(account, id);
+    await this.repo.hideInterview(id, this.now());
   }
 
   // ---- Reports ---------------------------------------------------------------
 
   /** Returns the current report, producing one if there is none (or `force`). */
   async report(account: Account, id: string, opts: { force?: boolean } = {}): Promise<Report> {
-    const interview = await this.visibleInterview(account, id);
+    const interview = await this.persistSettled(await this.visibleRow(account, id));
     if (interview.status === 'in_progress') throw new DomainError('conflict', 'The interview is still in progress.');
-    const existing = latestReport(await this.repo.listReports(id));
+    const before = await this.repo.listReports(id);
+    const existing = latestReport(before);
     if (existing && existing.status === 'ready' && !opts.force) return existing;
-    return this.produceReport(interview, this.deps.analyzer, account);
+    const seen = new Set(before.map((r) => r.id));
+    // Single flight (AUDIT 1.4): one analyzer run per interview at a time; a
+    // caller that waited gets the report the run it waited on produced.
+    return this.exclusive(`report:${id}`, 2 * this.config.reportTimeoutMs + 10_000, async () => {
+      const reports = await this.repo.listReports(id);
+      const fresh = latestReport(reports.filter((r) => !seen.has(r.id)));
+      if (fresh) return fresh;
+      const latest = latestReport(reports);
+      if (latest && latest.status === 'ready' && !opts.force) return latest;
+      await this.limit(`report:${account.id}`, this.config.reportsPerDay, 'report generations');
+      return this.produceReport(interview, this.deps.analyzer, account);
+    });
   }
 
   private async produceReport(interview: Interview, analyzer: AnalyzerStrategy, account?: Account): Promise<Report> {
@@ -374,7 +467,10 @@ export class Simulator {
     }
     try {
       const draft = await retryOnce(
-        async () => { simulateFailure(account, 'report'); return withTimeout(analyzer.analyze({ interview, turns }), this.config.reportTimeoutMs, 'The report'); },
+        async () => {
+          simulateFailure(account, 'report');
+          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal }), this.config.reportTimeoutMs, 'The report');
+        },
         (e) => this.deps.onRetry?.('report', e),
       );
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes, error: null };
@@ -408,7 +504,7 @@ export class Simulator {
       if (m.rambling.flagged && m.rambling.quote) grades.push(g({ kind: 'span', turnId: a.turnId, startMs: null, endMs: null, text: m.rambling.quote }, 'ai', 'rambling', 1, 'rambling', m.rambling.reason));
       if (quality[a.turnId] !== undefined) grades.push(g(turn, 'ai', 'quality', quality[a.turnId]!, null, a.note));
     }
-    await Promise.all(grades.map((x) => this.repo.saveGrade(x)));
+    await this.repo.saveGrades(grades);
   }
 
   /** F5: the user's 1–5 usefulness rating of the report, replacing any earlier one. */
@@ -432,6 +528,8 @@ export class Simulator {
     this.requireStaff(account);
     await this.visibleInterview(account, id);
     if (!/^[a-z][a-z0-9_]{0,40}$/.test(input.metric)) throw new DomainError('invalid', 'Metric must be a short snake_case name.');
+    if (input.score != null && !Number.isFinite(input.score)) throw new DomainError('invalid', 'Score must be a number.');
+    await this.checkTarget(id, input.target);
     const grade: Grade = {
       id: this.deps.ids.next(), interviewId: id, target: input.target, source: 'team', author: account.id, metric: input.metric,
       score: input.score ?? null, label: input.label ?? null, comment: input.comment ?? null,
@@ -439,6 +537,18 @@ export class Simulator {
     };
     await this.repo.saveGrade(grade);
     return grade;
+  }
+
+  /** A grade may only point at a turn or report of the interview it is filed under (AUDIT 3.4). */
+  private async checkTarget(id: string, t: GradeTarget): Promise<void> {
+    const bad = () => new DomainError('invalid', 'That grade target is not part of this interview.');
+    const turnId = 'turnId' in t ? t.turnId : null;
+    const reportId = 'reportId' in t ? t.reportId : null;
+    const [turns, reports] = await Promise.all([
+      turnId ? this.repo.listTurns(id) : Promise.resolve([]), reportId ? this.repo.listReports(id) : Promise.resolve([]),
+    ]);
+    if (turnId && !turns.some((x) => x.id === turnId)) throw bad();
+    if (reportId && !reports.some((x) => x.id === reportId)) throw bad();
   }
 
   // ---- Team view ---------------------------------------------------------------
@@ -449,31 +559,18 @@ export class Simulator {
 
   async teamList(account: Account): Promise<TeamRow[]> {
     this.requireStaff(account);
-    const [interviews, accounts, costs] = await Promise.all([
-      this.repo.listInterviews({ includeDeleted: true }), this.repo.listAccounts(), this.repo.aiCostByInterview(),
+    // Four queries whatever the number of interviews (AUDIT 2.1).
+    const [interviews, accounts, costs, ratings] = await Promise.all([
+      this.repo.listInterviews({ includeDeleted: true }), this.repo.listAccounts(), this.repo.aiCostByInterview(), this.repo.latestRatings(),
     ]);
     const owners = new Map(accounts.map((a) => [a.id, a]));
-    return Promise.all(interviews.map(async (i) => {
-      const settled = await this.settle(i);
-      const grades = await this.repo.listGrades(i.id);
-      const rating = grades.filter((g) => g.metric === 'usefulness' && g.source === 'user').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      const o = owners.get(i.ownerId);
-      return { interview: settled, owner: { id: i.ownerId, email: o?.email ?? '?', name: o?.name ?? '?' }, rating: rating?.score ?? null, costUsd: costs.get(i.id) ?? 0 };
+    return interviews.map((i) => ({
+      interview: this.settle(i), owner: ownerOf(owners, i.ownerId), rating: ratings.get(i.id) ?? null, costUsd: costs.get(i.id) ?? 0,
     }));
   }
 
   async teamSummary(account: Account): Promise<TeamSummary> {
-    const rows = await this.teamList(account);
-    const rated = rows.filter((r) => r.rating !== null);
-    const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100 : null);
-    return {
-      started: rows.length,
-      completed: rows.filter((r) => r.interview.status === 'completed').length,
-      failed: rows.filter((r) => r.interview.status === 'failed').length,
-      endedEarly: rows.filter((r) => r.interview.status === 'ended_early').length,
-      averageRating: avg(rated.map((r) => r.rating!)),
-      averageCostUsd: avg(rows.map((r) => r.costUsd)),
-    };
+    return summarizeTeam(await this.teamList(account));
   }
 
   /** The full trace of one interview: everything needed to evaluate or replay it. */
@@ -485,24 +582,38 @@ export class Simulator {
   private async traceOf(id: string): Promise<Trace> {
     const interview = await this.repo.getInterview(id);
     if (!interview) throw new DomainError('not_found', 'Interview not found.');
-    const [owner, turns, reports, grades, aiCalls, events] = await Promise.all([
-      this.repo.getAccount(interview.ownerId), this.repo.listTurns(id), this.repo.listReports(id),
-      this.repo.listGrades(id), this.repo.listAiCalls(id), this.repo.listEvents(id),
-    ]);
-    return {
-      interview: await this.settle(interview),
-      owner: { id: interview.ownerId, email: owner?.email ?? '?', name: owner?.name ?? '?' },
-      turns, reports, grades, aiCalls, events,
-    };
+    const [owner, parts] = await Promise.all([this.repo.getAccount(interview.ownerId), this.repo.traceParts([id])]);
+    const owners = new Map(owner ? [[owner.id, owner]] : []);
+    return { interview: this.settle(interview), owner: ownerOf(owners, interview.ownerId), ...parts.get(id)! };
   }
 
-  /** T2: every interview as JSON Lines, one trace per line, audio as references only. */
-  async exportJsonl(account: Account): Promise<string> {
+  /**
+   * T2: every interview as JSON Lines, one trace per line, audio as references
+   * only. Yields line by line, reading 50 interviews per round of queries, so
+   * the server can stream it (AUDIT 2.2). Staff only, checked before the first line.
+   */
+  exportLines(account: Account): AsyncGenerator<string> {
     this.requireStaff(account);
-    const interviews = await this.repo.listInterviews({ includeDeleted: true });
-    const lines: string[] = [];
-    for (const i of interviews) lines.push(JSON.stringify(await this.traceOf(i.id)));
-    return lines.join('\n') + (lines.length ? '\n' : '');
+    return this.exportAll();
+  }
+
+  private async *exportAll(): AsyncGenerator<string> {
+    const [interviews, accounts] = await Promise.all([this.repo.listInterviews({ includeDeleted: true }), this.repo.listAccounts()]);
+    const owners = new Map(accounts.map((a) => [a.id, a]));
+    for (let k = 0; k < interviews.length; k += 50) {
+      const page = interviews.slice(k, k + 50);
+      const parts = await this.repo.traceParts(page.map((i) => i.id));
+      for (const i of page) {
+        const trace: Trace = { interview: this.settle(i), owner: ownerOf(owners, i.ownerId), ...parts.get(i.id)! };
+        yield `${JSON.stringify(trace)}\n`;
+      }
+    }
+  }
+
+  async exportJsonl(account: Account): Promise<string> {
+    let out = '';
+    for await (const line of this.exportLines(account)) out += line;
+    return out;
   }
 
   /**
@@ -515,9 +626,12 @@ export class Simulator {
     const interview = await this.repo.getInterview(id);
     if (!interview) throw new DomainError('not_found', 'Interview not found.');
     const before = latestReport(await this.repo.listReports(id));
-    if (opts.save) return { before, after: await this.produceReport(interview, analyzer) };
+    if (opts.save) {
+      const after = await this.exclusive(`report:${id}`, 2 * this.config.reportTimeoutMs + 10_000, () => this.produceReport(interview, analyzer));
+      return { before, after };
+    }
     const turns = (await this.repo.listTurns(id)).filter((t) => t.answer);
-    const draft = await analyzer.analyze({ interview, turns });
+    const draft = await withTimeout((signal) => analyzer.analyze({ interview, turns, signal }), this.config.reportTimeoutMs, 'The report');
     return {
       before,
       after: { id: 'replay', interviewId: id, createdAt: this.now(), status: 'ready', analyzer: analyzer.id, error: null, ...draft },
@@ -525,6 +639,21 @@ export class Simulator {
   }
 }
 
+const ownerOf = (owners: Map<string, Account>, id: string): TeamRow['owner'] => {
+  const o = owners.get(id);
+  return { id, email: o?.email ?? '?', name: o?.name ?? '?' };
+};
+
+/**
+ * The report to show: the newest; at the same instant a ready one beats a
+ * failed one, and otherwise the later in the list wins. The one definition,
+ * used by the app and the evaluator alike (AUDIT 3.2).
+ */
 export function latestReport(reports: Report[]): Report | null {
-  return [...reports].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (a.status === 'ready' ? -1 : 1))[0] ?? null;
+  let best: Report | null = null;
+  for (const r of reports) {
+    const c = best ? r.createdAt.localeCompare(best.createdAt) : 1;
+    if (c > 0 || (c === 0 && (r.status === 'ready' || best!.status !== 'ready'))) best = r;
+  }
+  return best;
 }

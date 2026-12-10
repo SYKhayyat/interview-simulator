@@ -10,11 +10,12 @@ export class OpenAiTts implements TtsStrategy {
     this.provider = o.name ?? 'openai';
     this.model = o.model ?? 'gpt-4o-mini-tts';
   }
-  async synthesize(text: string, _meta?: CallMeta): Promise<SpeechAudio> {
+  async synthesize(text: string, _meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio> {
     const res = await (this.o.fetch ?? fetch)(`${this.o.baseUrl ?? 'https://api.openai.com/v1'}/audio/speech`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${this.o.apiKey}` },
       body: JSON.stringify({ model: this.model, voice: this.o.voice ?? 'alloy', input: text, response_format: 'mp3' }),
+      signal,
     });
     if (!res.ok) throw new ProviderError(this.provider, res.status, await res.text());
     // ~$15 per million characters.

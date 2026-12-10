@@ -7,7 +7,8 @@ export type ErrorCode =
   | 'empty_transcript'
   | 'ai_unavailable'
   | 'invalid'
-  | 'conflict';
+  | 'conflict'
+  | 'rate_limited';
 
 /** An expected failure with a message a user can read. */
 export class DomainError extends Error {

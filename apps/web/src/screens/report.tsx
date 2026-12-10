@@ -7,6 +7,8 @@ import { useSession } from '../session.ts';
 
 type ReportLoad = { kind: 'none' } | { kind: 'generating'; since: number } | { kind: 'error'; message: string; retry: boolean };
 
+
+const REPORT_FAILED = 'The report could not be produced. Your interview is saved.';
 export function ReportScreen(props: { id: string }) {
   const { me } = useSession();
   const [view, setView] = useState<InterviewView | null>(null);
@@ -21,7 +23,7 @@ export function ReportScreen(props: { id: string }) {
       const { report } = await api.report(props.id, force);
       setView((v) => (v ? { ...v, report } : v));
       setRl(report.status === 'failed'
-        ? { kind: 'error', message: 'The report could not be produced this time. Your interview is saved.', retry: true }
+        ? { kind: 'error', message: REPORT_FAILED, retry: true }
         : { kind: 'none' });
     } catch (e) {
       const noAnswers = e instanceof ApiError && e.code === 'conflict';
@@ -33,7 +35,8 @@ export function ReportScreen(props: { id: string }) {
     api.view(props.id).then((v) => {
       setView(v);
       if (v.interview.status !== 'in_progress' && (!v.report || v.report.status === 'failed') && v.turns.some((t) => t.answer)) {
-        if (v.report?.status === 'failed') setRl({ kind: 'error', message: 'The report could not be produced last time. Your interview is saved.', retry: true });
+        // A failed report waits for the retry button; regenerating on every visit would spend twice per view (AUDIT 2.6).
+        if (v.report?.status === 'failed') setRl({ kind: 'error', message: REPORT_FAILED, retry: true });
         else void generate(false);
       }
     }).catch((e) => setLoadError(e instanceof ApiError ? e.message : 'Could not load the interview.'));
@@ -92,8 +95,8 @@ export function ReportScreen(props: { id: string }) {
           <section class="card fixes">
             <h2>Top 3 things to fix</h2>
             <ol>
-              {report.fixes.map((f) => (
-                <li><a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}</li>
+              {report.fixes.map((f, n) => (
+                <li key={`${f.turnId}-${n}`}><a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}</li>
               ))}
             </ol>
           </section>
@@ -135,7 +138,7 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
       {fb && (
         <div class="note">
           <p>{fb.note}</p>
-          {fb.quotes.map((q) => <blockquote>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}”</blockquote>)}
+          {fb.quotes.map((q, n) => <blockquote key={n}>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}”</blockquote>)}
         </div>
       )}
       {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
@@ -153,7 +156,7 @@ function Flags(props: { m: Measures }) {
   const f = props.m.flags;
   const names = [f.fillers && 'fillers', f.tooShort && 'short', f.tooLong && 'long', f.slowStart && 'slow start', f.rambling && 'rambling'].filter(Boolean);
   if (!names.length) return null;
-  return <span class="flags">{names.map((n) => <span class="chip">⚑ {n}</span>)}</span>;
+  return <span class="flags">{names.map((n) => <span key={n} class="chip">⚑ {n}</span>)}</span>;
 }
 
 function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
@@ -216,7 +219,7 @@ function Rating(props: { id: string; report: Report; initial: number | null; ini
       <h2>How useful was this report?</h2>
       <div class="stars" role="radiogroup" aria-label="Rating from 1 to 5">
         {[1, 2, 3, 4, 5].map((n) => (
-          <button role="radio" aria-checked={score === n} class={`star ${score === n ? 'star-on' : ''}`}
+          <button key={n} role="radio" aria-checked={score === n} class={`star ${score === n ? 'star-on' : ''}`}
             onClick={() => { setScore(n); setState('idle'); }}>{n}</button>
         ))}
         <span class="small muted">1 = not useful · 5 = very useful</span>
@@ -256,7 +259,7 @@ function TracePanel(props: { id: string }) {
           <thead><tr><th>Step</th><th>Model</th><th>Prompt</th><th>Time</th><th>Cost</th><th>Result</th></tr></thead>
           <tbody>
             {trace.aiCalls.map((c) => (
-              <tr class={c.error ? 'row-error' : ''}>
+              <tr key={c.id} class={c.error ? 'row-error' : ''}>
                 <td>{c.step}</td><td>{c.provider}/{c.model}</td><td>{c.promptVersion ?? '—'}</td>
                 <td>{(c.ms / 1000).toFixed(1)} s</td><td>{usd(c.costUsd)}</td>
                 <td>
@@ -272,7 +275,7 @@ function TracePanel(props: { id: string }) {
       <details ref={ref} class="events">
         <summary>Timeline ({trace.events.length} events)</summary>
         <ul class="small">
-          {trace.events.map((e) => <li><code>{new Date(e.at).toLocaleTimeString()}</code> {e.type}</li>)}
+          {trace.events.map((e) => <li key={e.id}><code>{new Date(e.at).toLocaleTimeString()}</code> {e.type}</li>)}
         </ul>
       </details>
     </section>

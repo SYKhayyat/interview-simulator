@@ -1,15 +1,28 @@
 // One repository for any SQLite-dialect database. Drivers adapt D1,
-// node:sqlite, bun:sqlite, libSQL/Turso… to the two methods below.
+// node:sqlite, bun:sqlite, libSQL/Turso… to the three methods below.
+//
+// Every write that races is one conditional statement whose changed-row count
+// is the answer (docs/AUDIT.md §1): the write is the check.
 import type {
-  Account, AiCall, DevSettings, Grade, Interview, InterviewFilter, Report, Repository, TraceEvent, Turn,
+  Account, AiCall, Answer, CapGuard, DevSettings, FinishInterview, Grade, Interview, InterviewFilter, Report, Repository,
+  TraceEvent, TraceParts, Turn,
 } from '@isim/core';
 
 export type SqlValue = string | number | null;
+export interface SqlStatement { sql: string; params?: SqlValue[] }
 
 export interface SqlDriver {
   all<T = Record<string, unknown>>(sql: string, params?: SqlValue[]): Promise<T[]>;
-  run(sql: string, params?: SqlValue[]): Promise<void>;
+  /** Runs one statement and reports how many rows it inserted, updated or deleted. */
+  run(sql: string, params?: SqlValue[]): Promise<{ changes: number }>;
+  /** Runs the statements in one transaction and one round trip. */
+  batch(statements: SqlStatement[]): Promise<void>;
 }
+
+/** Bound parameters per IN (…) list; D1 allows 100 per statement. */
+const CHUNK = 90;
+const chunks = <T>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK) }, (_, i) => xs.slice(i * CHUNK, (i + 1) * CHUNK));
+const marks = (n: number) => Array(n).fill('?').join(', ');
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
@@ -38,6 +51,22 @@ const toGrade = (r: Row): Grade => ({
   author: String(r.author), metric: String(r.metric), target: json(r.target),
   score: r.score === null || r.score === undefined ? null : Number(r.score), label: s(r.label), comment: s(r.comment),
   createdAt: String(r.created_at),
+});
+
+const toEvent = (r: Row): TraceEvent => ({
+  id: String(r.id), interviewId: String(r.interview_id), at: String(r.at), type: String(r.type), turnId: s(r.turn_id),
+  data: json<Record<string, unknown>>(r.data),
+});
+
+const INTERVIEW_COLUMNS = 'id, owner_id, target_role, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies';
+const interviewValues = (i: Interview): SqlValue[] => [
+  i.id, i.ownerId, i.targetRole, i.length, i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
+];
+const gradeStatement = (g: Grade): SqlStatement => ({
+  sql: `INSERT INTO grades (id, interview_id, report_id, source, author, metric, target, score, label, comment, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET score = excluded.score, label = excluded.label, comment = excluded.comment, created_at = excluded.created_at`,
+  params: [g.id, g.interviewId, g.reportId, g.source, g.author, g.metric, JSON.stringify(g.target), g.score, g.label, g.comment, g.createdAt],
 });
 
 const toAiCall = (r: Row): AiCall => ({
@@ -77,12 +106,14 @@ export class SqlRepository implements Repository {
     return r ? { accountId: String(r.account_id), expiresAt: String(r.expires_at) } : null;
   }
   async deleteSession(token: string) {
-    await this.db.run('DELETE FROM sessions WHERE token = ?', [token]);
-    await this.db.run('DELETE FROM dev_sessions WHERE token = ?', [token]);
+    await this.db.batch([
+      { sql: 'DELETE FROM sessions WHERE token = ?', params: [token] },
+      { sql: 'DELETE FROM dev_sessions WHERE token = ?', params: [token] },
+    ]);
   }
-  async getDevSession(token: string) {
-    const [r] = await this.db.all('SELECT settings, failures FROM dev_sessions WHERE token = ?', [token]);
-    return { settings: r?.settings ? json<DevSettings>(r.settings) : null, failures: Number(r?.failures ?? 0) };
+  async getDevSettings(token: string) {
+    const [r] = await this.db.all('SELECT settings FROM dev_sessions WHERE token = ?', [token]);
+    return r?.settings ? json<DevSettings>(r.settings) : null;
   }
   async setDevSettings(token: string, settings: DevSettings | null) {
     await this.db.run(
@@ -90,21 +121,46 @@ export class SqlRepository implements Repository {
       [token, settings ? JSON.stringify(settings) : null],
     );
   }
-  async addDevFailure(token: string) {
-    await this.db.run(
-      `INSERT INTO dev_sessions (token, failures) VALUES (?, 1) ON CONFLICT(token) DO UPDATE SET failures = failures + 1`, [token],
-    );
-    return (await this.getDevSession(token)).failures;
+  async purgeExpired(nowIso: string, olderThanIso: string) {
+    await this.db.batch([
+      { sql: 'DELETE FROM sessions WHERE expires_at < ?', params: [nowIso] },
+      { sql: 'DELETE FROM dev_sessions WHERE token NOT IN (SELECT token FROM sessions)' },
+      { sql: "DELETE FROM rate_limits WHERE window_start != '' AND window_start < ?", params: [olderThanIso] },
+      { sql: 'DELETE FROM claims WHERE at < ?', params: [olderThanIso] },
+    ]);
   }
 
-  async saveInterview(i: Interview) {
+  async createInterview(i: Interview, cap: CapGuard | null) {
+    if (!cap) {
+      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(11)})`, interviewValues(i));
+      return true;
+    }
+    // Count and insert in one statement, so parallel starts cannot all see room.
+    const { changes } = await this.db.run(
+      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(11)}
+       WHERE (SELECT COUNT(*) FROM interviews WHERE owner_id = ? AND started_at >= ? AND status != 'failed') < ?`,
+      [...interviewValues(i), i.ownerId, cap.sinceIso, cap.limit],
+    );
+    return changes === 1;
+  }
+  async finishInterview(id: string, f: FinishInterview, ifLastActivityAt?: string) {
+    const { changes } = await this.db.run(
+      `UPDATE interviews SET status = ?, ended_at = ?, last_activity_at = COALESCE(?, last_activity_at), failure_reason = COALESCE(?, failure_reason)
+       WHERE id = ? AND status = 'in_progress'${ifLastActivityAt === undefined ? '' : ' AND last_activity_at = ?'}`,
+      [f.status, f.endedAt, f.lastActivityAt ?? null, f.failureReason ?? null, id, ...(ifLastActivityAt === undefined ? [] : [ifLastActivityAt])],
+    );
+    return changes === 1;
+  }
+  async touchInterview(id: string, at: string) {
+    await this.db.run("UPDATE interviews SET last_activity_at = ? WHERE id = ? AND status = 'in_progress'", [at, id]);
+  }
+  async hideInterview(id: string, endedAt: string) {
     await this.db.run(
-      `INSERT INTO interviews (id, owner_id, target_role, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET target_role = excluded.target_role, status = excluded.status, ended_at = excluded.ended_at,
-         last_activity_at = excluded.last_activity_at, deleted_by_user = excluded.deleted_by_user, failure_reason = excluded.failure_reason,
-         strategies = excluded.strategies`,
-      [i.id, i.ownerId, i.targetRole, i.length, i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies)],
+      `UPDATE interviews SET deleted_by_user = 1,
+         ended_at = CASE WHEN status = 'in_progress' THEN ? ELSE ended_at END,
+         status = CASE WHEN status = 'in_progress' THEN 'ended_early' ELSE status END
+       WHERE id = ?`,
+      [endedAt, id],
     );
   }
   async getInterview(id: string) {
@@ -128,12 +184,18 @@ export class SqlRepository implements Repository {
     return Number(r?.n ?? 0);
   }
 
-  async saveTurn(t: Turn) {
-    await this.db.run(
-      `INSERT INTO turns (id, interview_id, idx, kind, main_index, prompt, asked_at, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET prompt = excluded.prompt, answer = excluded.answer`,
-      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null],
+  async addTurn(t: Turn) {
+    const { changes } = await this.db.run(
+      `INSERT INTO turns (id, interview_id, idx, kind, main_index, prompt, asked_at, answer) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM interviews WHERE id = ? AND status = 'in_progress')
+       ON CONFLICT DO NOTHING`,
+      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null, t.interviewId],
     );
+    return changes === 1;
+  }
+  async answerTurn(turnId: string, answer: Answer) {
+    const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NULL', [JSON.stringify(answer), turnId]);
+    return changes === 1;
   }
   async listTurns(interviewId: string) {
     return (await this.db.all('SELECT * FROM turns WHERE interview_id = ? ORDER BY idx', [interviewId])).map(toTurn);
@@ -151,12 +213,17 @@ export class SqlRepository implements Repository {
   }
 
   async saveGrade(g: Grade) {
-    await this.db.run(
-      `INSERT INTO grades (id, interview_id, report_id, source, author, metric, target, score, label, comment, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET score = excluded.score, label = excluded.label, comment = excluded.comment, created_at = excluded.created_at`,
-      [g.id, g.interviewId, g.reportId, g.source, g.author, g.metric, JSON.stringify(g.target), g.score, g.label, g.comment, g.createdAt],
+    const st = gradeStatement(g);
+    await this.db.run(st.sql, st.params);
+  }
+  async saveGrades(gs: Grade[]) {
+    await this.db.batch(gs.map(gradeStatement));
+  }
+  async latestRatings() {
+    const rows = await this.db.all(
+      "SELECT interview_id, score FROM grades WHERE metric = 'usefulness' AND source = 'user' AND score IS NOT NULL ORDER BY created_at, rowid",
     );
+    return new Map(rows.map((r) => [String(r.interview_id), Number(r.score)]));
   }
   async listGrades(interviewId: string) {
     return (await this.db.all('SELECT * FROM grades WHERE interview_id = ? ORDER BY created_at, rowid', [interviewId])).map(toGrade);
@@ -181,8 +248,57 @@ export class SqlRepository implements Repository {
     await this.db.run('INSERT INTO events (id, interview_id, at, type, turn_id, data) VALUES (?, ?, ?, ?, ?, ?)', [e.id, e.interviewId, e.at, e.type, e.turnId, JSON.stringify(e.data)]);
   }
   async listEvents(interviewId: string) {
-    return (await this.db.all('SELECT * FROM events WHERE interview_id = ? ORDER BY at, rowid', [interviewId])).map((r) => ({
-      id: String(r.id), interviewId: String(r.interview_id), at: String(r.at), type: String(r.type), turnId: s(r.turn_id), data: json<Record<string, unknown>>(r.data),
+    return (await this.db.all('SELECT * FROM events WHERE interview_id = ? ORDER BY at, rowid', [interviewId])).map(toEvent);
+  }
+
+  async traceParts(ids: string[]) {
+    const out = new Map<string, TraceParts>(ids.map((id) => [id, { turns: [], reports: [], grades: [], aiCalls: [], events: [] }]));
+    await Promise.all(chunks(ids).map(async (part) => {
+      const q = (sql: string) => this.db.all(sql.replace('(?)', `(${marks(part.length)})`), part);
+      const [turns, reports, grades, aiCalls, events] = await Promise.all([
+        q('SELECT * FROM turns WHERE interview_id IN (?) ORDER BY idx'),
+        q('SELECT interview_id, body FROM reports WHERE interview_id IN (?) ORDER BY created_at'),
+        q('SELECT * FROM grades WHERE interview_id IN (?) ORDER BY created_at, rowid'),
+        q('SELECT * FROM ai_calls WHERE interview_id IN (?) ORDER BY created_at, rowid'),
+        q('SELECT * FROM events WHERE interview_id IN (?) ORDER BY at, rowid'),
+      ]);
+      const into = <T>(rows: Row[], key: keyof TraceParts, map: (r: Row) => T) => {
+        for (const r of rows) (out.get(String(r.interview_id))![key] as T[]).push(map(r));
+      };
+      into(turns, 'turns', toTurn);
+      into(reports, 'reports', (r) => json<Report>(r.body));
+      into(grades, 'grades', toGrade);
+      into(aiCalls, 'aiCalls', toAiCall);
+      into(events, 'events', toEvent);
     }));
+    return out;
+  }
+
+  async claim(key: string, owner: string, atIso: string, staleBeforeIso: string) {
+    const { changes } = await this.db.run(
+      `INSERT INTO claims (key, owner, at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET owner = excluded.owner, at = excluded.at WHERE claims.at < ?`,
+      [key, owner, atIso, staleBeforeIso],
+    );
+    return changes === 1;
+  }
+  async release(key: string, owner: string) {
+    await this.db.run('DELETE FROM claims WHERE key = ? AND owner = ?', [key, owner]);
+  }
+
+  async hit(key: string, limit: number, windowStart: string) {
+    // SET expressions read the old row, so both CASEs see the old window.
+    const { changes } = await this.db.run(
+      `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN rate_limits.window_start < excluded.window_start THEN 1 ELSE rate_limits.count + 1 END,
+         window_start = MAX(rate_limits.window_start, excluded.window_start)
+       WHERE rate_limits.window_start < excluded.window_start OR rate_limits.count < ?`,
+      [key, windowStart, limit],
+    );
+    return changes === 1;
+  }
+  async resetHits(key: string) {
+    await this.db.run('DELETE FROM rate_limits WHERE key = ?', [key]);
   }
 }

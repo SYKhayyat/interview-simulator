@@ -1,6 +1,6 @@
 // node:sqlite driver for local runs and tests (Node 22.5+). ":memory:" works.
 import { DatabaseSync } from 'node:sqlite';
-import type { SqlDriver, SqlValue } from './repository.ts';
+import type { SqlDriver, SqlStatement, SqlValue } from './repository.ts';
 
 export class NodeSqliteDriver implements SqlDriver {
   readonly db: DatabaseSync;
@@ -12,7 +12,19 @@ export class NodeSqliteDriver implements SqlDriver {
     return this.db.prepare(sql).all(...params) as T[];
   }
   async run(sql: string, params: SqlValue[] = []) {
-    this.db.prepare(sql).run(...params);
+    return { changes: Number(this.db.prepare(sql).run(...params).changes) };
+  }
+  /** Synchronous, so no other statement can interleave between BEGIN and COMMIT. */
+  async batch(statements: SqlStatement[]) {
+    if (!statements.length) return;
+    this.db.exec('BEGIN');
+    try {
+      for (const s of statements) this.db.prepare(s.sql).run(...(s.params ?? []));
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   /** Applies every migration file's SQL (they are idempotent). */
   migrate(sqlFiles: string[]) {

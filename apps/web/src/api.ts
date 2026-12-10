@@ -4,6 +4,10 @@ import type {
   Account, AiCall, DevSettings, Grade, Interview, InterviewLength, Report, Trace, TraceEvent, Turn,
 } from '@isim/core';
 
+import type { TeamRow } from '@isim/core/team';
+export { isStaff } from '@isim/core/access';
+export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
+
 export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, Turn };
 
 export interface CapStatus { exempt: boolean; limit: number; used: number; remaining: number; resetsAt: string }
@@ -11,8 +15,12 @@ export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; ma
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
 export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
-export interface TeamRow { interview: Interview; owner: { id: string; email: string; name: string }; rating: number | null; costUsd: number }
-export interface TeamSummary { started: number; completed: number; failed: number; endedEarly: number; averageRating: number | null; averageCostUsd: number | null }
+
+/** How long a request may take before the client gives up (AUDIT 3.6). */
+const TIMEOUT_MS = { default: 30_000, upload: 120_000, report: 150_000 } as const;
+/** Timeline events one page load sends per interview, at most; the server also caps them. */
+const EVENTS_PER_INTERVIEW = 300;
+const eventCounts = new Map<string, number>();
 
 /** A failed request, with the server's error code (see DomainError). */
 export class ApiError extends Error {
@@ -21,8 +29,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: { 'x-requested-with': 'isim' }, credentials: 'same-origin' };
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs: number = TIMEOUT_MS.default): Promise<T> {
+  const init: RequestInit = { method, headers: { 'x-requested-with': 'isim' }, credentials: 'same-origin', signal: AbortSignal.timeout(timeoutMs) };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.body = JSON.stringify(body);
@@ -31,7 +39,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   let res: Response;
   try {
     res = await fetch(path, init);
-  } catch {
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'TimeoutError') {
+      throw new ApiError(0, 'timeout', 'The server took too long to answer. Please try again.');
+    }
     throw new ApiError(0, 'network', 'Could not reach the server. Check your connection and try again.');
   }
   const type = res.headers.get('content-type') ?? '';
@@ -64,16 +75,16 @@ export const api = {
     f.set('recordingMs', String(Math.round(a.recordingMs)));
     f.set('timedOut', String(a.timedOut));
     f.set('audio', a.audio, `answer.${a.audio.type.includes('mp4') ? 'mp4' : a.audio.type.includes('ogg') ? 'ogg' : 'webm'}`);
-    return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f);
+    return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f, TIMEOUT_MS.upload);
   },
   end: (id: string) => request<{ interview: Interview }>('POST', `/api/interviews/${encodeURIComponent(id)}/end`),
-  report: (id: string, force = false) => request<{ report: Report }>('POST', `/api/interviews/${encodeURIComponent(id)}/report`, { force }),
+  report: (id: string, force = false) => request<{ report: Report }>('POST', `/api/interviews/${encodeURIComponent(id)}/report`, { force }, TIMEOUT_MS.report),
   rate: (id: string, score: number, comment: string) =>
     request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
   audioUrl: (id: string, turnId: string) => `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/audio`,
   tts: async (text: string): Promise<Blob> => {
     const res = await fetch('/api/tts', {
-      method: 'POST', headers: { 'x-requested-with': 'isim', 'content-type': 'application/json' }, body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(TIMEOUT_MS.default), method: 'POST', headers: { 'x-requested-with': 'isim', 'content-type': 'application/json' }, body: JSON.stringify({ text }),
     });
     if (!res.ok) throw new ApiError(res.status, 'tts', 'Server speech failed.');
     return res.blob();
@@ -81,6 +92,9 @@ export const api = {
 
   /** Fire-and-forget timeline event; never blocks or fails the interview. */
   event: (id: string, type: string, turnId?: string | null, data?: Record<string, unknown>) => {
+    const n = (eventCounts.get(id) ?? 0) + 1;
+    eventCounts.set(id, n);
+    if (n > EVENTS_PER_INTERVIEW) return;
     request('POST', `/api/interviews/${encodeURIComponent(id)}/events`, { type, turnId: turnId ?? null, data }).catch(() => {});
   },
 
@@ -91,7 +105,6 @@ export const api = {
   devExit: () => request<{ ok: true }>('POST', '/api/dev/exit'),
 
   teamRows: () => request<{ rows: TeamRow[] }>('GET', '/api/team/interviews'),
-  teamSummary: () => request<TeamSummary>('GET', '/api/team/summary'),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
   exportUrl: '/api/team/export',
 };
@@ -107,7 +120,3 @@ export interface DevInfo {
   };
   counts: { accounts: number; interviews: number; mine: number };
 }
-
-/** Staff, or a dev-mode session viewing as staff (the server decides the same way). */
-export const isStaff = (a: Account | null | undefined) =>
-  a?.dev ? a.dev.viewAs === 'staff' : a?.role === 'team' || a?.role === 'instructor';

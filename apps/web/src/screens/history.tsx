@@ -42,7 +42,7 @@ export function History() {
             <thead><tr><th>Date</th><th>Target role</th><th>Length</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {list.map((i) => (
-                <tr>
+                <tr key={i.id}>
                   <td data-label="Date">{dateTime(i.startedAt)}</td>
                   <td data-label="Role">{i.targetRole ?? <span class="muted">—</span>}</td>
                   <td data-label="Length">{i.length === 'short' ? 'Short' : 'Standard'}</td>

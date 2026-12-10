@@ -38,7 +38,8 @@ export function Setup() {
       setMic({ kind: 'listening', heard: false });
       stopMeter.current = levelMeter(s, (l) => {
         setLevel(l);
-        if (l > 0.12 && ++loud.current === 8) setMic({ kind: 'listening', heard: true });
+        // Two loud readings (~160 ms of voice at 12 per second) count as heard.
+        if (l > 0.12 && ++loud.current === 2) setMic({ kind: 'listening', heard: true });
       });
     } catch (e) {
       const err = e instanceof MicError ? e : new MicError('unknown', 'The microphone could not start.');
@@ -113,7 +114,7 @@ export function Setup() {
           <legend class="field-label">Length</legend>
           <div class="choice-row">
             {LENGTHS.map((l) => (
-              <label class={`choice ${length === l.id ? 'choice-on' : ''}`}>
+              <label key={l.id} class={`choice ${length === l.id ? 'choice-on' : ''}`}>
                 <input type="radio" name="length" value={l.id} checked={length === l.id} onChange={() => setLength(l.id)} />
                 <strong>{l.title}</strong>
                 <span>{dev?.mainQuestions ?? l.questions} questions{dev?.mainQuestions ? ' (dev)' : ''}</span>

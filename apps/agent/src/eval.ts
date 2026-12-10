@@ -5,7 +5,7 @@
 //   - rambling/filler agreement with the stored report,
 //   - cost and time per interview.
 // Change a prompt or a model, run this over the same file, compare.
-import type { AnalyzerStrategy, Report, Repository, Trace, Turn } from '@isim/core';
+import { type AnalyzerStrategy, latestReport, type Trace, type Turn } from '@isim/core';
 
 export interface EvalRow {
   interviewId: string;
@@ -33,9 +33,7 @@ export function parseTraces(jsonl: string): Trace[] {
   });
 }
 
-const latestReady = (reports: Report[]) => [...reports].reverse().find((r) => r.status === 'ready') ?? null;
-
-export async function evaluate(traces: Trace[], analyzer: AnalyzerStrategy, repo: Repository, onRow?: (r: EvalRow) => void): Promise<EvalRow[]> {
+export async function evaluate(traces: Trace[], analyzer: AnalyzerStrategy, onRow?: (r: EvalRow) => void): Promise<EvalRow[]> {
   const rows: EvalRow[] = [];
   for (const t of traces) {
     const turns: Turn[] = t.turns.filter((x) => x.answer);
@@ -49,7 +47,9 @@ export async function evaluate(traces: Trace[], analyzer: AnalyzerStrategy, repo
       const draft = await analyzer.analyze({ interview: t.interview, turns });
       row.ms = Date.now() - started;
       row.fixes = draft.fixes.length;
-      const stored = latestReady(t.reports);
+      // The same "latest" the app shows (AUDIT 3.2); only a ready one has answers to compare.
+      const latest = latestReport(t.reports);
+      const stored = latest?.status === 'ready' ? latest : null;
       const human = new Map<string, boolean>();
       for (const g of t.grades) {
         if (g.source === 'team' && g.metric === 'rambling' && g.target.kind === 'turn' && g.score != null) human.set(g.target.turnId, g.score > 0);
@@ -68,7 +68,8 @@ export async function evaluate(traces: Trace[], analyzer: AnalyzerStrategy, repo
       row.ms = Date.now() - started;
       row.error = e instanceof Error ? e.message : String(e);
     }
-    row.costUsd = (await repo.listAiCalls(t.interview.id)).reduce((s, c) => s + (c.costUsd ?? 0), 0);
+    // The trace carries its own AI calls; the local repository does not hold exported interviews (AUDIT 3.1).
+    row.costUsd = t.aiCalls.reduce((s, c) => s + (c.costUsd ?? 0), 0);
     rows.push(row);
     onRow?.(row);
   }

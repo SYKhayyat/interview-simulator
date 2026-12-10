@@ -1,7 +1,7 @@
 // Plain-text / Markdown rendering shared by the CLI and the MCP server.
-import { type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
+import { formatMs, type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
 
-const secs = (ms: number | null) => (ms == null ? 'n/a' : `${Math.round(ms / 1000)}s`);
+const secs = (ms: number | null) => (ms == null ? 'n/a' : formatMs(ms));
 
 export function interviewLine(i: Interview): string {
   return `${i.id}  ${i.startedAt.slice(0, 16).replace('T', ' ')}  ${i.status.padEnd(11)}  ${i.length.padEnd(8)}  ${i.targetRole ?? '(no role)'}`;

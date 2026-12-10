@@ -161,8 +161,9 @@ export function quoteAppearsIn(quote: string, transcript: string): boolean {
   return q.length > 0 && normalizeForQuote(transcript).includes(q);
 }
 
-export function formatMs(ms: number | null): string {
-  if (ms === null) return '—';
-  const s = Math.round(ms / 1000);
+/** m:ss, the one clock format the app, the analyzer and the CLI share. */
+export function formatMs(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  const s = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }

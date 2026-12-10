@@ -102,11 +102,11 @@ export class HybridAnalyzer implements AnalyzerStrategy {
     })));
 
     const messages: ChatMessage[] = [{ role: 'user', content: prompt }];
-    let parsed = await this.ask(messages, interview.id);
+    let parsed = await this.ask(messages, interview.id, input.signal);
     let problems = this.validate(parsed, byId);
     if (problems.length > 0) {
       messages.push({ role: 'assistant', content: JSON.stringify(parsed.raw) }, { role: 'user', content: `Fix these problems and reply with the full corrected JSON:\n- ${problems.join('\n- ')}` });
-      parsed = await this.ask(messages, interview.id);
+      parsed = await this.ask(messages, interview.id, input.signal);
       problems = this.validate(parsed, byId);
     }
 
@@ -129,9 +129,9 @@ export class HybridAnalyzer implements AnalyzerStrategy {
     return { answers, fixes, quality, promptVersion: this.promptVersion, model: `${this.llm.provider}/${this.llm.model}` };
   }
 
-  private async ask(messages: ChatMessage[], interviewId: string) {
+  private async ask(messages: ChatMessage[], interviewId: string, signal?: AbortSignal) {
     const res = await this.llm.complete({
-      system: analyzerSystem(), messages, json: true, maxTokens: 2500, temperature: 0.2,
+      system: analyzerSystem(), messages, json: true, maxTokens: 2500, temperature: 0.2, signal,
       meta: { step: 'report', interviewId, promptVersion: this.promptVersion },
     });
     let raw: Record<string, unknown>;

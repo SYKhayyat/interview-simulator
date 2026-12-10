@@ -8,6 +8,29 @@ import type { AiCall } from './types.ts';
 
 export type AiCallSink = (call: Omit<AiCall, 'id' | 'createdAt'>) => Promise<void>;
 
+/** A sink whose writes run in the background; `drain` waits for those still in flight. */
+export type BackgroundSink = AiCallSink & { drain(): Promise<void> };
+
+/**
+ * Takes log writes off the AI call's critical path. The caller must `drain`
+ * before its runtime may stop (a Worker passes it to `ctx.waitUntil`).
+ */
+export function backgroundSink(sink: AiCallSink): BackgroundSink {
+  const pending = new Set<Promise<void>>();
+  const bg = ((call) => {
+    const p: Promise<void> = Promise.resolve().then(() => sink(call)).catch(() => {}).finally(() => pending.delete(p));
+    pending.add(p);
+    return Promise.resolve();
+  }) as BackgroundSink;
+  bg.drain = async () => { while (pending.size) await Promise.all([...pending]); };
+  return bg;
+}
+
+/** Logging never fails the call it logs. */
+function log(sink: AiCallSink, call: Parameters<AiCallSink>[0]): void {
+  try { sink(call).catch(() => {}); } catch { /* ignore */ }
+}
+
 const MAX_LOGGED = 20_000;
 const clip = (s: string) => (s.length > MAX_LOGGED ? `${s.slice(0, MAX_LOGGED)}…[${s.length - MAX_LOGGED} more chars]` : s);
 
@@ -27,13 +50,13 @@ export function loggedLlm(inner: LlmStrategy, sink: AiCallSink): LlmStrategy {
     async complete(req: LlmRequest): Promise<LlmResponse> {
       const r = await timed(() => inner.complete(req));
       const meta: CallMeta = req.meta ?? { step: 'question', interviewId: null, promptVersion: null };
-      await sink({
+      log(sink, {
         interviewId: meta.interviewId, step: meta.step, provider: inner.provider, model: inner.model,
         promptVersion: meta.promptVersion,
         input: clip(JSON.stringify({ system: req.system, messages: req.messages })),
         output: clip(r.value?.text ?? ''), ms: r.ms, costUsd: r.value?.costUsd ?? null,
         error: r.error === undefined ? null : errorMessage(r.error),
-      }).catch(() => {});
+      });
       if (r.error !== undefined) throw r.error;
       return r.value!;
     },
@@ -43,14 +66,14 @@ export function loggedLlm(inner: LlmStrategy, sink: AiCallSink): LlmStrategy {
 export function loggedStt(inner: SttStrategy, sink: AiCallSink): SttStrategy {
   return {
     provider: inner.provider, model: inner.model, keepsFillers: inner.keepsFillers,
-    async transcribe(audio: AudioInput, meta?: CallMeta): Promise<Transcription> {
-      const r = await timed(() => inner.transcribe(audio, meta));
-      await sink({
+    async transcribe(audio: AudioInput, meta?: CallMeta, signal?: AbortSignal): Promise<Transcription> {
+      const r = await timed(() => inner.transcribe(audio, meta, signal));
+      log(sink, {
         interviewId: meta?.interviewId ?? null, step: 'transcription', provider: inner.provider, model: inner.model,
         promptVersion: null, input: `${audio.mime}, ${audio.bytes.byteLength} bytes`,
         output: clip(r.value ? JSON.stringify({ transcript: r.value.transcript, words: r.value.words.length, durationMs: r.value.durationMs }) : ''),
         ms: r.ms, costUsd: r.value?.costUsd ?? null, error: r.error === undefined ? null : errorMessage(r.error),
-      }).catch(() => {});
+      });
       if (r.error !== undefined) throw r.error;
       return r.value!;
     },
@@ -60,13 +83,13 @@ export function loggedStt(inner: SttStrategy, sink: AiCallSink): SttStrategy {
 export function loggedTts(inner: TtsStrategy, sink: AiCallSink): TtsStrategy {
   return {
     provider: inner.provider, model: inner.model,
-    async synthesize(text: string, meta?: CallMeta): Promise<SpeechAudio> {
-      const r = await timed(() => inner.synthesize(text, meta));
-      await sink({
+    async synthesize(text: string, meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio> {
+      const r = await timed(() => inner.synthesize(text, meta, signal));
+      log(sink, {
         interviewId: meta?.interviewId ?? null, step: 'speech', provider: inner.provider, model: inner.model,
         promptVersion: null, input: clip(text), output: r.value ? `${r.value.mime}, ${r.value.bytes.byteLength} bytes` : '',
         ms: r.ms, costUsd: r.value?.costUsd ?? null, error: r.error === undefined ? null : errorMessage(r.error),
-      }).catch(() => {});
+      });
       if (r.error !== undefined) throw r.error;
       return r.value!;
     },
@@ -83,11 +106,19 @@ export async function retryOnce<T>(fn: () => Promise<T>, onRetry?: (e: unknown) 
   }
 }
 
-/** Gives up on a call that takes too long. */
-export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+/**
+ * Gives up on a call that takes too long, and aborts it: `fn` gets a signal
+ * to pass down to fetch, so the provider request is cancelled, not orphaned.
+ */
+export function withTimeout<T>(fn: (signal: AbortSignal) => Promise<T>, ms: number, what: string): Promise<T> {
+  const ctl = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
-  return Promise.race([
-    p.finally(() => clearTimeout(timer)),
-    new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)}s`)), ms); }),
-  ]);
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const e = new Error(`${what} timed out after ${Math.round(ms / 1000)}s`);
+      ctl.abort(e);
+      reject(e);
+    }, ms);
+  });
+  return Promise.race([Promise.resolve().then(() => fn(ctl.signal)).finally(() => clearTimeout(timer)), timeout]);
 }

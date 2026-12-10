@@ -1,10 +1,8 @@
 import type { InterviewStatus } from '@isim/core';
+import { formatMs } from '@isim/core/measures';
 
-export function duration(ms: number | null | undefined): string {
-  if (ms == null || !Number.isFinite(ms)) return '—';
-  const s = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
+/** m:ss; the same function the server's report text uses. */
+export const duration = formatMs;
 
 export function seconds(ms: number | null | undefined): string {
   if (ms == null) return '—';

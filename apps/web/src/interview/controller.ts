@@ -42,6 +42,8 @@ export class InterviewController {
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
+  /** Set by end(): replies to an answer still in flight must not move the screen on. */
+  private ending = false;
 
   constructor(interview: Interview, turn: Turn, answered: number, private readonly deps: ControllerDeps) {
     this.state = {
@@ -123,11 +125,14 @@ export class InterviewController {
   /** Done answering (or the 3:00 limit). */
   async done(timedOut = false): Promise<void> {
     if (this.state.phase !== 'listening') return;
+    // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.
+    this.set({ phase: 'uploading', confirmingEnd: false,
+      notice: timedOut ? 'Time is up for this answer (3:00). Sending it now.' : null });
     this.stopListening();
     const rec = await this.recorder.stop();
+    if (this.ending) return;
     if (!timedOut) this.event('answer_done', { ms: Math.round(rec.ms) });
-    this.set({ phase: 'uploading', elapsedMs: rec.ms, confirmingEnd: false,
-      notice: timedOut ? 'Time is up for this answer (3:00). Sending it now.' : null });
+    this.set({ elapsedMs: rec.ms });
     await this.upload(rec.blob, rec.ms, timedOut, 0);
   }
 
@@ -135,6 +140,7 @@ export class InterviewController {
     const { interview, turn } = this.state;
     try {
       const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
+      if (this.ending || this.disposed) return;
       if (!r.next) {
         this.set({ phase: 'finished', interview: r.interview, answered: this.state.answered + 1, notice: null });
         return;
@@ -142,12 +148,15 @@ export class InterviewController {
       this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null });
       await this.ask();
     } catch (e) {
+      if (this.ending || this.disposed) return;
+      // Already answered (a retry after a lost reply, or another tab): pick up from the server's state.
+      if (e instanceof ApiError && e.code === 'conflict' && (await this.resync())) return;
       if (e instanceof ApiError && e.code === 'empty_transcript') {
         this.set({ notice: `${e.message}` });
         await this.listen();
         return;
       }
-      if (e instanceof ApiError && e.code === 'network' && attempt === 0) {
+      if (e instanceof ApiError && (e.code === 'network' || e.code === 'timeout') && attempt === 0) {
         this.set({ notice: 'Connection trouble. Trying again…' });
         await new Promise((r) => setTimeout(r, 1500));
         return this.upload(blob, ms, timedOut, 1);
@@ -158,11 +167,32 @@ export class InterviewController {
     }
   }
 
+  /** Re-reads the interview and continues from its open turn; false when that is not possible. */
+  private async resync(): Promise<boolean> {
+    try {
+      const v = await api.view(this.state.interview.id);
+      if (this.ending || this.disposed) return true;
+      const answered = v.turns.filter((t) => t.answer).length;
+      if (v.interview.status !== 'in_progress') {
+        this.set({ phase: 'finished', interview: v.interview, answered, notice: null });
+        return true;
+      }
+      const open = v.turns.find((t) => !t.answer);
+      if (!open) return false;
+      this.set({ interview: v.interview, turn: open, answered, notice: null });
+      if (open.id !== this.state.turn.id || this.state.phase !== 'listening') await this.ask();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   askEnd(): void { this.set({ confirmingEnd: true }); }
   cancelEnd(): void { this.set({ confirmingEnd: false }); }
 
   /** End interview: the answer in progress is discarded (it was never submitted). */
   async end(): Promise<void> {
+    this.ending = true;
     this.stopListening();
     this.recorder.cancel();
     stopSpeaking();

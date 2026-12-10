@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { InterviewStatus } from '@isim/core';
-import { api, ApiError, type TeamRow, type TeamSummary } from '../api.ts';
+import { api, ApiError, summarizeTeam, type TeamRow } from '../api.ts';
 import { ErrorBox, Link, Loading, Tile } from '../components.tsx';
 import { dateTime, STATUS_LABEL, usd } from '../lib/format.ts';
 
@@ -8,14 +8,13 @@ type Filter = 'all' | InterviewStatus | 'deleted';
 
 export function Team() {
   const [rows, setRows] = useState<TeamRow[] | null>(null);
-  const [sum, setSum] = useState<TeamSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
 
   useEffect(() => {
-    Promise.all([api.teamRows(), api.teamSummary()])
-      .then(([r, s]) => { setRows(r.rows); setSum(s); })
+    api.teamRows()
+      .then((r) => setRows(r.rows))
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load Team view.'));
   }, []);
 
@@ -23,6 +22,8 @@ export function Team() {
     (filter === 'all' || (filter === 'deleted' ? r.interview.deletedByUser : r.interview.status === filter))
     && (!q || `${r.owner.name} ${r.owner.email} ${r.interview.targetRole ?? ''}`.toLowerCase().includes(q.toLowerCase())),
   ), [rows, filter, q]);
+
+  const sum = useMemo(() => (rows ? summarizeTeam(rows) : null), [rows]);
 
   if (error) return <ErrorBox message={error} />;
   if (!rows || !sum) return <Loading />;
@@ -59,7 +60,7 @@ export function Team() {
           <thead><tr><th>Date</th><th>User</th><th>Role</th><th>Length</th><th>Status</th><th>Rating</th><th>AI cost</th><th><span class="sr-only">Open</span></th></tr></thead>
           <tbody>
             {shown.map((r) => (
-              <tr>
+              <tr key={r.interview.id}>
                 <td data-label="Date">{dateTime(r.interview.startedAt)}</td>
                 <td data-label="User"><span title={r.owner.email}>{r.owner.name}</span></td>
                 <td data-label="Role">{r.interview.targetRole ?? '—'}</td>

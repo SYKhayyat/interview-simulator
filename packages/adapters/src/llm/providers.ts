@@ -24,7 +24,7 @@ export class AnthropicLlm implements LlmStrategy {
     const system = req.json ? `${req.system}\n\nReply with one JSON object and nothing else.` : req.system;
     const r = await postJson<R>(f(this.o), this.provider, `${this.o.baseUrl ?? 'https://api.anthropic.com'}/v1/messages`,
       { 'x-api-key': this.o.apiKey, 'anthropic-version': '2023-06-01' },
-      { model: this.model, max_tokens: req.maxTokens ?? 2000, temperature: req.temperature, system, messages: req.messages });
+      { model: this.model, max_tokens: req.maxTokens ?? 2000, temperature: req.temperature, system, messages: req.messages }, req.signal);
     const text = r.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
     const i = r.usage?.input_tokens ?? null, o = r.usage?.output_tokens ?? null;
     return { text, inputTokens: i, outputTokens: o, costUsd: priceFor(this.model, i, o, this.o.price) };
@@ -47,7 +47,7 @@ export class OpenAiCompatibleLlm implements LlmStrategy {
     if (req.temperature !== undefined) body.temperature = req.temperature;
     if (req.json && this.o.jsonMode !== false) body.response_format = { type: 'json_object' };
     const headers: Record<string, string> = this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {};
-    const r = await postJson<R>(f(this.o), this.provider, `${this.o.baseUrl ?? 'https://api.openai.com/v1'}/chat/completions`, headers, body);
+    const r = await postJson<R>(f(this.o), this.provider, `${this.o.baseUrl ?? 'https://api.openai.com/v1'}/chat/completions`, headers, body, req.signal);
     const i = r.usage?.prompt_tokens ?? null, o = r.usage?.completion_tokens ?? null;
     return { text: r.choices[0]?.message.content ?? '', inputTokens: i, outputTokens: o, costUsd: priceFor(this.model, i, o, this.o.price) };
   }
@@ -73,7 +73,7 @@ export class GeminiLlm implements LlmStrategy {
         systemInstruction: { parts: [{ text: req.system }] },
         contents: req.messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
         generationConfig,
-      });
+      }, req.signal);
     const text = r.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
     const u = r.usageMetadata;
     const i = u?.promptTokenCount ?? null;

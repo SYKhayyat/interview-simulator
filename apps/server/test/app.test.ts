@@ -129,4 +129,29 @@ describe('HTTP API', () => {
     for (let i = 0; i < 10; i++) await c.call('POST', '/api/dev/unlock', { password: String(i) });
     expect((await c.call('POST', '/api/dev/unlock', { password: '1984' })).status).toBe(403);
   });
+
+  it('dev mode: a parallel wave of wrong guesses cannot outrun the limit (AUDIT 1.3)', async () => {
+    const c = client(makeApp({ DEV_PASSWORD: '1984' }));
+    await c.signIn('wave@example.edu');
+    const wave = await Promise.all([
+      ...Array.from({ length: 40 }, (_, i) => c.call('POST', '/api/dev/unlock', { password: `guess-${i}` })),
+      c.call('POST', '/api/dev/unlock', { password: '1984' }),
+    ]);
+    expect(wave.every((r) => r.status === 403)).toBe(true);
+    expect((await c.call('POST', '/api/dev/unlock', { password: '1984' })).status).toBe(403);
+  });
+
+  it('malformed bodies are a 400, and every response carries a CSP', async () => {
+    const app = makeApp();
+    const c = client(app);
+    await c.signIn('s@example.edu');
+    await c.call('POST', '/api/notice');
+    const { body } = await c.call('POST', '/api/interviews', {});
+    const cookie = (await app.request('/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":"t@example.edu"}' })).headers.get('set-cookie')!.split(';')[0]!;
+    const res = await app.request(`/api/interviews/${body.interview.id}/events`, {
+      method: 'POST', headers: { 'x-requested-with': 'isim', 'content-type': 'application/json', cookie }, body: '{not json',
+    });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('content-security-policy')).toContain("default-src 'self'");
+  });
 });

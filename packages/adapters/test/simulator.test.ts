@@ -200,3 +200,64 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect(after.fixes).toHaveLength(3);
   });
 });
+
+// AUDIT §1: each of these failed before the fixes, because the check and the
+// write were separate statements and parallel requests slipped between them.
+describe('Simulator under parallel requests', () => {
+  const slow = (repo: ReturnType<typeof setup>['repo'], clock: TestClock, ms = 40) => createNodeSimulator({
+    env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' }, clock,
+    overrides: { repo, interviewer: new LlmInterviewer(new MockLlm({ delayMs: ms })) },
+  }).sim;
+
+  it('six parallel starts at a cap of 3 create exactly 3 interviews', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const results = await Promise.all(Array.from({ length: 6 }, () => code(sim.start(a, {}))));
+    expect(results.filter((r) => r === 'ok')).toHaveLength(3);
+    expect(results.filter((r) => r === 'daily_cap')).toHaveLength(3);
+    expect(await repo.listInterviews({ ownerId: a.id })).toHaveLength(3);
+  });
+
+  it('the same answer sent twice at once is taken once, and turn numbers stay unique', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const { interview, turn } = await sim.start(a, {});
+    const s = slow(repo, clock);
+    const results = await Promise.all([0, 1].map(() => code(s.answer(a, interview.id, { turnId: turn.id, text: ANSWER }))));
+    expect(results.sort()).toEqual(['conflict', 'ok']);
+    const turns = await repo.listTurns(interview.id);
+    expect(turns).toHaveLength(2);
+    expect(new Set(turns.map((t) => t.index)).size).toBe(turns.length);
+  });
+
+  it('two parallel report requests make one report with one analyzer run', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    const llm = new MockLlm({ delayMs: 40 });
+    const s = createNodeSimulator({ env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' }, clock, overrides: { repo, analyzer: new HybridAnalyzer(llm) } }).sim;
+    const [r1, r2] = await Promise.all([s.report(a, interview.id), s.report(a, interview.id)]);
+    expect(r1.id).toBe(r2.id);
+    expect(await repo.listReports(interview.id)).toHaveLength(1);
+    const once = llm.calls.length;
+    const llm2 = new MockLlm();
+    const { sim: fresh, repo: repo2 } = setup();
+    const b = await user(fresh);
+    const done = await runInterview(fresh, b);
+    await createNodeSimulator({ env: {}, overrides: { repo: repo2, analyzer: new HybridAnalyzer(llm2) } }).sim.report(b, done.interview.id);
+    expect(once).toBe(llm2.calls.length); // the same work as a single request
+  });
+
+  it('ending an interview while the next question is being written keeps it ended', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const { interview, turn } = await sim.start(a, {});
+    const s = slow(repo, clock, 80);
+    const answering = code(s.answer(a, interview.id, { turnId: turn.id, text: ANSWER }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await sim.end(a, interview.id)).status).toBe('ended_early');
+    await answering;
+    expect((await repo.getInterview(interview.id))!.status).toBe('ended_early');
+    expect(await repo.listTurns(interview.id)).toHaveLength(1); // no question added after the end
+  });
+});

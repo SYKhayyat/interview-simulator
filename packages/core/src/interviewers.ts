@@ -42,6 +42,7 @@ export class LlmInterviewer implements InterviewerStrategy {
       json: true,
       maxTokens: 300,
       temperature: 0.7,
+      signal: ctx.signal,
       meta: {
         step: ask === 'first_question' || ask === 'next_question' ? 'question' : 'follow_up',
         interviewId: ctx.interview.id,
