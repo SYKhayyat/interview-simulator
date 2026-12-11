@@ -31,6 +31,11 @@ INTERVIEWER = "llm"
 # gemini-2.5-flash was retired for new users (404 NOT_FOUND); keep this on a live model.
 LLM_MODEL = "gemini-3.5-flash-lite"
 ANALYZER = "hybrid"
-TTS_PROVIDER = "browser"
+# Interviewer voice: "deepgram" (uses DEEPGRAM_API_KEY), "openai" (needs OPENAI_API_KEY)
+# or "browser" (free, robotic). TTS_VOICE picks the voice, e.g. athena, vesta, pluto, odysseus.
+TTS_PROVIDER = "deepgram"
+TTS_VOICE = "athena"
+# Words for the transcriber to expect, generated from the target role: "llm" or "off".
+VOCABULARY = "llm"
 # Secrets (wrangler secret put): GEMINI_API_KEY, DEEPGRAM_API_KEY, GOOGLE_CLIENT_ID,
 # GOOGLE_CLIENT_SECRET, TEAM_EMAILS, INSTRUCTOR_EMAILS, and any other provider keys.

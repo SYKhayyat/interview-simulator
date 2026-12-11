@@ -13,6 +13,9 @@ export function measuresLine(m: Measures, fillersKnown = true): string {
     `length ${secs(m.answerLengthMs)}`,
     `time to start ${secs(m.timeToStartMs)}`,
     `rambling ${m.rambling.flagged ? 'yes' : 'no'}`,
+    ...(m.wordsPerMinute != null ? [`${m.wordsPerMinute} wpm`] : []),
+    ...(m.pauses ? [`pauses ${m.pauses.length}`] : []),
+    ...(m.repeats ? [`repeats ${m.repeats.length}`] : []),
   ];
   const flags = Object.entries(m.flags).filter(([, v]) => v).map(([k]) => k);
   return parts.join(' · ') + (flags.length ? `  ⚑ ${flags.join(', ')}` : '');
@@ -23,8 +26,12 @@ export function renderReport(turns: Turn[], report: Report): string {
   if (report.status === 'failed') return `Report failed: ${report.error ?? 'unknown error'}. Run it again to retry.`;
   const labels = turnLabels(turns);
   const byId = new Map(turns.map((t) => [t.id, t]));
-  const out: string[] = ['## Top fixes', ''];
+  const out: string[] = report.verdict ? ['## Overall', '', report.verdict, ''] : [];
+  out.push('## Top fixes', '');
   report.fixes.forEach((f, i) => out.push(`${i + 1}. [${labels.get(f.turnId) ?? '?'}] ${f.text}`));
+  if (report.sample) {
+    out.push('', `## A stronger way to answer ${labels.get(report.sample.turnId) ?? '?'}`, '', report.sample.text);
+  }
   out.push('', '## Answers');
   for (const a of report.answers) {
     const t = byId.get(a.turnId);

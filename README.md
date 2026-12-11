@@ -1,6 +1,6 @@
 # AI Interview Simulator
 
-A spoken mock job interview. You talk, an AI interviewer asks questions and follow-ups, and at the end you get a report: the three fixes that matter most, quotes from your own answers, and measures for each answer (length, filler words, rambling).
+A spoken mock job interview. You talk, an AI interviewer asks questions and follow-ups, and at the end you get a report: the three fixes that matter most, quotes from your own answers, and measures for each answer (length, filler words, rambling, pace, pauses, repeated words), and a chart of your pitch and speed against your words.
 
 **Live:** https://interview.siachshai.online · works on a phone and a laptop.
 
@@ -8,7 +8,7 @@ Built for MCON 368. [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) lists the places 
 
 ## Features
 
-- **Voice interview.** The interviewer speaks (browser speech by default, or OpenAI TTS). You answer by voice, with a live mic level and a time limit per answer that warns you before it runs out. If the mic fails, you can type instead.
+- **Voice interview.** The interviewer speaks (browser speech by default, or a Deepgram Aura or OpenAI voice; if that fails, the browser voice takes over). You answer by voice, with a live mic level and a time limit per answer that warns you before it runs out. If the mic fails, you can type instead.
 - **Real follow-ups.** There are 3 main questions in *short* mode and 5 in *standard*, and each one can get a follow-up based on what you actually said.
 - **Grounded report.** Every quote in the report is checked against the transcript. Measures such as word count, filler rate and rambling come from rules, so they stay the same from one run to the next. The LLM writes the coaching.
 - **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and delete an interview.
@@ -52,7 +52,7 @@ migrations          D1 / SQLite schema.
 ```
 
 - **MVC.** The model is `packages/core`, the controllers are the Hono routes and the web interview controller, and the views are the Preact screens. The core has no I/O, so it is tested with in-memory adapters and a fixed clock.
-- **Strategy pattern.** Each pluggable part is a port in `packages/core/src/ports.ts`: `LlmStrategy`, `SttStrategy`, `TtsStrategy`, `InterviewerStrategy`, `AnalyzerStrategy`, `Repository`, `BlobStore` and `RolePolicy`. `packages/adapters/src/registry.ts` picks the implementations from env vars, so switching models is a config change with no code edit.
+- **Strategy pattern.** Each pluggable part is a port in `packages/core/src/ports.ts`: `LlmStrategy`, `SttStrategy`, `TtsStrategy`, `VocabularyStrategy`, `InterviewerStrategy`, `AnalyzerStrategy`, `Repository`, `BlobStore` and `RolePolicy`. `packages/adapters/src/registry.ts` picks the implementations from env vars, so switching models is a config change with no code edit.
 - **Traces.** Every AI call goes through a logging decorator that records the provider, model, prompt version, tokens, cost and time. Each grade points at the exact part it judges: an interview, a turn, a time span inside a recording, a report, a fix or a note.
 
 ## Configuration
@@ -69,8 +69,9 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `STT_PROVIDER` | `deepgram` if its key is set, else `openai`, else `mock` | `deepgram`, `openai`, `groq`, `local`, `mock` |
 | `DEEPGRAM_API_KEY` | — | Deepgram nova-3 (cheapest, and it keeps filler words) |
 | `STT_MODEL`, `STT_BASE_URL` | provider default | e.g. a local faster-whisper server for `local` |
-| `TTS_PROVIDER` | `browser` | `browser` (free, in the page), `openai`, `mock` |
-| `TTS_MODEL`, `TTS_VOICE` | provider default | |
+| `TTS_PROVIDER` | `browser` | `browser` (free, in the page), `deepgram` (Aura-2, about $0.03 per 1,000 characters), `openai`, `mock` |
+| `TTS_MODEL`, `TTS_VOICE` | provider default | for `deepgram`, `TTS_VOICE` is an Aura-2 voice: `athena` (default), `pluto`, `vesta`, `odysseus`, `hyperion`, `harmonia`, … |
+| `VOCABULARY` | `llm` | `llm` asks the model for words likely in the target role and gives them to the transcriber so it spells them right (Deepgram charges about $0.0013 per minute extra); `off` |
 | `INTERVIEWER` | `llm` | `llm` or `scripted` |
 | `ANALYZER` | `hybrid` | `hybrid` (rules + LLM coaching) or `rules` (no LLM) |
 | `DAILY_CAP` | `3` | interviews per person per day |

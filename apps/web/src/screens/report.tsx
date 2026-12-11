@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { type AnswerFeedback, type Measures, turnLabels } from '@isim/core';
 import { api, ApiError, isStaff, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Tile } from '../components.tsx';
+import { PitchAndSpeed } from './prosody.tsx';
 import { dateTime, duration, seconds, STATUS_LABEL, usd } from '../lib/format.ts';
 import { useSession } from '../session.ts';
 
@@ -92,6 +93,13 @@ export function ReportScreen(props: { id: string }) {
 
       {report?.status === 'ready' && rl.kind !== 'generating' && (
         <>
+          {report.verdict && (
+            <section class="card verdict">
+              <h2>Overall</h2>
+              <p>{report.verdict}</p>
+            </section>
+          )}
+
           <section class="card fixes">
             <h2>Top 3 things to fix</h2>
             <ol>
@@ -100,6 +108,14 @@ export function ReportScreen(props: { id: string }) {
               ))}
             </ol>
           </section>
+
+          {report.sample && (
+            <section class="card sample">
+              <h2>A stronger way to answer <a href={`#a-${report.sample.turnId}`} class="fix-ref">{labels.get(report.sample.turnId) ?? 'Answer'}</a></h2>
+              <blockquote>{report.sample.text}</blockquote>
+              <p class="small muted">Replace anything in [brackets] with your own real details.</p>
+            </section>
+          )}
 
           <h2 class="section-title">Your answers</h2>
           {answered.map((t, i) => {
@@ -128,6 +144,7 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
+  const audio = useRef<HTMLAudioElement>(null);
   return (
     <details class="card answer" id={`a-${turn.id}`} open={props.open}>
       <summary>
@@ -143,7 +160,8 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
       )}
       {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
       {a.timedOut && <p class="small muted">This answer reached the 3:00 limit and was sent automatically.</p>}
-      {a.audioKey && <audio controls preload="none" src={api.audioUrl(props.interviewId, turn.id)} class="audio" />}
+      {a.audioKey && <audio ref={audio} controls preload="none" src={api.audioUrl(props.interviewId, turn.id)} class="audio" />}
+      {a.audioKey && a.words.length > 0 && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
       <details class="transcript-details">
         <summary>Transcript</summary>
         <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
@@ -154,7 +172,8 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
 
 function Flags(props: { m: Measures }) {
   const f = props.m.flags;
-  const names = [f.fillers && 'fillers', f.tooShort && 'short', f.tooLong && 'long', f.slowStart && 'slow start', f.rambling && 'rambling'].filter(Boolean);
+  const names = [f.fillers && 'fillers', f.tooShort && 'short', f.tooLong && 'long', f.slowStart && 'slow start', f.rambling && 'rambling',
+    f.tooFast && 'fast', f.tooSlow && 'slow', f.longPause && 'long pause', f.repeats && 'repeats'].filter(Boolean);
   if (!names.length) return null;
   return <span class="flags">{names.map((n) => <span key={n} class="chip">⚑ {n}</span>)}</span>;
 }
@@ -174,8 +193,25 @@ function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
         sub={m.rambling.flagged ? (m.rambling.quote ? `“${m.rambling.quote}”` : m.rambling.reason ?? '') : 'Reached a result'} />
       <Tile label="Time to start" flagged={m.flags.slowStart} value={seconds(m.timeToStartMs)}
         sub={m.flags.slowStart ? 'Over 10 s, a short pause is fine' : 'From the question to your first word'} />
+      {m.wordsPerMinute != null && (
+        <Tile label="Pace" flagged={m.flags.tooFast || m.flags.tooSlow} value={`${m.wordsPerMinute} wpm`}
+          sub={m.flags.tooFast ? 'Fast, over 180' : m.flags.tooSlow ? 'Slow, under 110' : '110 – 180 is comfortable'} />
+      )}
+      {m.pauses && (
+        <Tile label="Pauses" flagged={m.flags.longPause} value={m.pauses.length}
+          sub={m.pauses.length ? longestPause(m.pauses) : 'No silence of 2 s or more'} />
+      )}
+      {m.repeats && (
+        <Tile label="Repeats" flagged={m.flags.repeats} value={m.repeats.length}
+          sub={m.repeats.length ? m.repeats.slice(0, 3).map((r) => `“${r} ${r}”`).join(', ') : 'No doubled words'} />
+      )}
     </div>
   );
+}
+
+function longestPause(pauses: NonNullable<Measures['pauses']>): string {
+  const p = pauses.reduce((a, b) => (b.ms > a.ms ? b : a));
+  return `Longest ${Math.round(p.ms / 1000)} s, after “${p.after}”`;
 }
 
 function topFillers(m: Measures): string {

@@ -45,6 +45,8 @@ export interface StrategyStamp {
   llm: string;
   stt: string;
   analyzer?: string;
+  /** Words the transcriber was told to expect, generated from the target role. */
+  keyterms?: string[];
 }
 
 export interface Interview {
@@ -115,12 +117,23 @@ export interface Measures {
   answerLengthMs: number | null;
   timeToStartMs: number | null;
   rambling: { flagged: boolean; quote: string | null; reason: string | null };
+  // The next three are missing from reports saved before they were measured.
+  /** Words per minute while talking (long pauses left out); null without enough timed words. */
+  wordsPerMinute?: number | null;
+  /** Silences in the middle of the answer; `after` is the words just before. null without word timings. */
+  pauses?: { ms: number; after: string }[] | null;
+  /** Words or two-word phrases said twice in a row ("I I", "we had we had"). */
+  repeats?: string[];
   flags: {
     fillers: boolean;
     tooShort: boolean;
     tooLong: boolean;
     slowStart: boolean;
     rambling: boolean;
+    tooFast?: boolean;
+    tooSlow?: boolean;
+    longPause?: boolean;
+    repeats?: boolean;
   };
 }
 
@@ -150,6 +163,10 @@ export interface Report {
   model: string | null;
   answers: AnswerFeedback[];
   fixes: Fix[];
+  /** The overall judgement, in a few sentences. Absent without an AI analyzer. */
+  verdict?: string | null;
+  /** A stronger way to answer the weakest question. */
+  sample?: { turnId: string; text: string } | null;
   error: string | null;
 }
 
@@ -183,7 +200,7 @@ export interface Grade {
 
 // ---- Logs and events -----------------------------------------------------
 
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech';
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary';
 
 export interface AiCall {
   id: string;

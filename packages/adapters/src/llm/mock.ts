@@ -28,6 +28,7 @@ export class MockLlm implements LlmStrategy {
   private reply(prompt: string, req: LlmRequest): unknown {
     const n = Number(prompt.match(/main question (\d+) of/)?.[1] ?? 1);
     const q = QUESTION_BANK[(n - 1) % QUESTION_BANK.length]!;
+    if (prompt.startsWith('List likely vocabulary')) return { terms: ['backlog', 'standup', 'Kubernetes'] };
     if (prompt.startsWith('Open the interview')) return { question: `Thanks for joining. ${QUESTION_BANK[0]}` };
     if (prompt.includes('Reply as {"follow_up"')) return { follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
     if (prompt.includes('{"decision": "end"}')) return { decision: 'end' };
@@ -46,6 +47,8 @@ export class MockLlm implements LlmStrategy {
     const ids = answers.map((a) => a.id);
     const pick = (i: number) => ids[i % Math.max(ids.length, 1)] ?? 'A1';
     return {
+      verdict: 'A reasonable first attempt, but the results are too vague to stand out.',
+      sample: { id: pick(0), answer: 'When [the situation], I [what you did], and as a result [what changed, with a number].' },
       answers,
       fixes: [
         { id: pick(0), fix: 'End with a measurable result: say what changed and by how much.' },

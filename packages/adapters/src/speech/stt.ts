@@ -16,9 +16,17 @@ export class DeepgramStt implements SttStrategy {
   }
   async transcribe(audio: AudioInput, _meta?: CallMeta, signal?: AbortSignal): Promise<Transcription> {
     const q = new URLSearchParams({ model: this.model, language: 'en', filler_words: 'true', punctuate: 'true', smart_format: 'false' });
-    const res = await ff(this.o.fetch)(`https://api.deepgram.com/v1/listen?${q}`, {
+    const send = (query: URLSearchParams) => ff(this.o.fetch)(`https://api.deepgram.com/v1/listen?${query}`, {
       method: 'POST', headers: { authorization: `Token ${this.o.apiKey}`, 'content-type': audio.mime.split(';')[0] || 'audio/webm' }, body: new Blob([audio.bytes as BlobPart]), signal,
     });
+    // Key term prompting exists on Nova-3 only.
+    const terms = this.model.startsWith('nova-3') ? audio.keyterms ?? [] : [];
+    const withTerms = new URLSearchParams(q);
+    for (const t of terms) withTerms.append('keyterm', t);
+    let res = await send(withTerms);
+    // A rejected word list must not cost the candidate the answer.
+    const dropped = res.status === 400 && terms.length > 0;
+    if (dropped) res = await send(q);
     const text = await res.text();
     if (!res.ok) throw new ProviderError('deepgram', res.status, text);
     type W = { word: string; punctuated_word?: string; start: number; end: number };
@@ -26,7 +34,7 @@ export class DeepgramStt implements SttStrategy {
     const alt = r.results?.channels?.[0]?.alternatives?.[0];
     const words: Word[] = (alt?.words ?? []).map((w) => ({ text: w.punctuated_word ?? w.word, startMs: Math.round(w.start * 1000), endMs: Math.round(w.end * 1000) }));
     const durationMs = r.metadata?.duration !== undefined ? Math.round(r.metadata.duration * 1000) : null;
-    return { transcript: alt?.transcript?.trim() ?? '', words, durationMs, costUsd: perMinute(this.o.usdPerMinute ?? 0.0043, durationMs) };
+    return { transcript: alt?.transcript?.trim() ?? '', words, durationMs, costUsd: perMinute((this.o.usdPerMinute ?? 0.0043) + (terms.length && !dropped ? 0.0013 : 0), durationMs) };
   }
 }
 
@@ -47,7 +55,9 @@ export class WhisperStt implements SttStrategy {
     form.append('response_format', 'verbose_json');
     form.append('timestamp_granularities[]', 'word');
     // A prompt full of fillers nudges Whisper to keep them.
-    form.append('prompt', this.o.prompt ?? 'Umm, let me think, like, hmm... uh, I mean, you know, so, um, yeah.');
+    // Expected words go first: Whisper keeps the end of a long prompt.
+    const expected = audio.keyterms?.length ? `Words that may come up: ${audio.keyterms.join(', ')}. ` : '';
+    form.append('prompt', expected + (this.o.prompt ?? 'Umm, let me think, like, hmm... uh, I mean, you know, so, um, yeah.'));
     const headers: Record<string, string> = this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {};
     const res = await ff(this.o.fetch)(`${this.o.baseUrl ?? 'https://api.openai.com/v1'}/audio/transcriptions`, { method: 'POST', headers, body: form, signal });
     const text = await res.text();

@@ -151,6 +151,9 @@ export class SqlRepository implements Repository {
     );
     return changes === 1;
   }
+  async setStrategies(id: string, strategies: Interview['strategies']) {
+    await this.db.run('UPDATE interviews SET strategies = ? WHERE id = ?', [JSON.stringify(strategies), id]);
+  }
   async touchInterview(id: string, at: string) {
     await this.db.run("UPDATE interviews SET last_activity_at = ? WHERE id = ? AND status = 'in_progress'", [at, id]);
   }

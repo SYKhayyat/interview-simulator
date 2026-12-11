@@ -47,6 +47,8 @@ export interface LlmStrategy {
 export interface AudioInput {
   bytes: Uint8Array;
   mime: string;
+  /** Words likely to be said, for transcribers that can be told what to expect. */
+  keyterms?: string[];
 }
 
 export interface Transcription {
@@ -78,6 +80,12 @@ export interface TtsStrategy {
 
 // ---- Interview behaviour ---------------------------------------------------
 
+export interface VocabularyStrategy {
+  readonly id: string;
+  /** Words a candidate for `role` is likely to say that a transcriber could get wrong. */
+  terms(role: string, meta: Pick<CallMeta, 'interviewId'>, signal?: AbortSignal): Promise<string[]>;
+}
+
 export interface InterviewContext {
   interview: Interview;
   /** Turns so far, in order, the last one answered. */
@@ -104,7 +112,7 @@ export interface AnalyzerInput {
   signal?: AbortSignal;
 }
 
-export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'promptVersion' | 'model'> & {
+export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'promptVersion' | 'model'> & {
   /** Optional 1–5 quality judgement per answered turn id; saved as grades. */
   quality?: Record<string, number>;
 };
@@ -180,6 +188,8 @@ export interface Repository {
    */
   finishInterview(id: string, f: FinishInterview, ifLastActivityAt?: string): Promise<boolean>;
   /** Marks activity on an interview in progress. */
+  /** Replaces the record of which strategies and settings the interview uses. */
+  setStrategies(id: string, strategies: Interview['strategies']): Promise<void>;
   touchInterview(id: string, at: string): Promise<void>;
   /** Hides from the owner's History; one still in progress becomes ended early. */
   hideInterview(id: string, endedAt: string): Promise<void>;

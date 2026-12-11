@@ -11,11 +11,17 @@ export function representativeQuote(transcript: string): string {
   return words.slice(0, 15).join(' ').replace(/[,;:]$/, '');
 }
 
+const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
+const longest = (m: Measures) => [...(m.pauses ?? [])].sort((a, b) => b.ms - a.ms)[0]!;
+
 function describeMeasures(m: Measures): string {
   return [
     `${m.fillerCount} filler words${m.fillerPerMinute !== null ? ` (${m.fillerPerMinute}/min)` : ''}`,
     `answer length ${formatMs(m.answerLengthMs)}`,
     `time to start ${formatMs(m.timeToStartMs)}`,
+    ...(m.wordsPerMinute ? [`${m.wordsPerMinute} words per minute`] : []),
+    ...(m.pauses?.length ? [`pauses: ${m.pauses.map((p) => `${seconds(p.ms)} after "${p.after}"`).join('; ')}`] : []),
+    ...(m.repeats?.length ? [`repeated: ${m.repeats.map((r) => `"${r}"`).join(', ')}`] : []),
   ].join(', ');
 }
 
@@ -29,6 +35,10 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
     if (m.flags.tooLong) out.push({ score: (m.answerLengthMs ?? 0) / THRESHOLDS.maxAnswerMs, fix: { turnId: t.id, text: `${label} you spoke for ${formatMs(m.answerLengthMs)}. Aim for 60 to 90 seconds: situation in one sentence, then your actions and the result.` } });
     if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you spoke for only ${formatMs(m.answerLengthMs)}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
     if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. Prepare four or five stories in advance so you can begin with "One time, at…" right away.` } });
+    if (m.flags.tooFast) out.push({ score: (m.wordsPerMinute ?? 0) / THRESHOLDS.fastWordsPerMinute, fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Slow down to about 140 to 160, and take a breath between points.` } });
+    if (m.flags.tooSlow) out.push({ score: THRESHOLDS.slowWordsPerMinute / (m.wordsPerMinute || 1), fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Aim for about 140 to 160 so your energy comes through.` } });
+    if (m.flags.longPause) out.push({ score: longest(m).ms / THRESHOLDS.longPauseMs, fix: { turnId: t.id, text: `${label} you stopped for ${seconds(longest(m).ms)} after "${longest(m).after}". Know your story's next step before you start, or say that you need a moment.` } });
+    if (m.flags.repeats) out.push({ score: (m.repeats?.length ?? 0) / THRESHOLDS.repeats, fix: { turnId: t.id, text: `${label} you restarted ${m.repeats!.length} times (${m.repeats!.slice(0, 3).map((r) => `"${r} ${r}"`).join(', ')}). Pause, then say the sentence once.` } });
     if (m.flags.rambling) out.push({ score: 1.1, fix: { turnId: t.id, text: `${label} the answer circled without landing${m.rambling.quote ? ` ("${m.rambling.quote}")` : ''}. Finish with the result in one sentence, then stop.` } });
   });
   out.sort((a, b) => b.score - a.score);
@@ -71,7 +81,7 @@ export class RuleAnalyzer implements AnalyzerStrategy {
       const issues = Object.entries(m.flags).filter(([, v]) => v).map(([k]) => k);
       const note = issues.length === 0
         ? `A ${words}-word answer with no delivery flags. Check that it names your own actions and a concrete result.`
-        : `A ${words}-word answer flagged for ${issues.join(', ').replace('tooShort', 'being short').replace('tooLong', 'running long').replace('slowStart', 'a slow start')}.`;
+        : `A ${words}-word answer flagged for ${issues.join(', ').replace('tooShort', 'being short').replace('tooLong', 'running long').replace('slowStart', 'a slow start').replace('tooFast', 'fast speech').replace('tooSlow', 'slow speech').replace('longPause', 'a long pause').replace('repeats', 'repeated words')}.`;
       return { turnId: t.id, note, quotes: [representativeQuote(t.answer!.transcript)], measures: m };
     });
     return { answers, fixes: ruleFixes(turns, measures), promptVersion: this.promptVersion, model: null };
@@ -126,12 +136,18 @@ export class HybridAnalyzer implements AnalyzerStrategy {
 
     const llmFixes = parsed.fixes.filter((f) => byId.has(f.id)).map((f) => ({ turnId: byId.get(f.id)!.id, text: f.fix }));
     const fixes = dedupe([...llmFixes, ...ruleFixes(turns, new Map(answers.map((a) => [a.turnId, a.measures])))]).slice(0, 3);
-    return { answers, fixes, quality, promptVersion: this.promptVersion, model: `${this.llm.provider}/${this.llm.model}` };
+    const sampleTurn = parsed.sample ? byId.get(parsed.sample.id) : undefined;
+    return {
+      answers, fixes, quality,
+      verdict: parsed.verdict || null,
+      sample: sampleTurn ? { turnId: sampleTurn.id, text: parsed.sample!.answer } : null,
+      promptVersion: this.promptVersion, model: `${this.llm.provider}/${this.llm.model}`,
+    };
   }
 
   private async ask(messages: ChatMessage[], interviewId: string, signal?: AbortSignal) {
     const res = await this.llm.complete({
-      system: analyzerSystem(), messages, json: true, maxTokens: 2500, temperature: 0.2, signal,
+      system: analyzerSystem(), messages, json: true, maxTokens: 3200, temperature: 0.2, signal,
       meta: { step: 'report', interviewId, promptVersion: this.promptVersion },
     });
     let raw: Record<string, unknown>;
@@ -143,10 +159,13 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       ramblingReason: typeof a.rambling_reason === 'string' ? a.rambling_reason : null,
     }));
     const fixes = (Array.isArray(raw.fixes) ? raw.fixes : []).map((f: Record<string, unknown>) => ({ id: String(f.id ?? ''), fix: String(f.fix ?? '').trim() })).filter((f) => f.fix);
-    return { raw, answers, fixes };
+    const verdict = typeof raw.verdict === 'string' ? raw.verdict.trim() : '';
+    const s = raw.sample as Record<string, unknown> | null | undefined;
+    const sample = s && typeof s.answer === 'string' && s.answer.trim() ? { id: String(s.id ?? ''), answer: s.answer.trim() } : null;
+    return { raw, answers, fixes, verdict, sample };
   }
 
-  private validate(p: { answers: LlmAnswer[]; fixes: { id: string; fix: string }[] }, byId: Map<string, Turn>): string[] {
+  private validate(p: { answers: LlmAnswer[]; fixes: { id: string; fix: string }[]; verdict: string }, byId: Map<string, Turn>): string[] {
     const problems: string[] = [];
     for (const [id, t] of byId) {
       const a = p.answers.find((x) => x.id === id);
@@ -154,8 +173,10 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       if (!a.note) problems.push(`${id} has no note`);
       if (!quoteAppearsIn(a.quote, t.answer!.transcript)) problems.push(`${id} quote "${a.quote}" is not word for word from its transcript`);
     }
-    if (p.fixes.length !== 3) problems.push(`there must be exactly 3 fixes, got ${p.fixes.length}`);
-    for (const f of p.fixes) if (!byId.has(f.id)) problems.push(`fix refers to unknown answer "${f.id}"`);
+    if (!p.verdict) problems.push('there is no verdict');
+    // Extra fixes are simply cut: they come most important first, and asking again lets the model drop a better one.
+    if (p.fixes.length < 3) problems.push(`there must be 3 fixes, got ${p.fixes.length}`);
+    for (const f of p.fixes.slice(0, 3)) if (!byId.has(f.id)) problems.push(`fix refers to unknown answer "${f.id}"`);
     return problems;
   }
 }

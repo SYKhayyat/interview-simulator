@@ -5,7 +5,7 @@ import { backgroundSink, loggedLlm, loggedStt, retryOnce, withTimeout, type Back
 import { DomainError, errorMessage } from './errors.ts';
 import { timingFromWords } from './measures.ts';
 import type {
-  AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, Repository, RolePolicy, SttStrategy,
+  AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { dayBounds } from './time.ts';
@@ -52,6 +52,8 @@ export interface SimulatorDeps {
   analyzer: AnalyzerStrategy;
   /** Optional: only needed for voice answers. */
   stt?: SttStrategy;
+  /** Absent: the transcriber gets no word list. */
+  vocabulary?: VocabularyStrategy;
   config?: Partial<SimulatorConfig>;
   /** Called on each retry; handy for metrics. */
   onRetry?: (step: string, error: unknown) => void;
@@ -99,6 +101,8 @@ export interface InterviewView {
 function simulateFailure(account: Account | undefined, step: 'interviewer' | 'transcription' | 'report'): void {
   if (account?.dev?.fail === step) throw new Error(`Simulated ${step} outage (dev mode)`);
 }
+/** The first question waits for the word list at most this long. */
+const VOCABULARY_TIMEOUT_MS = 6000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const EVENT_TYPES = new Set([
@@ -188,9 +192,26 @@ export class Simulator {
     if (!(await this.repo.createInterview(interview, cap))) {
       throw new DomainError('daily_cap', `You have used all ${this.config.dailyCap} interviews for today.`, { resetsAt: day.next.toISOString() });
     }
-    const turn = await this.askNext(interview, [], account);
+    // Alongside the first question, so it adds little or no waiting.
+    const [turn] = await Promise.all([this.askNext(interview, [], account), this.prepareVocabulary(interview)]);
     if (!turn) throw new DomainError('ai_unavailable', 'The interviewer could not open the interview.');
     return { interview: (await this.repo.getInterview(interview.id))!, turn };
+  }
+
+  /** Works out the words this role is likely to use. A failure only means transcribing without them. */
+  private async prepareVocabulary(interview: Interview): Promise<void> {
+    const { vocabulary } = this.deps;
+    const role = interview.targetRole;
+    if (!vocabulary || !role || !this.stt) return;
+    try {
+      const keyterms = await withTimeout(
+        (signal) => vocabulary.terms(role, { interviewId: interview.id }, signal),
+        Math.min(VOCABULARY_TIMEOUT_MS, this.config.aiTimeoutMs), 'Vocabulary',
+      );
+      if (keyterms.length) await this.repo.setStrategies(interview.id, { ...interview.strategies, keyterms });
+    } catch (e) {
+      console.error(`[vocabulary] interview ${interview.id}: ${errorMessage(e)}`);
+    }
   }
 
   /** Records an answer and returns the interviewer's next turn (null when the interview is over). */
@@ -233,12 +254,13 @@ export class Simulator {
       audioKey = `audio/${interviewId}/${turn.id}-${Date.now()}.${ext}`;
       await this.deps.blobs.put(audioKey, input.audio.bytes, input.audio.mime);
       const stt = this.stt;
+      const audio = { ...input.audio, keyterms: interview.strategies.keyterms };
       let result;
       try {
         result = await retryOnce(
           async () => {
             simulateFailure(account, 'transcription');
-            return withTimeout((signal) => stt.transcribe(input.audio!, { step: 'transcription', interviewId, promptVersion: null }, signal), this.config.aiTimeoutMs, 'Transcription');
+            return withTimeout((signal) => stt.transcribe(audio, { step: 'transcription', interviewId, promptVersion: null }, signal), this.config.aiTimeoutMs, 'Transcription');
           },
           (e) => this.deps.onRetry?.('transcription', e),
         );
@@ -475,7 +497,8 @@ export class Simulator {
         },
         (e) => this.deps.onRetry?.('report', e),
       );
-      const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes, error: null };
+      const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
+        verdict: draft.verdict ?? null, sample: draft.sample ?? null, error: null };
       await this.repo.saveReport(report);
       await this.saveReportGrades(report, draft.quality ?? {}, analyzer.id);
       return report;
@@ -500,6 +523,9 @@ export class Simulator {
         g(turn, 'rule', 'filler_count', m.fillerCount, m.flags.fillers ? 'flagged' : 'ok'),
         g(turn, 'rule', 'answer_length_ms', m.answerLengthMs, m.flags.tooShort ? 'too_short' : m.flags.tooLong ? 'too_long' : 'ok'),
         g(turn, 'rule', 'time_to_start_ms', m.timeToStartMs, m.flags.slowStart ? 'flagged' : 'ok'),
+        g(turn, 'rule', 'words_per_minute', m.wordsPerMinute ?? null, m.flags.tooFast ? 'too_fast' : m.flags.tooSlow ? 'too_slow' : 'ok'),
+        g(turn, 'rule', 'pause_count', m.pauses?.length ?? null, m.flags.longPause ? 'flagged' : 'ok'),
+        g(turn, 'rule', 'repeat_count', m.repeats?.length ?? 0, m.flags.repeats ? 'flagged' : 'ok'),
         g(turn, 'ai', 'rambling', m.rambling.flagged ? 1 : 0, m.rambling.flagged ? 'flagged' : 'ok', m.rambling.reason),
       );
       for (const f of m.fillers) grades.push(g({ kind: 'span', turnId: a.turnId, startMs: f.startMs, endMs: f.endMs, text: f.phrase }, 'rule', 'filler', 1, f.phrase));

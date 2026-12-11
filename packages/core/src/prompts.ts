@@ -2,8 +2,9 @@
 // it, so a new prompt can be replayed over old interviews and compared.
 import type { Interview, Turn } from './types.ts';
 
-export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v2';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v1';
+export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v3';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v2';
+export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
   const role = i.targetRole?.trim() ? `The candidate is preparing for: "${i.targetRole.trim()}". Fit every question to that role.` : 'No target role was given: ask questions that suit a student or new graduate applying for an internship or first job.';
@@ -13,10 +14,12 @@ export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestion
     `The interview has ${mainQuestions} main behavioral questions, each followed by one or two follow-ups.`,
     'Rules:',
     '- Ask about real past situations (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). Never repeat a topic already covered.',
-    '- A follow-up MUST refer to something specific the candidate just said: reuse their exact name, number, tool, or detail.',
+    '- A follow-up MUST refer to something specific the candidate just said: a name, number, tool, or detail.',
+    '- You read the candidate\'s words through speech-to-text, which mishears names and uncommon terms. If a name or word looks odd or out of place, do not repeat it as fact: describe it ("that family", "that class") or ask what they meant.',
+    '- React as a real person would. If they mention something serious (a death, someone hurt, violence, abuse, breaking the law), acknowledge it directly before anything else and ask what happened or whether you heard right; never brush past it with "Thanks." If they are clearly joking or not answering, say so calmly and ask for a real example.',
     '- Probe what is missing: their own actions ("I" not "we"), the result, numbers, what they learned.',
     '- Your words are read aloud: one or two short sentences, plain spoken English, no lists, no markdown, no emojis.',
-    '- Give no feedback, scores or praise beyond a brief neutral acknowledgement such as "Thanks." or "Got it."',
+    '- Give no feedback, scores or praise. Between questions a brief acknowledgement is enough, and it should fit what was just said.',
     '- Reply with JSON only, exactly the shape you are asked for.',
   ].join('\n');
 }
@@ -60,9 +63,9 @@ export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumb
     case 'follow_up':
       return `${history}Ask a follow-up about the candidate's last answer.\nReply as {"follow_up": "..."}`;
     case 'follow_up_or_next':
-      return `${history}Decide: ask a second follow-up only if the last answer left something important unclear (missing result, missing personal action, vague claim). Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."}`;
+      return `${history}Decide: ask a second follow-up only if something important is still unclear (missing result, missing personal action, vague claim) AND another question is likely to get it. If they could not or would not answer the first follow-up, or are not taking it seriously, move on. Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."}`;
     case 'follow_up_or_end':
-      return `${history}This was the last main question. Decide: ask a second follow-up only if the last answer left something important unclear. Otherwise reply that the interview is over.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
+      return `${history}This was the last main question. Decide: ask a second follow-up only if something important is still unclear AND another question is likely to get it. Otherwise reply that the interview is over.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
     case 'next_question':
       return `${history}Move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\nReply as {"question": "..."}`;
   }
@@ -83,7 +86,10 @@ export function analyzerSystem(): string {
     '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
     '- "rambling" is true only if the answer repeats a point or never reaches a result; then rambling_quote is the words where it happens.',
     '- quality is 1 (did not answer) to 5 (excellent, complete STAR with a measurable result).',
-    '- Exactly 3 fixes, ordered by impact. Each fix is concrete (what to do differently next time) and names the answer it comes from by id.',
+    '- Exactly 3 fixes, the most important first. Each fix is concrete (what to do differently next time) and names the answer it comes from by id.',
+    '- "verdict" is two or three sentences with the overall judgement: would this interview have moved the candidate forward, and the biggest reason. If the answers were jokes, hostile, or otherwise not a serious attempt, say so plainly first.',
+    '- "sample" rewrites the weakest answer into a strong one: that answer\'s id, and 60 to 120 words in the first person as the candidate could say them. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets]. Never invent facts. If the original was a joke or offensive, write a serious answer to the same question using placeholders.',
+    '- Transcripts come from speech-to-text and may contain misheard words. Do not criticise the candidate for an odd word that is likely a mishearing.',
     '- Reply with JSON only.',
   ].join('\n');
 }
@@ -98,8 +104,20 @@ export function analyzerUser(role: string | null, answers: AnalyzerAnswerInput[]
     body,
     '',
     'Reply with exactly this shape:',
-    '{"answers": [{"id": "A1", "note": "one or two sentences on how well it answered the question", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}',
+    '{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one or two sentences on how well it answered the question", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}',
     `There must be one entry in "answers" for each of: ${answers.map((a) => a.id).join(', ')}.`,
+  ].join('\n');
+}
+
+export function vocabularySystem(): string {
+  return 'You prepare a speech-to-text system for a mock job interview. Reply with JSON only.';
+}
+
+export function vocabularyUser(role: string): string {
+  return [
+    `List likely vocabulary for a candidate interviewing for: "${role}".`,
+    'Give up to 40 words or short phrases they might say that a general English transcriber would probably get wrong: jargon, loanwords and transliterated terms from other languages, names of tools, texts, organisations, ceremonies or roles specific to this field. Spell each the way it is usually written in English. Leave out ordinary English words.',
+    'Reply as {"terms": ["...", "..."]}',
   ].join('\n');
 }
 

@@ -57,6 +57,8 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     const report = await sim.report(a, interview.id);
     expect(report.status).toBe('ready');
     expect(report.fixes).toHaveLength(3);
+    expect(report.verdict).toBeTruthy();
+    expect(report.sample?.text).toBeTruthy();
     const view = await sim.view(a, interview.id);
     for (const fb of report.answers) {
       const t = view.turns.find((x) => x.id === fb.turnId)!;

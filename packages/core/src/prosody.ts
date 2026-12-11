@@ -1,0 +1,147 @@
+// How an answer sounded, as numbers: pitch over time from the recording, and
+// speed phrase by phrase from the word timings. Pure arithmetic on samples, so
+// it runs in the browser and gives the same result every time.
+import { wordsPerMinute } from './measures.ts';
+import type { Word } from './types.ts';
+
+export interface PitchFrame {
+  ms: number;
+  /** Null when nobody is speaking or the sound has no clear pitch. */
+  hz: number | null;
+}
+
+export interface Phrase {
+  startMs: number;
+  endMs: number;
+  text: string;
+  /** Null for a phrase too short to have a meaningful speed. */
+  wpm: number | null;
+  /** How far the pitch moved, in semitones; null without enough voiced sound. */
+  pitchRange: number | null;
+}
+
+export interface Prosody {
+  /** Pitch in semitones above or below this answer's usual (median) pitch. */
+  contour: { ms: number; semitones: number | null }[];
+  phrases: Phrase[];
+  medianHz: number;
+  /** The typical phrase's pitch movement, in semitones. */
+  pitchRange: number | null;
+  wpm: number | null;
+}
+
+const MIN_HZ = 70;
+const MAX_HZ = 400;
+const STEP_MS = 20;
+const WINDOW_MS = 40;
+const SILENCE_RMS = 0.01;
+// YIN: how far from perfectly periodic a frame may be and still count as voiced.
+const YIN_THRESHOLD = 0.15;
+
+/** Pitch every 20 ms, by the YIN method. Around 8 kHz is plenty for speech. */
+export function trackPitch(samples: Float32Array, sampleRate: number): PitchFrame[] {
+  const size = Math.round((sampleRate * WINDOW_MS) / 1000);
+  const step = Math.round((sampleRate * STEP_MS) / 1000);
+  const minLag = Math.floor(sampleRate / MAX_HZ);
+  const maxLag = Math.ceil(sampleRate / MIN_HZ);
+  const d = new Float64Array(maxLag + 2);
+  const out: PitchFrame[] = [];
+  for (let start = 0; start + size + maxLag + 1 < samples.length; start += step) {
+    const ms = Math.round(((start + size / 2) / sampleRate) * 1000);
+    let energy = 0;
+    for (let i = start; i < start + size; i++) energy += samples[i]! * samples[i]!;
+    if (Math.sqrt(energy / size) < SILENCE_RMS) { out.push({ ms, hz: null }); continue; }
+
+    // Difference at each lag, divided by the average difference so far.
+    let sum = 0;
+    d[0] = 1;
+    for (let lag = 1; lag <= maxLag + 1; lag++) {
+      let diff = 0;
+      for (let i = start; i < start + size; i++) {
+        const x = samples[i]! - samples[i + lag]!;
+        diff += x * x;
+      }
+      sum += diff;
+      d[lag] = sum > 0 ? (diff * lag) / sum : 1;
+    }
+    let lag = minLag;
+    while (lag <= maxLag && d[lag]! >= YIN_THRESHOLD) lag++;
+    if (lag > maxLag) { out.push({ ms, hz: null }); continue; }
+    while (lag < maxLag && d[lag + 1]! < d[lag]!) lag++;
+    // A parabola through the dip gives the period between two samples.
+    const a = d[lag - 1]!, b = d[lag]!, c = d[lag + 1]!;
+    const bend = a - 2 * b + c;
+    const exact = bend > 0 ? lag + (a - c) / (2 * bend) : lag;
+    out.push({ ms, hz: sampleRate / exact });
+  }
+  return out;
+}
+
+const percentile = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]!;
+const median = (values: number[]) => percentile([...values].sort((a, b) => a - b), 0.5);
+
+/** Splits at sentence ends and breaths, and breaks up very long runs. */
+export function splitPhrases(words: Word[]): Word[][] {
+  const out: Word[][] = [];
+  let current: Word[] = [];
+  words.forEach((w, i) => {
+    current.push(w);
+    const next = words[i + 1];
+    const breath = next && next.startMs - w.endMs >= 500;
+    const sentenceEnd = /[.!?]$/.test(w.text);
+    const longEnough = current.length >= 5;
+    if (!next || next.startMs - w.endMs >= 1500 || (longEnough && (breath || sentenceEnd)) || current.length >= 15) {
+      out.push(current);
+      current = [];
+    }
+  });
+  return out;
+}
+
+/** Null when there is too little speech to say anything. */
+export function analyzeProsody(frames: PitchFrame[], words: Word[]): Prosody | null {
+  if (words.length === 0) return null;
+  // Only count sound while a word was being said, so room noise stays out.
+  let w = 0;
+  const inWords = frames.map((f) => {
+    while (w < words.length && words[w]!.endMs < f.ms) w++;
+    return w < words.length && f.ms >= words[w]!.startMs ? f.hz : null;
+  });
+  const voiced = inWords.filter((hz): hz is number => hz !== null);
+  if (voiced.length < 50) return null;
+  const medianHz = median(voiced);
+
+  const raw = inWords.map((hz) => {
+    if (hz === null) return null;
+    const st = 12 * Math.log2(hz / medianHz);
+    // More than an octave from usual is the tracker jumping, not the voice.
+    return Math.abs(st) > 12 ? null : st;
+  });
+  // A median of five frames removes single-frame glitches.
+  const contour = frames.map((f, i) => {
+    if (raw[i] === null) return { ms: f.ms, semitones: null };
+    const near = raw.slice(Math.max(0, i - 2), i + 3).filter((v): v is number => v !== null);
+    return { ms: f.ms, semitones: median(near) };
+  });
+
+  const phrases: Phrase[] = splitPhrases(words).map((ws) => {
+    const startMs = ws[0]!.startMs;
+    const endMs = ws[ws.length - 1]!.endMs;
+    const pitches = contour.filter((c) => c.semitones !== null && c.ms >= startMs && c.ms <= endMs).map((c) => c.semitones!).sort((a, b) => a - b);
+    return {
+      startMs, endMs,
+      text: ws.map((x) => x.text).join(' '),
+      wpm: ws.length >= 4 && endMs > startMs ? Math.round(ws.length / ((endMs - startMs) / 60_000)) : null,
+      // The middle 80%, so one stray frame does not set the range.
+      pitchRange: pitches.length >= 20 ? Math.round((percentile(pitches, 0.9) - percentile(pitches, 0.1)) * 10) / 10 : null,
+    };
+  });
+
+  const ranges = phrases.flatMap((p) => (p.pitchRange === null ? [] : [p.pitchRange]));
+  return {
+    contour, phrases, medianHz,
+    pitchRange: ranges.length ? median(ranges) : null,
+    // The same figure the Pace tile shows.
+    wpm: wordsPerMinute(words),
+  };
+}

@@ -1,5 +1,5 @@
-// The four measures from the spec, computed by rules so they are cheap,
-// instant and testable. Only rambling needs judgement; the analyzer adds it.
+// The four measures from the spec, plus pace, pauses and repeats, computed by
+// rules so they are cheap, instant and testable. Only rambling needs judgement; the analyzer adds it.
 import type { Answer, FillerHit, Measures, Word } from './types.ts';
 
 export const THRESHOLDS = {
@@ -7,7 +7,19 @@ export const THRESHOLDS = {
   minAnswerMs: 30_000,
   maxAnswerMs: 120_000,
   maxTimeToStartMs: 10_000,
+  slowWordsPerMinute: 110,
+  fastWordsPerMinute: 180,
+  /** A silence this long is listed as a pause; a longer one is flagged. */
+  pauseMs: 2_000,
+  longPauseMs: 5_000,
+  repeats: 3,
 } as const;
+
+// Fewer timed words than this say nothing about pace.
+const MIN_WORDS_FOR_PACE = 15;
+
+// Doubled on purpose often enough ("very very", "had had", "no no").
+const REPEAT_ON_PURPOSE = new Set(['very', 'really', 'so', 'no', 'had', 'that', 'many', 'long', 'bye', 'ha']);
 
 const MULTI = ['you know', 'i mean', 'sort of', 'kind of'];
 const SINGLE: Record<string, string> = {
@@ -112,6 +124,51 @@ function alignTimings(tokens: Token[], words: Word[]): (Word | undefined)[] {
   return out;
 }
 
+/** Silences between one word and the next. */
+export function findPauses(words: Word[]): { ms: number; after: string }[] {
+  const out: { ms: number; after: string }[] = [];
+  for (let i = 1; i < words.length; i++) {
+    const ms = Math.round(words[i]!.startMs - words[i - 1]!.endMs);
+    if (ms >= THRESHOLDS.pauseMs) out.push({ ms, after: words.slice(Math.max(0, i - 4), i).map((w) => w.text).join(' ') });
+  }
+  return out;
+}
+
+export function wordsPerMinute(words: Word[]): number | null {
+  if (words.length < MIN_WORDS_FOR_PACE) return null;
+  const paused = findPauses(words).reduce((sum, p) => sum + p.ms, 0);
+  const talking = words[words.length - 1]!.endMs - words[0]!.startMs - paused;
+  return talking > 0 ? Math.round(words.length / (talking / 60_000)) : null;
+}
+
+/** Stumbles: a word or pair of words said again immediately, within a sentence. */
+export function findRepeats(transcript: string): string[] {
+  const tokens = tokenize(transcript);
+  // Only spaces, commas or dashes may separate the two copies.
+  const adjacent = (a: Token, b: Token) => /^[\s,—-]*$/.test(transcript.slice(a.offset + a.word.length, b.offset));
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    for (const size of [2, 1]) {
+      // "and and and" is one word over and over, not a doubled pair.
+      if (size === 2 && tokens[i]!.word === tokens[i + 1]?.word) continue;
+      const run = tokens.slice(i, i + size * 2);
+      if (run.length < size * 2) continue;
+      const first = run.slice(0, size).map((t) => t.word);
+      if (first.join(' ') !== run.slice(size).map((t) => t.word).join(' ')) continue;
+      if (!run.every((t, k) => k === 0 || adjacent(run[k - 1]!, t))) continue;
+      // Doubled fillers are already counted as fillers.
+      if (first.every((w) => SINGLE[w] || w === 'like')) continue;
+      // "had had" can be meant; "that that that" cannot.
+      const third = tokens[i + 2]?.word === first[0] || tokens[i - 1]?.word === first[0];
+      if (size === 1 && REPEAT_ON_PURPOSE.has(first[0]!) && !third) continue;
+      out.push(first.join(' '));
+      i += size - 1;
+      break;
+    }
+  }
+  return out;
+}
+
 export function measureAnswer(
   answer: Pick<Answer, 'transcript' | 'words' | 'answerLengthMs' | 'timeToStartMs'>,
   rambling: Measures['rambling'] = { flagged: false, quote: null, reason: null },
@@ -119,7 +176,13 @@ export function measureAnswer(
   const fillers = findFillers(answer.transcript, answer.words);
   const lengthMs = answer.answerLengthMs;
   const perMin = lengthMs && lengthMs > 0 ? fillers.length / (lengthMs / 60_000) : null;
+  const wpm = wordsPerMinute(answer.words);
+  const pauses = answer.words.length > 0 ? findPauses(answer.words) : null;
+  const repeats = findRepeats(answer.transcript);
   return {
+    wordsPerMinute: wpm,
+    pauses,
+    repeats,
     fillerCount: fillers.length,
     fillerPerMinute: perMin === null ? null : Math.round(perMin * 10) / 10,
     fillers,
@@ -132,6 +195,10 @@ export function measureAnswer(
       tooLong: lengthMs !== null && lengthMs > THRESHOLDS.maxAnswerMs,
       slowStart: answer.timeToStartMs !== null && answer.timeToStartMs > THRESHOLDS.maxTimeToStartMs,
       rambling: rambling.flagged,
+      tooFast: wpm !== null && wpm > THRESHOLDS.fastWordsPerMinute,
+      tooSlow: wpm !== null && wpm < THRESHOLDS.slowWordsPerMinute,
+      longPause: !!pauses?.some((p) => p.ms >= THRESHOLDS.longPauseMs),
+      repeats: repeats.length >= THRESHOLDS.repeats,
     },
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayBounds, findFillers, measureAnswer, quoteAppearsIn, timingFromWords, type Answer } from '../src/index.ts';
+import { dayBounds, findFillers, findRepeats, measureAnswer, quoteAppearsIn, timingFromWords, type Answer } from '../src/index.ts';
 
 const count = (t: string) => findFillers(t, []).length;
 
@@ -42,6 +42,34 @@ describe('measures', () => {
   it('quotes match despite case and punctuation', () => {
     expect(quoteAppearsIn('we shipped it two days late', 'And, We shipped it — two days late!')).toBe(true);
     expect(quoteAppearsIn('we shipped it on time', 'We shipped it two days late.')).toBe(false);
+  });
+});
+
+describe('pace, pauses and repeats', () => {
+  // 20 words, one every 400 ms (150 wpm), with a 6 s silence after the tenth.
+  const words = Array.from({ length: 20 }, (_, i) => {
+    const startMs = i * 400 + (i >= 10 ? 6000 : 0);
+    return { text: `w${i}`, startMs, endMs: startMs + 400 };
+  });
+  const base = { transcript: 'x', words, timeToStartMs: 0, answerLengthMs: 60_000 };
+
+  it('leaves long silences out of the pace and flags them', () => {
+    const m = measureAnswer(base);
+    expect(m.wordsPerMinute).toBe(150);
+    expect(m.pauses).toEqual([{ ms: 6000, after: 'w6 w7 w8 w9' }]);
+    expect(m.flags.longPause).toBe(true);
+    expect(m.flags.tooFast).toBe(false);
+    expect(m.flags.tooSlow).toBe(false);
+  });
+  it('says nothing about pace or pauses for a typed answer', () => {
+    const m = measureAnswer({ ...base, words: [] });
+    expect(m.wordsPerMinute).toBeNull();
+    expect(m.pauses).toBeNull();
+  });
+  it('finds stumbles but not deliberate or cross-sentence doubles', () => {
+    expect(findRepeats('I, I think we had we had a plan.')).toEqual(['i', 'we had']);
+    expect(findRepeats('So that that that, and and and.')).toEqual(['that', 'that', 'and', 'and']);
+    expect(findRepeats('It was very very hard. Hard to say, um, um, what I had had.')).toEqual([]);
   });
 });
 

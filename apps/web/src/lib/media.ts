@@ -143,7 +143,8 @@ if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = ()
 let audioEl: HTMLAudioElement | null = null;
 
 /**
- * Speaks text and resolves when done. Never rejects: a broken voice must not
+ * Speaks text and resolves when done, using the server voice if given and the
+ * browser's own voice if there is none or it fails. Never rejects: a broken voice must not
  * block the interview, so it resolves after a time limit instead.
  */
 export function speak(text: string, opts: { server?: () => Promise<Blob> } = {}): Promise<{ ok: boolean }> {
@@ -153,24 +154,26 @@ export function speak(text: string, opts: { server?: () => Promise<Blob> } = {})
     const done = (ok: boolean) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ ok }); } };
     const timer = setTimeout(() => done(false), limit);
 
-    if (opts.server) {
-      opts.server().then((blob) => {
-        audioEl = new Audio(URL.createObjectURL(blob));
-        audioEl.onended = () => done(true);
-        audioEl.onerror = () => done(false);
-        return audioEl.play();
-      }).catch(() => done(false));
-      return;
-    }
-    if (typeof speechSynthesis === 'undefined') return done(false);
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const v = pickVoice();
-    if (v) u.voice = v;
-    u.rate = 1;
-    u.onend = () => done(true);
-    u.onerror = () => done(false);
-    speechSynthesis.speak(u);
+    const browserVoice = () => {
+      if (typeof speechSynthesis === 'undefined') return done(false);
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const v = pickVoice();
+      if (v) u.voice = v;
+      u.rate = 1;
+      u.onend = () => done(true);
+      u.onerror = () => done(false);
+      speechSynthesis.speak(u);
+    };
+
+    if (!opts.server) return browserVoice();
+    opts.server().then((blob) => {
+      if (settled) return;
+      audioEl = new Audio(URL.createObjectURL(blob));
+      audioEl.onended = () => done(true);
+      audioEl.onerror = () => done(false);
+      return audioEl.play();
+    }).catch(() => { if (!settled) browserVoice(); });
   });
 }
 

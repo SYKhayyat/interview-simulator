@@ -148,6 +148,24 @@ textarea { resize: vertical; margin-top: .75rem; }
 .status-failed, .status-deleted { background: var(--red-l); color: var(--red); }
 .status-in_progress { background: var(--blue-xl); color: var(--blue-d); }
 .fixes ol { margin: 0; padding-left: 1.25rem; } .fixes li { margin: .5rem 0; }
+.verdict p { margin: 0; }
+.prosody > summary { cursor: pointer; font-weight: 600; margin-top: .75rem; }
+.plot-title { font-size: .85rem; margin: .9rem 0 .25rem; }
+.plot-title span { font-weight: 400; }
+.plot { display: block; width: 100%; height: 90px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; touch-action: pan-y; }
+.plot path, .plot line { fill: none; vector-effect: non-scaling-stroke; }
+.plot-line { stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot-speed { stroke: var(--blue); stroke-width: 4; }
+.plot-grid { stroke: #cbd5e1; stroke-width: 1; }
+.plot-dashed { stroke-dasharray: 4 4; }
+.plot-cursor { stroke: var(--ink-2); stroke-width: 1; }
+.plot-axis { display: flex; justify-content: space-between; }
+.plot-readout { min-height: 3em; margin: .25rem 0; }
+.plot-highlights { padding-left: 1.1rem; margin: .5rem 0 0; }
+.plot-table { width: 100%; border-collapse: collapse; }
+.plot-table th, .plot-table td { text-align: left; vertical-align: top; padding: .3rem .4rem; border-bottom: 1px solid var(--line); }
+.linkish { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; cursor: pointer; }
+.sample blockquote { margin: 0 0 .5rem; padding-left: .75rem; border-left: 3px solid var(--line); white-space: pre-wrap; }
 .fix-ref { font-weight: 600; font-size: .85rem; background: var(--blue-xl); padding: .05rem .45rem; border-radius: 6px; text-decoration: none; margin-right: .25rem; }
 .section-title { margin-top: 1.5rem; }
 .answer > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }

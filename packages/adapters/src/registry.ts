@@ -2,13 +2,13 @@
 // providers exist; Workers, Node, the CLI and the MCP server all call it.
 import {
   type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy,
-  LlmInterviewer, type LlmStrategy, loggedLlm, type Repository, type Role, type RolePolicy, RuleAnalyzer,
-  ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy,
+  LlmInterviewer, type LlmStrategy, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
+  ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy, type VocabularyStrategy,
 } from '@isim/core';
 import { AnthropicLlm, COMPATIBLE_PRESETS, GeminiLlm, OpenAiCompatibleLlm } from './llm/providers.ts';
 import { MockLlm } from './llm/mock.ts';
 import { DeepgramStt, MockStt, WhisperStt } from './speech/stt.ts';
-import { MockTts, OpenAiTts } from './speech/tts.ts';
+import { DeepgramTts, MockTts, OpenAiTts } from './speech/tts.ts';
 import type { FetchLike } from './llm/http.ts';
 
 export type Env = Record<string, string | undefined>;
@@ -67,8 +67,9 @@ export function buildTts(env: Env, fetchImpl?: FetchLike): TtsStrategy | null {
   switch (provider) {
     case 'browser': return null;
     case 'openai': return new OpenAiTts({ apiKey: env.OPENAI_API_KEY ?? '', model: env.TTS_MODEL, voice: env.TTS_VOICE, fetch: fetchImpl });
+    case 'deepgram': return new DeepgramTts({ apiKey: env.DEEPGRAM_API_KEY ?? '', model: env.TTS_MODEL, voice: env.TTS_VOICE, fetch: fetchImpl });
     case 'mock': return new MockTts();
-    default: throw new Error(`Unknown TTS_PROVIDER "${provider}". Use browser, openai or mock.`);
+    default: throw new Error(`Unknown TTS_PROVIDER "${provider}". Use browser, openai, deepgram or mock.`);
   }
 }
 
@@ -84,6 +85,14 @@ export function buildAnalyzer(env: Env, llm: LlmStrategy): AnalyzerStrategy {
   if (kind === 'rules') return new RuleAnalyzer();
   if (kind === 'hybrid') return new HybridAnalyzer(llm);
   throw new Error(`Unknown ANALYZER "${kind}". Use hybrid or rules.`);
+}
+
+/** Which words to tell the transcriber to expect. Null means none. */
+export function buildVocabulary(env: Env, llm: LlmStrategy): VocabularyStrategy | undefined {
+  const kind = (env.VOCABULARY ?? 'llm').toLowerCase();
+  if (kind === 'off') return undefined;
+  if (kind === 'llm') return new LlmVocabulary(llm);
+  throw new Error(`Unknown VOCABULARY "${kind}". Use llm or off.`);
 }
 
 export function emailRoles(env: Env): RolePolicy {
@@ -121,12 +130,14 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
   const aiSink = backgroundSink(aiSinkFor(repo, ids, clock));
   const llm = loggedLlm(buildLlm(env, 'LLM', opts.fetch), aiSink);
   const reportLlm = env.REPORT_PROVIDER || env.REPORT_MODEL ? loggedLlm(buildLlm(env, 'REPORT', opts.fetch), aiSink) : llm;
+  const tts = buildTts(env, opts.fetch);
   return {
     ids, clock, aiSink, roles: emailRoles(env),
     interviewer: buildInterviewer(env, llm),
     analyzer: buildAnalyzer(env, reportLlm),
     stt: buildStt(env, opts.fetch),
-    tts: buildTts(env, opts.fetch),
+    tts: tts && loggedTts(tts, aiSink),
+    vocabulary: buildVocabulary(env, llm),
     config: configFrom(env),
   };
 }
