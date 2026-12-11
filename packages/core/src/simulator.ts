@@ -300,6 +300,8 @@ export class Simulator {
         (e) => this.deps.onRetry?.('interviewer', e),
       );
     } catch (e) {
+      // The user sees the generic message below; the operator sees the provider's reason here (wrangler tail).
+      console.error(`[interviewer] interview ${interview.id} failed: ${errorMessage(e)}`);
       await this.fail(interview, `Interviewer failed: ${errorMessage(e)}`);
       throw new DomainError('ai_unavailable', 'The AI interviewer is not responding, even after retrying. Your answers so far are saved; the interview was marked as failed and does not count toward your daily limit.');
     }

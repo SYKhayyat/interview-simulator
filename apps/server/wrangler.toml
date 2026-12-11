@@ -28,6 +28,8 @@ PUBLIC_URL = "https://interview.siachshai.online"
 DAILY_CAP = "3"
 CAP_TIME_ZONE = "America/New_York"
 INTERVIEWER = "llm"
+# gemini-2.5-flash was retired for new users (404 NOT_FOUND); keep this on a live model.
+LLM_MODEL = "gemini-3.5-flash-lite"
 ANALYZER = "hybrid"
 TTS_PROVIDER = "browser"
 # Secrets (wrangler secret put): GEMINI_API_KEY, DEEPGRAM_API_KEY, GOOGLE_CLIENT_ID,
