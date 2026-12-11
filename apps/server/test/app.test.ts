@@ -36,6 +36,15 @@ describe('HTTP API', () => {
     expect(noHeader.status).toBe(403);
   });
 
+  it('speaks through a GET for <audio src>, signed in only', async () => {
+    const app = makeApp({ TTS_PROVIDER: 'mock' });
+    expect((await app.request('/api/tts?text=Hello')).status).toBe(401);
+    const c = client(app);
+    await c.signIn('s@example.edu');
+    expect((await c.call('GET', '/api/tts?text=Hello')).status).toBe(200);
+    expect((await c.call('GET', '/api/tts?text=')).status).toBe(400);
+  });
+
   it('runs an interview over HTTP and returns a report', async () => {
     const c = client(makeApp());
     await c.signIn('s@example.edu');

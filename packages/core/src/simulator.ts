@@ -1,7 +1,7 @@
 // The application layer: every use case in the spec, as plain async methods.
 // HTTP, CLI and MCP adapters call these and add nothing but transport.
 import { isStaff } from './access.ts';
-import { backgroundSink, loggedLlm, loggedStt, retryOnce, withTimeout, type BackgroundSink } from './decorators.ts';
+import { backgroundSink, loggedLlm, loggedStt, retry, withTimeout, type BackgroundSink } from './decorators.ts';
 import { DomainError, errorMessage } from './errors.ts';
 import { Evals, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
@@ -285,7 +285,7 @@ export class Simulator {
       const audio = { ...input.audio, keyterms: interview.strategies.keyterms };
       let result;
       try {
-        result = await retryOnce(
+        result = await retry(
           async () => {
             simulateFailure(account, 'transcription');
             return withTimeout((signal) => stt.transcribe(audio, { step: 'transcription', interviewId, promptVersion: null }, signal), this.config.aiTimeoutMs, 'Transcription');
@@ -358,7 +358,7 @@ export class Simulator {
     const ctx = { interview, turns, mainQuestions: account?.dev?.mainQuestions ?? MAIN_QUESTIONS[interview.length] };
     let next;
     try {
-      next = await retryOnce(
+      next = await retry(
         async () => {
           simulateFailure(account, 'interviewer');
           return withTimeout((signal) => this.deps.interviewer.next({ ...ctx, signal }), this.config.aiTimeoutMs, 'The interviewer');
@@ -535,12 +535,14 @@ export class Simulator {
     }
     try {
       const audio = analyzer.listens ? await this.recordings(turns) : undefined;
-      const draft = await retryOnce(
+      // Nobody is waiting mid-sentence for a report, so an overloaded model gets longer to recover.
+      const draft = await retry(
         async () => {
           simulateFailure(account, 'report');
           return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio }), (analyzer.listens ? 3 : 1) * this.config.reportTimeoutMs, 'The report');
         },
         (e) => this.deps.onRetry?.('report', e),
+        [2000, 5000, 10_000],
       );
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
         verdict: draft.verdict ?? null, sample: draft.sample ?? null, error: null };

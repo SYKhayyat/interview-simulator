@@ -308,6 +308,21 @@ export function createApp(d: AppDeps) {
     const a = await d.tts.synthesize(String(text).slice(0, 1000));
     return new Response(a.bytes as BodyInit, { headers: { 'content-type': a.mime } });
   });
+  // The same, streamed, for an <audio src>: playback starts with the first bytes instead of
+  // after the whole file. A GET is safe here: the Lax session cookie is not sent on
+  // another site's <audio>, so no other page can spend this account's allowance.
+  api.get('/tts', async (c) => {
+    if (!d.tts) return c.json({ error: { code: 'invalid', message: 'Server speech is off; the browser speaks.' } }, 400);
+    const text = (c.req.query('text') ?? '').slice(0, 1000);
+    if (!text.trim()) return c.json({ error: { code: 'invalid', message: 'No text to speak.' } }, 400);
+    await d.sim.allowSpeech(me(c));
+    if (!d.tts.stream) {
+      const a = await d.tts.synthesize(text);
+      return new Response(a.bytes as BodyInit, { headers: { 'content-type': a.mime, 'cache-control': 'private, no-store' } });
+    }
+    const s = await d.tts.stream(text);
+    return new Response(s.body, { headers: { 'content-type': s.mime, 'cache-control': 'private, no-store' } });
+  });
 
   // ---- Team -------------------------------------------------------------------
 

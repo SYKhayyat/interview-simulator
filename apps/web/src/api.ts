@@ -86,13 +86,8 @@ export const api = {
   rate: (id: string, score: number, comment: string) =>
     request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
   audioUrl: (id: string, turnId: string) => `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/audio`,
-  tts: async (text: string): Promise<Blob> => {
-    const res = await fetch('/api/tts', {
-      signal: AbortSignal.timeout(TIMEOUT_MS.default), method: 'POST', headers: { 'x-requested-with': 'isim', 'content-type': 'application/json' }, body: JSON.stringify({ text }),
-    });
-    if (!res.ok) throw new ApiError(res.status, 'tts', 'Server speech failed.');
-    return res.blob();
-  },
+  /** Streamed server speech, for an <audio src>: it starts playing as the first bytes arrive. */
+  ttsUrl: (text: string) => `/api/tts?text=${encodeURIComponent(text)}`,
 
   /** Fire-and-forget timeline event; never blocks or fails the interview. */
   event: (id: string, type: string, turnId?: string | null, data?: Record<string, unknown>) => {

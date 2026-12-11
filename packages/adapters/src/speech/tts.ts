@@ -1,6 +1,6 @@
 // Text-to-speech strategies. The default is the browser's own voice (free,
 // instant), so the server only synthesizes when TTS_PROVIDER says so.
-import type { CallMeta, SpeechAudio, TtsStrategy } from '@isim/core';
+import type { CallMeta, SpeechAudio, SpeechStream, TtsStrategy } from '@isim/core';
 import { type FetchLike, ProviderError } from '../llm/http.ts';
 
 export class OpenAiTts implements TtsStrategy {
@@ -10,7 +10,7 @@ export class OpenAiTts implements TtsStrategy {
     this.provider = o.name ?? 'openai';
     this.model = o.model ?? 'gpt-4o-mini-tts';
   }
-  async synthesize(text: string, _meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio> {
+  private async request(text: string, signal?: AbortSignal): Promise<Response> {
     const res = await (this.o.fetch ?? fetch)(`${this.o.baseUrl ?? 'https://api.openai.com/v1'}/audio/speech`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${this.o.apiKey}` },
@@ -18,8 +18,15 @@ export class OpenAiTts implements TtsStrategy {
       signal,
     });
     if (!res.ok) throw new ProviderError(this.provider, res.status, await res.text());
+    return res;
+  }
+  async synthesize(text: string, _meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio> {
+    const res = await this.request(text, signal);
     // ~$15 per million characters.
     return { bytes: new Uint8Array(await res.arrayBuffer()), mime: 'audio/mpeg', costUsd: (text.length * 15) / 1_000_000 };
+  }
+  async stream(text: string, signal?: AbortSignal): Promise<SpeechStream> {
+    return streamOf(await this.request(text, signal));
   }
 }
 
@@ -31,7 +38,7 @@ export class DeepgramTts implements TtsStrategy {
   constructor(private readonly o: { apiKey: string; model?: string; voice?: string; fetch?: FetchLike }) {
     this.model = o.model || `aura-2-${(o.voice || 'athena').toLowerCase()}-en`;
   }
-  async synthesize(text: string, _meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio> {
+  private async request(text: string, signal?: AbortSignal): Promise<Response> {
     const f: FetchLike = this.o.fetch ?? ((...a) => fetch(...a));
     const res = await f(`https://api.deepgram.com/v1/speak?model=${encodeURIComponent(this.model)}`, {
       method: 'POST',
@@ -40,9 +47,22 @@ export class DeepgramTts implements TtsStrategy {
       signal,
     });
     if (!res.ok) throw new ProviderError(this.provider, res.status, await res.text());
+    return res;
+  }
+  async synthesize(text: string, _meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio> {
+    const res = await this.request(text, signal);
     // $0.030 per thousand characters.
     return { bytes: new Uint8Array(await res.arrayBuffer()), mime: 'audio/mpeg', costUsd: (text.length * 30) / 1_000_000 };
   }
+  /** Deepgram sends audio as it is made: the first bytes come long before the last. */
+  async stream(text: string, signal?: AbortSignal): Promise<SpeechStream> {
+    return streamOf(await this.request(text, signal));
+  }
+}
+
+function streamOf(res: Response): SpeechStream {
+  if (!res.body) throw new Error('speech reply had no body');
+  return { body: res.body, mime: res.headers.get('content-type') || 'audio/mpeg' };
 }
 
 export class MockTts implements TtsStrategy {

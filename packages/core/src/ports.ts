@@ -85,6 +85,13 @@ export interface TtsStrategy {
   readonly provider: string;
   readonly model: string;
   synthesize(text: string, meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio>;
+  /** The audio as the provider sends it, so playback can start before the end is made. */
+  stream?(text: string, signal?: AbortSignal): Promise<SpeechStream>;
+}
+
+export interface SpeechStream {
+  body: ReadableStream<Uint8Array>;
+  mime: string;
 }
 
 // ---- Interview behaviour ---------------------------------------------------

@@ -149,7 +149,7 @@ let audioEl: HTMLAudioElement | null = null;
  * browser's own voice if there is none or it fails. Never rejects: a broken voice must not
  * block the interview, so it resolves after a time limit instead.
  */
-export function speak(text: string, opts: { server?: () => Promise<Blob> } = {}): Promise<{ ok: boolean }> {
+export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<{ ok: boolean }> {
   const limit = 4000 + text.length * 90;
   return new Promise((resolve) => {
     let settled = false;
@@ -168,14 +168,16 @@ export function speak(text: string, opts: { server?: () => Promise<Blob> } = {})
       speechSynthesis.speak(u);
     };
 
-    if (!opts.server) return browserVoice();
-    opts.server().then((blob) => {
-      if (settled) return;
-      audioEl = new Audio(URL.createObjectURL(blob));
-      audioEl.onended = () => done(true);
-      audioEl.onerror = () => done(false);
-      return audioEl.play();
-    }).catch(() => { if (!settled) browserVoice(); });
+    if (!opts.serverUrl) return browserVoice();
+    // Streamed: the browser plays the audio while it is still arriving.
+    let started = false;
+    const el = new Audio(opts.serverUrl);
+    audioEl = el;
+    const fallback = () => { if (!settled && !started && audioEl === el) { audioEl = null; browserVoice(); } };
+    el.onplaying = () => { started = true; };
+    el.onended = () => done(true);
+    el.onerror = () => (started ? done(false) : fallback());
+    el.play().catch(fallback);
   });
 }
 

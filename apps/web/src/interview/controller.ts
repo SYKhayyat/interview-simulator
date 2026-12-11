@@ -73,7 +73,7 @@ export class InterviewController {
     const { turn } = this.state;
     this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null });
     this.event('question_shown');
-    const { ok } = await speak(turn.prompt, this.deps.config.serverTts ? { server: () => api.tts(turn.prompt) } : {});
+    const { ok } = await speak(turn.prompt, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(turn.prompt) } : {});
     if (this.disposed || this.state.turn.id !== turn.id) return;
     this.event(ok ? 'question_spoken' : 'tts_error');
     await this.listen();

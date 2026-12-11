@@ -101,13 +101,27 @@ export function loggedTts(inner: TtsStrategy, sink: AiCallSink): TtsStrategy {
   };
 }
 
-/** Runs `fn`, and once more if it throws (the spec's "retry once"). */
-export async function retryOnce<T>(fn: () => Promise<T>, onRetry?: (e: unknown) => void): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    onRetry?.(e);
-    return await fn();
+/** Provider replies worth waiting out: rate limits and overloads ("model is experiencing high demand"). */
+export function isTransient(e: unknown): boolean {
+  const status = (e as { status?: unknown } | null)?.status;
+  return typeof status === 'number' && (status === 429 || status >= 500);
+}
+
+/**
+ * Runs `fn`, and once more at once if it throws (the spec's "retry once").
+ * An overloaded provider (429 or 5xx) gets more tries instead, after each
+ * of `waitsMs` in turn: retrying it straight away just meets the same overload.
+ */
+export async function retry<T>(fn: () => Promise<T>, onRetry?: (e: unknown) => void, waitsMs: number[] = [1000, 3000]): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const transient = isTransient(e);
+      if (attempt >= (transient ? waitsMs.length : 1)) throw e;
+      onRetry?.(e);
+      if (transient) await new Promise((r) => setTimeout(r, waitsMs[attempt]));
+    }
   }
 }
 

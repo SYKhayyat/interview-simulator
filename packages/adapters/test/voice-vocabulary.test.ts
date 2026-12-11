@@ -54,4 +54,11 @@ describe('Deepgram', () => {
     expect((await tts.synthesize('Hi')).bytes).toHaveLength(2);
     expect(url).toContain('model=aura-2-pluto-en');
   });
+
+  it('streams speech as the provider sends it', async () => {
+    const tts = new DeepgramTts({ apiKey: 'k', fetch: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } }) });
+    const s = await tts.stream('Hi');
+    expect(s.mime).toBe('audio/mpeg');
+    expect(new Uint8Array(await new Response(s.body).arrayBuffer())).toHaveLength(3);
+  });
 });
