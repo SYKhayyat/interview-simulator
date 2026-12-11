@@ -66,7 +66,8 @@ export class GeminiLlm implements LlmStrategy {
     const generationConfig: Record<string, unknown> = { maxOutputTokens: req.maxTokens ?? 2000 };
     if (req.temperature !== undefined) generationConfig.temperature = req.temperature;
     if (req.json) generationConfig.responseMimeType = 'application/json';
-    if (/flash/.test(this.model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    // thinkingBudget is a Gemini 2.5 field; Gemini 3 models reject it with 400 INVALID_ARGUMENT.
+    if (/^gemini-2\.5-flash/.test(this.model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
     const r = await postJson<R>(f(this.o), this.provider, `${base}/models/${encodeURIComponent(this.model)}:generateContent`,
       { 'x-goog-api-key': this.o.apiKey },
       {
