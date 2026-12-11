@@ -28,8 +28,24 @@ PUBLIC_URL = "https://interview.siachshai.online"
 DAILY_CAP = "3"
 CAP_TIME_ZONE = "America/New_York"
 INTERVIEWER = "llm"
-# gemini-2.5-flash was retired for new users (404 NOT_FOUND); keep this on a live model.
-LLM_MODEL = "gemini-3.5-flash-lite"
+# Models go through OpenRouter (OPENROUTER_API_KEY), which retries on another provider
+# when one is overloaded; Gemini direct kept failing with 503 "high demand".
+# Interviewer and vocabulary: no thinking, so the 300-token replies come back fast and whole.
+LLM_PROVIDER = "openrouter"
+LLM_MODEL = "deepseek/deepseek-v4.1-flash-1017"
+LLM_REASONING = "none"
+# The report: same model, a little thinking.
+REPORT_PROVIDER = "openrouter"
+REPORT_MODEL = "deepseek/deepseek-v4.1-flash-1017"
+REPORT_REASONING = "low"
+# /eval: the judge is another family than the analyzer it grades; the audio analyzer
+# is the cheapest model that listens (WebM recordings are repackaged as Ogg).
+JUDGE_PROVIDER = "openrouter"
+JUDGE_MODEL = "qwen/qwen4-max"
+JUDGE_REASONING = "low"
+EVAL_AUDIO_PROVIDER = "openrouter"
+EVAL_AUDIO_MODEL = "xiaomi/mimo-v2.6-flash"
+EVAL_AUDIO_REASONING = "low"
 ANALYZER = "hybrid"
 # Interviewer voice: "deepgram" (uses DEEPGRAM_API_KEY), "openai" (needs OPENAI_API_KEY)
 # or "browser" (free, robotic). TTS_VOICE picks the voice, e.g. athena, vesta, pluto, odysseus.
@@ -37,6 +53,6 @@ TTS_PROVIDER = "deepgram"
 TTS_VOICE = "athena"
 # Words for the transcriber to expect, generated from the target role: "llm" or "off".
 VOCABULARY = "llm"
-# Secrets (wrangler secret put): GEMINI_API_KEY, DEEPGRAM_API_KEY, GOOGLE_CLIENT_ID,
+# Secrets (wrangler secret put): OPENROUTER_API_KEY, GEMINI_API_KEY, DEEPGRAM_API_KEY, GOOGLE_CLIENT_ID,
 # GOOGLE_CLIENT_SECRET, TEAM_EMAILS, INSTRUCTOR_EMAILS, ADMIN_EMAILS (the /eval screen),
 # and any other provider keys.

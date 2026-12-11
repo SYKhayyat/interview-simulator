@@ -1,6 +1,6 @@
 // LLM strategies. Plain fetch, no SDKs, so they run on Workers, Node, Deno and Bun.
 import type { LlmRequest, LlmResponse, LlmStrategy } from '@isim/core';
-import { forGemini, type Recording } from './audio.ts';
+import { forAudioChat, forGemini, type Recording } from './audio.ts';
 import { type FetchLike, postJson, priceFor, ProviderError } from './http.ts';
 
 export interface ProviderOptions {
@@ -12,14 +12,20 @@ export interface ProviderOptions {
   fetch?: FetchLike;
   /** Overrides `provider` in logs, e.g. "deepseek" for an OpenAI-compatible endpoint. */
   name?: string;
+  /**
+   * Reasoning effort for models that think (none, low, medium, high, ...).
+   * Thinking tokens count against maxTokens, so a short reply (the interviewer's
+   * 300) wants "none" or the answer can come back empty. Unset = the model's default.
+   */
+  reasoning?: string;
 }
 
 const f = (o: ProviderOptions): FetchLike => o.fetch ?? ((...a) => fetch(...a));
 
-/** Only Gemini takes recordings here; the others fail loudly instead of ignoring them. */
+/** Anthropic takes no recordings here; it fails loudly instead of ignoring them. */
 function noAttachments(provider: string, req: LlmRequest): void {
   if (req.messages.some((m) => m.attachments?.length)) {
-    throw new Error(`${provider} cannot listen to recordings here; use a Gemini model for the audio analyzer.`);
+    throw new Error(`${provider} cannot listen to recordings here; use Gemini or an audio model on OpenRouter for the audio analyzer.`);
   }
 }
 
@@ -94,20 +100,41 @@ export class OpenAiCompatibleLlm implements LlmStrategy {
   readonly model: string;
   constructor(private readonly o: ProviderOptions & { jsonMode?: boolean }) { this.provider = o.name ?? 'openai'; this.model = o.model; }
   async complete(req: LlmRequest): Promise<LlmResponse> {
-    noAttachments(this.provider, req);
-    type R = { choices: { message: { content: string | null } }[]; usage?: { prompt_tokens: number; completion_tokens: number } };
+    type R = {
+      choices: { message: { content: string | null }; finish_reason?: string }[];
+      usage?: { prompt_tokens: number; completion_tokens: number; cost?: number };
+    };
+    // Recordings go as input_audio parts after their label; a model that cannot listen answers with an error.
+    const content = (m: LlmRequest['messages'][number]) => !m.attachments?.length ? m.content : [
+      { type: 'text', text: m.content },
+      ...m.attachments.flatMap((a) => {
+        const { bytes, format } = forAudioChat(a);
+        return [{ type: 'text', text: `${a.label}:` }, { type: 'input_audio', input_audio: { data: base64(bytes), format } }];
+      }),
+    ];
     const body: Record<string, unknown> = {
       model: this.model,
-      messages: [{ role: 'system', content: req.system }, ...req.messages.map((m) => ({ role: m.role, content: m.content }))],
+      messages: [{ role: 'system', content: req.system }, ...req.messages.map((m) => ({ role: m.role, content: content(m) }))],
       max_completion_tokens: req.maxTokens ?? 2000,
     };
     if (this.provider !== 'openai') { body.max_tokens = body.max_completion_tokens; delete body.max_completion_tokens; }
     if (req.temperature !== undefined) body.temperature = req.temperature;
     if (req.json && this.o.jsonMode !== false) body.response_format = { type: 'json_object' };
+    if (this.o.reasoning) {
+      if (this.provider === 'openrouter') body.reasoning = { effort: this.o.reasoning, exclude: true };
+      else body.reasoning_effort = this.o.reasoning;
+    }
+    // OpenRouter reports what the call cost, provider fallbacks included.
+    if (this.provider === 'openrouter') body.usage = { include: true };
     const headers: Record<string, string> = this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {};
     const r = await postJson<R>(f(this.o), this.provider, `${this.o.baseUrl ?? 'https://api.openai.com/v1'}/chat/completions`, headers, body, req.signal);
+    const text = r.choices[0]?.message.content ?? '';
+    // A thinking model can spend the whole budget before answering; say so rather than return nothing.
+    if (!text.trim() && r.choices[0]?.finish_reason === 'length') {
+      throw new ProviderError(this.provider, 200, `ran out of tokens (${req.maxTokens ?? 2000}) before answering; lower its reasoning effort`);
+    }
     const i = r.usage?.prompt_tokens ?? null, o = r.usage?.completion_tokens ?? null;
-    return { text: r.choices[0]?.message.content ?? '', inputTokens: i, outputTokens: o, costUsd: priceFor(this.model, i, o, this.o.price) };
+    return { text, inputTokens: i, outputTokens: o, costUsd: r.usage?.cost ?? priceFor(this.model, i, o, this.o.price) };
   }
 }
 
@@ -169,7 +196,7 @@ export const COMPATIBLE_PRESETS: Record<string, { baseUrl: string; model: string
   kimi: { baseUrl: 'https://api.moonshot.ai/v1', model: 'kimi-k2-turbo-preview' },
   glm: { baseUrl: 'https://api.z.ai/api/paas/v4', model: 'glm-4.6' },
   groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-chat' },
+  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-v4.1-flash-1017' },
   ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.2' },
   lmstudio: { baseUrl: 'http://localhost:1234/v1', model: 'local-model', jsonMode: false },
 };

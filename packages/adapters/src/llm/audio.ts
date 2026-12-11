@@ -24,6 +24,25 @@ export function forGemini(r: Recording): Recording {
   return { bytes: r.bytes, mime };
 }
 
+const CHAT_FORMATS: Record<string, string> = {
+  'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a', 'video/mp4': 'm4a',
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3',
+  'audio/flac': 'flac', 'audio/aac': 'aac', 'audio/aiff': 'aiff', 'audio/x-aiff': 'aiff',
+};
+
+/**
+ * The recording as an OpenAI-style `input_audio` part wants it (OpenRouter
+ * and friends): bytes plus a format name. WebM is not on those lists, so it
+ * is repackaged as Ogg, like for Gemini. Throws if WebM cannot be read.
+ */
+export function forAudioChat(r: Recording): { bytes: Uint8Array; format: string } {
+  const mime = bareMime(r.mime);
+  if (mime === 'audio/webm' || mime === 'video/webm') return { bytes: webmToOgg(r.bytes), format: 'ogg' };
+  const format = CHAT_FORMATS[mime];
+  if (!format) throw new Error(`cannot send a ${mime} recording as input_audio`);
+  return { bytes: r.bytes, format };
+}
+
 // ── WebM (Matroska) reading ────────────────────────────────────────────────
 
 const ID = {

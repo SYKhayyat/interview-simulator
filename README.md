@@ -65,6 +65,8 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `LLM_MODEL` | `gemini-2.5-flash` / `claude-haiku-4-5` / `gpt-5-mini` / preset | model for the interviewer (and for the report, unless overridden) |
 | `LLM_BASE_URL` | preset | any other OpenAI-compatible endpoint |
 | `REPORT_PROVIDER`, `REPORT_MODEL` | same as LLM | a different (e.g. stronger) model for the report |
+| `JUDGE_*`, `EVAL_AUDIO_*` | report model | the /eval judge, and a model that listens to recordings (Gemini, or e.g. `xiaomi/mimo-v2.6-flash` on OpenRouter) |
+| `<PREFIX>_REASONING` | model default | thinking effort (`none`, `low`, `high`, …) for any of the above; thinking tokens count against the reply's cap |
 | `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, … | — | `<PROVIDER>_API_KEY`; `LLM_API_KEY` is the fallback |
 | `STT_PROVIDER` | `deepgram` if its key is set, else `openai`, else `mock` | `deepgram`, `openai`, `groq`, `local`, `mock` |
 | `DEEPGRAM_API_KEY` | — | Deepgram nova-3 (cheapest, and it keeps filler words) |

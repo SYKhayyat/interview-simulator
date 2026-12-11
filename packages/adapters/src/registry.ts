@@ -14,7 +14,7 @@ import type { FetchLike } from './llm/http.ts';
 export type Env = Record<string, string | undefined>;
 
 const DEFAULT_MODELS: Record<string, string> = {
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.5-flash-lite',
   anthropic: 'claude-haiku-4-5',
   openai: 'gpt-5-mini',
 };
@@ -33,7 +33,7 @@ export function buildLlm(env: Env, prefix = 'LLM', fetchImpl?: FetchLike): LlmSt
   const baseUrl = env[`${prefix}_BASE_URL`];
   const priceIn = env[`${prefix}_PRICE_IN`], priceOut = env[`${prefix}_PRICE_OUT`];
   const price: [number, number] | undefined = priceIn && priceOut ? [Number(priceIn), Number(priceOut)] : undefined;
-  const common = { apiKey: keyFor(env, provider), baseUrl, price, fetch: fetchImpl };
+  const common = { apiKey: keyFor(env, provider), baseUrl, price, fetch: fetchImpl, reasoning: env[`${prefix}_REASONING`] };
   switch (provider) {
     case 'mock': return new MockLlm();
     case 'gemini': return new GeminiLlm({ ...common, model: model ?? DEFAULT_MODELS.gemini! });
@@ -139,7 +139,8 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
   const reportLlm = env.REPORT_PROVIDER || env.REPORT_MODEL ? loggedLlm(buildLlm(env, 'REPORT', opts.fetch), aiSink) : llm;
   const tts = buildTts(env, opts.fetch);
   const named = (prefix: string) => env[`${prefix}_PROVIDER`] || env[`${prefix}_MODEL`];
-  // Evals: the transcript analyzer on the report model; the audio one on a model that can listen (Gemini).
+  // Evals: the transcript analyzer on the report model; the audio one on a model that can listen
+  // (Gemini, or an audio model on OpenRouter named in EVAL_AUDIO_*).
   const audioLlm = named('EVAL_AUDIO') ? loggedLlm(buildLlm(env, 'EVAL_AUDIO', opts.fetch), aiSink)
     : ['gemini', 'mock'].includes(reportLlm.provider) ? reportLlm : null;
   const judgeLlm = named('JUDGE') ? loggedLlm(buildLlm(env, 'JUDGE', opts.fetch), aiSink) : reportLlm;
