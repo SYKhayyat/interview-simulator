@@ -34,15 +34,35 @@ export class MockLlm implements LlmStrategy {
     if (prompt.includes('{"decision": "end"}')) return { decision: 'end' };
     if (prompt.includes('"decision": "next"')) return { decision: 'next', question: `Thanks. Next: ${q}` };
     if (prompt.includes('Reply as {"question"')) return { question: `Thanks. Next: ${q}` };
-    if (prompt.includes('Fix these problems')) return this.report(String(req.messages[0]?.content ?? ''));
-    return this.report(prompt);
+    const first = req.messages[0];
+    if (prompt.includes("The coach's report:")) return this.judge(prompt);
+    if (prompt.includes('Fix these problems')) return this.report(String(first?.content ?? ''), !!first?.attachments?.length);
+    return this.report(prompt, !!req.messages[req.messages.length - 1]?.attachments?.length);
   }
 
-  private report(prompt: string) {
-    const blocks = [...prompt.matchAll(/### (A\d+)\nQuestion: .*\nTranscript: (.*)\n/g)];
-    const answers = blocks.map(([, id, transcript]) => ({
+  /** The answers of the first ```json block of a prompt (the interview packet). */
+  private packet(prompt: string): { id: string; transcript: string }[] {
+    const m = prompt.match(/```json\n([\s\S]*?)\n```/);
+    if (!m) return [];
+    try {
+      const p = JSON.parse(m[1]!) as { answers?: { id: string; transcript: string }[] };
+      return p.answers ?? [];
+    } catch { return []; }
+  }
+
+  private judge(prompt: string) {
+    return {
+      score: 3, comment: 'Accurate but generic in places.',
+      answers: this.packet(prompt).map((a) => ({ id: a.id, score: 3, comment: 'Right about the result, vague about the action.' })),
+      interviewer: { score: 4, comment: 'Clear questions; follow-ups referred to the answers.' },
+    };
+  }
+
+  private report(prompt: string, listened: boolean) {
+    const answers = this.packet(prompt).map(({ id, transcript }) => ({
       id, note: 'The answer addresses the question but the result could be more concrete.',
       quote: representativeQuote(transcript ?? ''), quality: 3, rambling: false, rambling_quote: null, rambling_reason: null,
+      ...(listened ? { delivery: 'Steady pace and clear voice; the ending trails off.' } : {}),
     }));
     const ids = answers.map((a) => a.id);
     const pick = (i: number) => ids[i % Math.max(ids.length, 1)] ?? 'A1';

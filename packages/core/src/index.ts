@@ -13,3 +13,7 @@ export * from './labels.ts';
 export * from './access.ts';
 export * from './team.ts';
 export * from './prosody.ts';
+export * from './packet.ts';
+export * from './judge.ts';
+export * from './evals.ts';
+export * from './latest.ts';

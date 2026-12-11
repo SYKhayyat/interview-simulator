@@ -1,7 +1,7 @@
 // Builds every strategy from plain env vars. The one place that knows which
 // providers exist; Workers, Node, the CLI and the MCP server all call it.
 import {
-  type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy,
+  type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy, type JudgeStrategy, LlmJudge, type BuildInfo,
   LlmInterviewer, type LlmStrategy, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
   ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy, type VocabularyStrategy,
 } from '@isim/core';
@@ -84,7 +84,13 @@ export function buildAnalyzer(env: Env, llm: LlmStrategy): AnalyzerStrategy {
   const kind = (env.ANALYZER ?? 'hybrid').toLowerCase();
   if (kind === 'rules') return new RuleAnalyzer();
   if (kind === 'hybrid') return new HybridAnalyzer(llm);
-  throw new Error(`Unknown ANALYZER "${kind}". Use hybrid or rules.`);
+  if (kind === 'audio') return new HybridAnalyzer(llm, { listens: true });
+  throw new Error(`Unknown ANALYZER "${kind}". Use hybrid, audio or rules.`);
+}
+
+/** Which commit this deploy runs, passed in by the deploy script. */
+export function buildInfo(env: Env): BuildInfo {
+  return { commit: env.GIT_COMMIT || null, dirty: env.GIT_DIRTY === '1' || env.GIT_DIRTY === 'true' };
 }
 
 /** Which words to tell the transcriber to expect. Null means none. */
@@ -97,8 +103,9 @@ export function buildVocabulary(env: Env, llm: LlmStrategy): VocabularyStrategy 
 
 export function emailRoles(env: Env): RolePolicy {
   const list = (v?: string) => new Set((v ?? '').split(/[,\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean));
-  const instructors = list(env.INSTRUCTOR_EMAILS), team = list(env.TEAM_EMAILS);
+  const instructors = list(env.INSTRUCTOR_EMAILS), team = list(env.TEAM_EMAILS), admins = list(env.ADMIN_EMAILS);
   return {
+    isAdmin: (email: string) => admins.has(email.toLowerCase()),
     roleFor(email: string): Role {
       const e = email.toLowerCase();
       return instructors.has(e) ? 'instructor' : team.has(e) ? 'team' : 'user';
@@ -131,7 +138,16 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
   const llm = loggedLlm(buildLlm(env, 'LLM', opts.fetch), aiSink);
   const reportLlm = env.REPORT_PROVIDER || env.REPORT_MODEL ? loggedLlm(buildLlm(env, 'REPORT', opts.fetch), aiSink) : llm;
   const tts = buildTts(env, opts.fetch);
+  const named = (prefix: string) => env[`${prefix}_PROVIDER`] || env[`${prefix}_MODEL`];
+  // Evals: the transcript analyzer on the report model; the audio one on a model that can listen (Gemini).
+  const audioLlm = named('EVAL_AUDIO') ? loggedLlm(buildLlm(env, 'EVAL_AUDIO', opts.fetch), aiSink)
+    : ['gemini', 'mock'].includes(reportLlm.provider) ? reportLlm : null;
+  const judgeLlm = named('JUDGE') ? loggedLlm(buildLlm(env, 'JUDGE', opts.fetch), aiSink) : reportLlm;
+  const judge: JudgeStrategy = new LlmJudge(judgeLlm);
   return {
+    build: buildInfo(env),
+    evalAnalyzers: { transcript: new HybridAnalyzer(reportLlm), audio: audioLlm ? new HybridAnalyzer(audioLlm, { listens: true }) : undefined },
+    judge,
     ids, clock, aiSink, roles: emailRoles(env),
     interviewer: buildInterviewer(env, llm),
     analyzer: buildAnalyzer(env, reportLlm),

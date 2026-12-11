@@ -1,6 +1,7 @@
 // LLM strategies. Plain fetch, no SDKs, so they run on Workers, Node, Deno and Bun.
 import type { LlmRequest, LlmResponse, LlmStrategy } from '@isim/core';
-import { type FetchLike, postJson, priceFor } from './http.ts';
+import { forGemini, type Recording } from './audio.ts';
+import { type FetchLike, postJson, priceFor, ProviderError } from './http.ts';
 
 export interface ProviderOptions {
   apiKey: string;
@@ -15,16 +16,72 @@ export interface ProviderOptions {
 
 const f = (o: ProviderOptions): FetchLike => o.fetch ?? ((...a) => fetch(...a));
 
+/** Only Gemini takes recordings here; the others fail loudly instead of ignoring them. */
+function noAttachments(provider: string, req: LlmRequest): void {
+  if (req.messages.some((m) => m.attachments?.length)) {
+    throw new Error(`${provider} cannot listen to recordings here; use a Gemini model for the audio analyzer.`);
+  }
+}
+
+/** Base64 without Buffer (Workers), in slices so large recordings do not overflow the call stack. */
+export function base64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/**
+ * Requests are capped at 20 MB and base64 grows bytes by a third, so above
+ * this many recording bytes they go through the Files API instead (up to 2 GB
+ * a file, kept by Google for at most 48 hours; deleted here right after use).
+ */
+export const GEMINI_INLINE_BYTES = 14 * 1024 * 1024;
+
+type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } } | { fileData: { mimeType: string; fileUri: string } };
+
+/** Uploads one recording with the Files API and waits until Gemini can read it. */
+async function geminiUpload(fetchFn: FetchLike, provider: string, base: string, apiKey: string, r: Recording, label: string, signal?: AbortSignal): Promise<{ uri: string; name: string }> {
+  const uploadBase = base.replace(/\/(v1[a-z0-9]*)$/, '/upload/$1');
+  const start = await fetchFn(`${uploadBase}/files`, {
+    method: 'POST', signal,
+    headers: {
+      'x-goog-api-key': apiKey, 'content-type': 'application/json',
+      'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(r.bytes.length), 'X-Goog-Upload-Header-Content-Type': r.mime,
+    },
+    body: JSON.stringify({ file: { display_name: label } }),
+  });
+  const url = start.headers.get('x-goog-upload-url');
+  if (!start.ok || !url) throw new ProviderError(provider, start.status, await start.text());
+  const done = await fetchFn(url, {
+    method: 'POST', signal,
+    headers: { 'X-Goog-Upload-Command': 'upload, finalize', 'X-Goog-Upload-Offset': '0', 'content-length': String(r.bytes.length) },
+    body: r.bytes as Uint8Array<ArrayBuffer>,
+  });
+  const text = await done.text();
+  if (!done.ok) throw new ProviderError(provider, done.status, text);
+  let file = (JSON.parse(text) as { file: { uri: string; name: string; state?: string } }).file;
+  for (let i = 0; file.state === 'PROCESSING' && i < 60; i++) {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    const res = await fetchFn(`${base}/${file.name}`, { headers: { 'x-goog-api-key': apiKey }, signal });
+    if (!res.ok) throw new ProviderError(provider, res.status, await res.text());
+    file = (await res.json()) as typeof file;
+  }
+  if (file.state === 'FAILED' || file.state === 'PROCESSING') throw new Error(`${provider}: the upload of ${label} ${file.state === 'FAILED' ? 'failed' : 'was still processing after a minute'}.`);
+  return { uri: file.uri, name: file.name };
+}
+
 export class AnthropicLlm implements LlmStrategy {
   readonly provider: string;
   readonly model: string;
   constructor(private readonly o: ProviderOptions) { this.provider = o.name ?? 'anthropic'; this.model = o.model; }
   async complete(req: LlmRequest): Promise<LlmResponse> {
+    noAttachments(this.provider, req);
     type R = { content: { type: string; text?: string }[]; usage?: { input_tokens: number; output_tokens: number } };
     const system = req.json ? `${req.system}\n\nReply with one JSON object and nothing else.` : req.system;
     const r = await postJson<R>(f(this.o), this.provider, `${this.o.baseUrl ?? 'https://api.anthropic.com'}/v1/messages`,
       { 'x-api-key': this.o.apiKey, 'anthropic-version': '2023-06-01' },
-      { model: this.model, max_tokens: req.maxTokens ?? 2000, temperature: req.temperature, system, messages: req.messages }, req.signal);
+      { model: this.model, max_tokens: req.maxTokens ?? 2000, temperature: req.temperature, system, messages: req.messages.map((m) => ({ role: m.role, content: m.content })) }, req.signal);
     const text = r.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
     const i = r.usage?.input_tokens ?? null, o = r.usage?.output_tokens ?? null;
     return { text, inputTokens: i, outputTokens: o, costUsd: priceFor(this.model, i, o, this.o.price) };
@@ -37,10 +94,11 @@ export class OpenAiCompatibleLlm implements LlmStrategy {
   readonly model: string;
   constructor(private readonly o: ProviderOptions & { jsonMode?: boolean }) { this.provider = o.name ?? 'openai'; this.model = o.model; }
   async complete(req: LlmRequest): Promise<LlmResponse> {
+    noAttachments(this.provider, req);
     type R = { choices: { message: { content: string | null } }[]; usage?: { prompt_tokens: number; completion_tokens: number } };
     const body: Record<string, unknown> = {
       model: this.model,
-      messages: [{ role: 'system', content: req.system }, ...req.messages],
+      messages: [{ role: 'system', content: req.system }, ...req.messages.map((m) => ({ role: m.role, content: m.content }))],
       max_completion_tokens: req.maxTokens ?? 2000,
     };
     if (this.provider !== 'openai') { body.max_tokens = body.max_completion_tokens; delete body.max_completion_tokens; }
@@ -68,13 +126,34 @@ export class GeminiLlm implements LlmStrategy {
     if (req.json) generationConfig.responseMimeType = 'application/json';
     // thinkingBudget is a Gemini 2.5 field; Gemini 3 models reject it with 400 INVALID_ARGUMENT.
     if (/^gemini-2\.5-flash/.test(this.model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    const r = await postJson<R>(f(this.o), this.provider, `${base}/models/${encodeURIComponent(this.model)}:generateContent`,
-      { 'x-goog-api-key': this.o.apiKey },
-      {
-        systemInstruction: { parts: [{ text: req.system }] },
-        contents: req.messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-        generationConfig,
-      }, req.signal);
+    // Recordings in a format Gemini lists (WebM is repackaged as Ogg), inline when small, uploaded when not.
+    const recordings = req.messages.map((m) => (m.attachments ?? []).map((a) => ({ label: a.label, ...forGemini(a) })));
+    const total = recordings.flat().reduce((n, a) => n + a.bytes.length, 0);
+    const uploaded: string[] = [];
+    let r: R;
+    try {
+      const contents = [];
+      for (const [i, m] of req.messages.entries()) {
+        const parts: GeminiPart[] = [{ text: m.content }];
+        for (const a of recordings[i]!) {
+          parts.push({ text: `${a.label}:` });
+          if (total <= GEMINI_INLINE_BYTES) parts.push({ inlineData: { mimeType: a.mime, data: base64(a.bytes) } });
+          else {
+            const file = await geminiUpload(f(this.o), this.provider, base, this.o.apiKey, a, a.label, req.signal);
+            uploaded.push(file.name);
+            parts.push({ fileData: { mimeType: a.mime, fileUri: file.uri } });
+          }
+        }
+        contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts });
+      }
+      r = await postJson<R>(f(this.o), this.provider, `${base}/models/${encodeURIComponent(this.model)}:generateContent`,
+        { 'x-goog-api-key': this.o.apiKey },
+        { systemInstruction: { parts: [{ text: req.system }] }, contents, generationConfig },
+        req.signal);
+    } finally {
+      // Best effort: Google deletes uploads after 48 hours anyway.
+      for (const name of uploaded) void f(this.o)(`${base}/${name}`, { method: 'DELETE', headers: { 'x-goog-api-key': this.o.apiKey } }).catch(() => {});
+    }
     const text = r.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
     const u = r.usageMetadata;
     const i = u?.promptTokenCount ?? null;

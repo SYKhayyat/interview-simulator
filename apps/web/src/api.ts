@@ -5,7 +5,11 @@ import type {
 } from '@isim/core';
 
 import type { TeamRow } from '@isim/core/team';
-export { isStaff } from '@isim/core/access';
+import type { EvalBoard, RerunKind } from '@isim/core/evals';
+import type { EvalReview, EvalRun } from '@isim/core';
+export { isAdmin, isStaff } from '@isim/core/access';
+export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
+export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
 export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, Turn };
@@ -17,7 +21,7 @@ export interface InterviewView { interview: Interview; turns: Turn[]; report: Re
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
 
 /** How long a request may take before the client gives up (AUDIT 3.6). */
-const TIMEOUT_MS = { default: 30_000, upload: 120_000, report: 150_000 } as const;
+const TIMEOUT_MS = { default: 30_000, upload: 120_000, report: 150_000, eval: 300_000 } as const;
 /** Timeline events one page load sends per interview, at most; the server also caps them. */
 const EVENTS_PER_INTERVIEW = 300;
 const eventCounts = new Map<string, number>();
@@ -107,6 +111,18 @@ export const api = {
   teamRows: () => request<{ rows: TeamRow[] }>('GET', '/api/team/interviews'),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
   exportUrl: '/api/team/export',
+
+  /** Sends the pitch track of an answer after the answer itself; never blocks or fails the interview. */
+  pitch: (id: string, turnId: string, pitch: unknown) => {
+    request('POST', `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/pitch`, { pitch }).catch(() => {});
+  },
+
+  evalBoard: () => request<EvalBoard>('GET', '/api/eval'),
+  evalRerun: (interviewId: string, kinds: RerunKind[]) =>
+    request<{ runs: EvalRun[] }>('POST', `/api/eval/interviews/${encodeURIComponent(interviewId)}/rerun`, { kinds }, TIMEOUT_MS.eval),
+  evalJudge: (runId: string) => request<{ run: EvalRun }>('POST', `/api/eval/runs/${encodeURIComponent(runId)}/judge`, {}, TIMEOUT_MS.eval),
+  evalUpdate: (runId: string, patch: { notes?: string; review?: Pick<EvalReview, 'overall' | 'answers'> }) =>
+    request<{ run: EvalRun }>('PUT', `/api/eval/runs/${encodeURIComponent(runId)}`, patch),
 };
 
 export interface DevInfo {

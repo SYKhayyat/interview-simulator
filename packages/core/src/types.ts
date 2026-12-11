@@ -14,6 +14,8 @@ export interface Account {
   noticeAcceptedAt: string | null;
   /** Dev mode settings of the current session; never stored on the account. */
   dev?: DevSettings | null;
+  /** Listed in ADMIN_EMAILS: may use the eval screen. Set per request; never stored. */
+  admin?: boolean;
 }
 
 /** Dev mode: testing switches for the session that typed the dev password. */
@@ -47,6 +49,10 @@ export interface StrategyStamp {
   analyzer?: string;
   /** Words the transcriber was told to expect, generated from the target role. */
   keyterms?: string[];
+  /** Git commit of the deployed code that ran the interview; absent on older ones. */
+  commit?: string | null;
+  /** True when that deploy had changes not yet committed. */
+  dirty?: boolean;
 }
 
 export interface Interview {
@@ -87,6 +93,29 @@ export interface Answer {
   submittedAt: string;
   /** Whether the turn hit the 3:00 limit rather than Done answering. */
   timedOut: boolean;
+  /**
+   * The voice's pitch through the recording, tracked by the browser (which can
+   * decode the audio): one value every `stepMs`, 0 where nothing was voiced.
+   * Kept so prosody can be worked out again from new word timings.
+   */
+  pitch?: PitchTrack | null;
+  /** Pitch and pace per phrase, from `pitch` and the word timings. Absent on older answers. */
+  prosody?: ProsodySummary | null;
+}
+
+export interface PitchTrack {
+  stepMs: number;
+  hz: number[];
+}
+
+/** Tone of voice in numbers: what the report and evals can use without the audio. */
+export interface ProsodySummary {
+  /** The speaker's usual pitch. */
+  medianHz: number;
+  /** Typical pitch movement within a phrase, in semitones; low = flat, monotone. Null without enough voiced speech. */
+  pitchRange: number | null;
+  /** Each stretch of speech between pauses. */
+  phrases: { startMs: number; endMs: number; wpm: number | null; pitchRange: number | null }[];
 }
 
 export interface Turn {
@@ -144,6 +173,8 @@ export interface AnswerFeedback {
   /** Verbatim transcript excerpts the note refers to (at least one). */
   quotes: string[];
   measures: Measures;
+  /** How it sounded (tone, confidence, pace), from an analyzer that listened to the recording. */
+  delivery?: string | null;
 }
 
 export interface Fix {
@@ -200,7 +231,8 @@ export interface Grade {
 
 // ---- Logs and events -----------------------------------------------------
 
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary';
+/** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. */
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'eval';
 
 export interface AiCall {
   id: string;
@@ -236,4 +268,99 @@ export interface Trace {
   grades: Grade[];
   aiCalls: AiCall[];
   events: TraceEvent[];
+}
+
+// ---- Evals -----------------------------------------------------------------
+
+/**
+ * Everything known about an interview, tagged per answer: what analyzers read,
+ * and what an eval run stores so it can be looked at later. Versioned: a new
+ * field means a new version.
+ */
+export interface Packet {
+  version: string;
+  targetRole: string | null;
+  length: InterviewLength;
+  answers: PacketAnswer[];
+}
+
+export interface PacketAnswer {
+  /** "A1", "A2"…: the id the analyzer refers to. */
+  id: string;
+  turnId: string;
+  kind: TurnKind;
+  /** 1-based main question this answer belongs to. */
+  mainQuestion: number;
+  question: string;
+  transcript: string;
+  timedOut: boolean;
+  timing: { timeToStartMs: number | null; answerLengthMs: number | null; durationMs: number | null };
+  measured: {
+    fillerCount: number;
+    fillersPerMinute: number | null;
+    fillers: string[];
+    wordsPerMinute: number | null;
+    /** Silences in the middle: how long, and the words just before. */
+    pauses: { ms: number; after: string }[];
+    repeats: string[];
+    /** Measured problems: fillers, tooShort, tooLong, slowStart, tooFast, tooSlow, longPause, repeats. */
+    flags: string[];
+  };
+  prosody: ProsodySummary | null;
+  /** True when this run has the recording itself attached. */
+  audio: boolean;
+}
+
+/** 'original' is the report the user saw; the others are admin reruns. */
+export type EvalKind = 'original' | 'transcript' | 'audio';
+
+export interface EvalJudgement {
+  judge: string;
+  promptVersion: string;
+  /** 1–5: how good the feedback report is overall. */
+  score: number | null;
+  comment: string;
+  /** 1–5 per answered turn: is the note right, specific and useful. */
+  answers: { turnId: string; score: number | null; comment: string }[];
+  /** 1–5: how good the interviewer's questions and follow-ups were. */
+  interviewer: { score: number | null; comment: string };
+}
+
+/** A person's scores, 1–5, overall and per answered turn. */
+export interface EvalReview {
+  overall: number | null;
+  answers: Record<string, number | null>;
+  by: string;
+  at: string;
+}
+
+/** One row of the eval screen: one analysis of one interview. */
+export interface EvalRun {
+  id: string;
+  interviewId: string;
+  kind: EvalKind;
+  createdAt: string;
+  /** Account that started the rerun; null for the original. */
+  createdBy: string | null;
+  /** Git commit of the code that made it. */
+  commit: string | null;
+  dirty: boolean;
+  status: ReportStatus;
+  error: string | null;
+  analyzer: string;
+  promptVersion: string;
+  model: string | null;
+  /** Transcriber used; for a rerun, the one that transcribed the recordings again. */
+  stt: string | null;
+  /** What the analyzer was given. */
+  packet: Packet | null;
+  report: Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample'> & { quality?: Record<string, number> } | null;
+  judge: EvalJudgement | null;
+  review: EvalReview | null;
+  notes: string;
+  /** What the rerun cost (transcription, analysis, judge); null when unknown. */
+  costUsd: number | null;
+  ms: number | null;
+  /** Things that went wrong but did not stop the run (e.g. one answer kept its old transcript). */
+  warnings: string[];
 }

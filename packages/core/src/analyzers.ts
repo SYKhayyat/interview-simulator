@@ -1,5 +1,6 @@
 import { formatMs, measureAnswer, normalizeForQuote, quoteAppearsIn, THRESHOLDS } from './measures.ts';
-import type { AnalyzerInput, AnalyzerStrategy, ChatMessage, LlmStrategy, ReportDraft } from './ports.ts';
+import { answerIds, buildPacket } from './packet.ts';
+import type { AnalyzerInput, AnalyzerStrategy, Attachment, ChatMessage, LlmStrategy, ReportDraft } from './ports.ts';
 import { ANALYZER_PROMPT_VERSION, analyzerSystem, analyzerUser, parseJsonObject } from './prompts.ts';
 import type { AnswerFeedback, Fix, Measures, Turn } from './types.ts';
 
@@ -13,17 +14,6 @@ export function representativeQuote(transcript: string): string {
 
 const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
 const longest = (m: Measures) => [...(m.pauses ?? [])].sort((a, b) => b.ms - a.ms)[0]!;
-
-function describeMeasures(m: Measures): string {
-  return [
-    `${m.fillerCount} filler words${m.fillerPerMinute !== null ? ` (${m.fillerPerMinute}/min)` : ''}`,
-    `answer length ${formatMs(m.answerLengthMs)}`,
-    `time to start ${formatMs(m.timeToStartMs)}`,
-    ...(m.wordsPerMinute ? [`${m.wordsPerMinute} words per minute`] : []),
-    ...(m.pauses?.length ? [`pauses: ${m.pauses.map((p) => `${seconds(p.ms)} after "${p.after}"`).join('; ')}`] : []),
-    ...(m.repeats?.length ? [`repeated: ${m.repeats.map((r) => `"${r}"`).join(', ')}`] : []),
-  ].join(', ');
-}
 
 /** Fixes that follow from the measured flags alone, worst first. */
 export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[] {
@@ -88,35 +78,52 @@ export class RuleAnalyzer implements AnalyzerStrategy {
   }
 }
 
-interface LlmAnswer { id: string; note: string; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null }
+interface LlmAnswer { id: string; note: string; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null }
 
 /**
  * Rules for everything measurable, the LLM only for judgement (notes,
- * rambling, fixes). Every quote is checked against the transcript; one
- * repair round, then anything still invalid is replaced by rule output.
+ * rambling, fixes). The LLM reads the interview as one JSON packet; when it
+ * listens, each answer's recording is attached too and it also comments on
+ * delivery. Every quote is checked against the transcript; one repair round,
+ * then anything still invalid is replaced by rule output.
  */
 export class HybridAnalyzer implements AnalyzerStrategy {
   readonly id: string;
   readonly promptVersion = ANALYZER_PROMPT_VERSION;
-  constructor(private readonly llm: LlmStrategy) {
-    this.id = `hybrid:${llm.provider}/${llm.model}`;
+  readonly listens: boolean;
+  constructor(private readonly llm: LlmStrategy, opts: { listens?: boolean } = {}) {
+    this.listens = !!opts.listens;
+    this.id = `${this.listens ? 'audio' : 'hybrid'}:${llm.provider}/${llm.model}`;
   }
 
   async analyze(input: AnalyzerInput): Promise<ReportDraft> {
     const { turns, interview } = input;
     const measures = measureAll(turns);
-    const ids = turns.map((_, i) => `A${i + 1}`);
+    const ids = answerIds(turns);
     const byId = new Map(turns.map((t, i) => [ids[i]!, t]));
-    const prompt = analyzerUser(interview.targetRole, turns.map((t, i) => ({
-      id: ids[i]!, question: t.prompt, transcript: t.answer!.transcript, measures: describeMeasures(measures.get(t.id)!),
-    })));
+    const attachments: Attachment[] = [];
+    if (this.listens) {
+      turns.forEach((t, i) => {
+        const a = input.audio?.get(t.id);
+        if (a) attachments.push({ label: `Recording of ${ids[i]}`, mime: a.mime, bytes: a.bytes });
+      });
+      if (attachments.length === 0) throw new Error('This analyzer listens to the recordings, and none were found.');
+    }
+    const packet = buildPacket(interview, turns, new Set(this.listens ? turns.filter((t) => input.audio?.has(t.id)).map((t) => t.id) : []));
+    const step = input.step ?? 'report';
 
-    const messages: ChatMessage[] = [{ role: 'user', content: prompt }];
-    let parsed = await this.ask(messages, interview.id, input.signal);
+    const messages: ChatMessage[] = [{ role: 'user', content: analyzerUser(packet, this.listens), ...(attachments.length ? { attachments } : {}) }];
+    let cost: number | null = 0;
+    const ask = async () => {
+      const r = await this.ask(messages, interview.id, step, input.signal);
+      cost = cost === null || r.costUsd === null ? null : cost + r.costUsd;
+      return r;
+    };
+    let parsed = await ask();
     let problems = this.validate(parsed, byId);
     if (problems.length > 0) {
       messages.push({ role: 'assistant', content: JSON.stringify(parsed.raw) }, { role: 'user', content: `Fix these problems and reply with the full corrected JSON:\n- ${problems.join('\n- ')}` });
-      parsed = await this.ask(messages, interview.id, input.signal);
+      parsed = await ask();
       problems = this.validate(parsed, byId);
     }
 
@@ -131,7 +138,10 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       });
       if (a?.quality) quality[t.id] = a.quality;
       const quote = a && quoteAppearsIn(a.quote, transcript) ? a.quote : representativeQuote(transcript);
-      return { turnId: t.id, note: a?.note || 'No note could be written for this answer.', quotes: [quote], measures: m };
+      return {
+        turnId: t.id, note: a?.note || 'No note could be written for this answer.', quotes: [quote], measures: m,
+        ...(this.listens ? { delivery: a?.delivery || null } : {}),
+      };
     });
 
     const llmFixes = parsed.fixes.filter((f) => byId.has(f.id)).map((f) => ({ turnId: byId.get(f.id)!.id, text: f.fix }));
@@ -142,13 +152,14 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       verdict: parsed.verdict || null,
       sample: sampleTurn ? { turnId: sampleTurn.id, text: parsed.sample!.answer } : null,
       promptVersion: this.promptVersion, model: `${this.llm.provider}/${this.llm.model}`,
+      packet, costUsd: cost,
     };
   }
 
-  private async ask(messages: ChatMessage[], interviewId: string, signal?: AbortSignal) {
+  private async ask(messages: ChatMessage[], interviewId: string, step: NonNullable<AnalyzerInput['step']>, signal?: AbortSignal) {
     const res = await this.llm.complete({
-      system: analyzerSystem(), messages, json: true, maxTokens: 3200, temperature: 0.2, signal,
-      meta: { step: 'report', interviewId, promptVersion: this.promptVersion },
+      system: analyzerSystem(this.listens), messages, json: true, maxTokens: this.listens ? 4000 : 3200, temperature: 0.2, signal,
+      meta: { step, interviewId, promptVersion: this.promptVersion },
     });
     let raw: Record<string, unknown>;
     try { raw = parseJsonObject(res.text); } catch { raw = {}; }
@@ -157,12 +168,13 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       quality: typeof a.quality === 'number' && a.quality >= 1 && a.quality <= 5 ? a.quality : null,
       rambling: a.rambling === true, ramblingQuote: typeof a.rambling_quote === 'string' ? a.rambling_quote : null,
       ramblingReason: typeof a.rambling_reason === 'string' ? a.rambling_reason : null,
+      delivery: typeof a.delivery === 'string' && a.delivery.trim() ? a.delivery.trim() : null,
     }));
     const fixes = (Array.isArray(raw.fixes) ? raw.fixes : []).map((f: Record<string, unknown>) => ({ id: String(f.id ?? ''), fix: String(f.fix ?? '').trim() })).filter((f) => f.fix);
     const verdict = typeof raw.verdict === 'string' ? raw.verdict.trim() : '';
     const s = raw.sample as Record<string, unknown> | null | undefined;
     const sample = s && typeof s.answer === 'string' && s.answer.trim() ? { id: String(s.id ?? ''), answer: s.answer.trim() } : null;
-    return { raw, answers, fixes, verdict, sample };
+    return { raw, answers, fixes, verdict, sample, costUsd: res.costUsd ?? null };
   }
 
   private validate(p: { answers: LlmAnswer[]; fixes: { id: string; fix: string }[]; verdict: string }, byId: Map<string, Turn>): string[] {

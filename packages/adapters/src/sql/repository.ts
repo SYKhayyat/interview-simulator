@@ -4,7 +4,7 @@
 // Every write that races is one conditional statement whose changed-row count
 // is the answer (docs/AUDIT.md §1): the write is the check.
 import type {
-  Account, AiCall, Answer, CapGuard, DevSettings, FinishInterview, Grade, Interview, InterviewFilter, Report, Repository,
+  Account, AiCall, Answer, CapGuard, DevSettings, EvalRun, FinishInterview, Grade, Interview, InterviewFilter, Report, Repository,
   TraceEvent, TraceParts, Turn,
 } from '@isim/core';
 
@@ -44,6 +44,13 @@ const toTurn = (r: Row): Turn => ({
   id: String(r.id), interviewId: String(r.interview_id), index: Number(r.idx), kind: r.kind as Turn['kind'],
   mainIndex: Number(r.main_index), prompt: String(r.prompt), askedAt: String(r.asked_at),
   answer: r.answer ? json(r.answer) : null,
+});
+
+const toEvalRun = (r: Row): EvalRun => ({
+  ...json<EvalRun>(r.body),
+  notes: String(r.notes ?? ''),
+  review: r.review ? json(r.review) : null,
+  judge: r.judge ? json(r.judge) : null,
 });
 
 const toGrade = (r: Row): Grade => ({
@@ -200,6 +207,22 @@ export class SqlRepository implements Repository {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NULL', [JSON.stringify(answer), turnId]);
     return changes === 1;
   }
+  async updateAnswer(turnId: string, answer: Answer) {
+    const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NOT NULL', [JSON.stringify(answer), turnId]);
+    return changes === 1;
+  }
+  async turnsAndReports(ids: string[]) {
+    const out = new Map<string, { turns: Turn[]; reports: Report[] }>(ids.map((id) => [id, { turns: [], reports: [] }]));
+    await Promise.all(chunks(ids).map(async (part) => {
+      const [turns, reports] = await Promise.all([
+        this.db.all(`SELECT * FROM turns WHERE interview_id IN (${marks(part.length)}) ORDER BY idx`, part),
+        this.db.all(`SELECT interview_id, body FROM reports WHERE interview_id IN (${marks(part.length)}) ORDER BY created_at`, part),
+      ]);
+      for (const r of turns) out.get(String(r.interview_id))!.turns.push(toTurn(r));
+      for (const r of reports) out.get(String(r.interview_id))!.reports.push(json<Report>(r.body));
+    }));
+    return out;
+  }
   async listTurns(interviewId: string) {
     return (await this.db.all('SELECT * FROM turns WHERE interview_id = ? ORDER BY idx', [interviewId])).map(toTurn);
   }
@@ -243,7 +266,8 @@ export class SqlRepository implements Repository {
     return (await this.db.all('SELECT * FROM ai_calls WHERE interview_id = ? ORDER BY created_at, rowid', [interviewId])).map(toAiCall);
   }
   async aiCostByInterview() {
-    const rows = await this.db.all('SELECT interview_id, SUM(COALESCE(cost_usd, 0)) AS cost FROM ai_calls WHERE interview_id IS NOT NULL GROUP BY interview_id');
+    // Eval reruns are the team's spending, not the interview's.
+    const rows = await this.db.all("SELECT interview_id, SUM(COALESCE(cost_usd, 0)) AS cost FROM ai_calls WHERE interview_id IS NOT NULL AND step != 'eval' GROUP BY interview_id");
     return new Map(rows.map((r) => [String(r.interview_id), Number(r.cost)]));
   }
 
@@ -303,5 +327,34 @@ export class SqlRepository implements Repository {
   }
   async resetHits(key: string) {
     await this.db.run('DELETE FROM rate_limits WHERE key = ?', [key]);
+  }
+
+  async saveEvalRun(r: EvalRun) {
+    const { notes, review, judge, ...body } = r;
+    await this.db.run(
+      `INSERT INTO eval_runs (id, interview_id, kind, commit_sha, created_at, body, notes, review, judge) VALUES (${marks(9)})
+       ON CONFLICT(id) DO UPDATE SET body = excluded.body`,
+      [r.id, r.interviewId, r.kind, r.commit, r.createdAt, JSON.stringify(body), notes, review ? JSON.stringify(review) : null, judge ? JSON.stringify(judge) : null],
+    );
+  }
+  async getEvalRun(id: string) {
+    const [r] = await this.db.all('SELECT * FROM eval_runs WHERE id = ?', [id]);
+    return r ? toEvalRun(r) : null;
+  }
+  async listEvalRuns(interviewIds: string[]) {
+    const out: EvalRun[] = [];
+    for (const part of chunks(interviewIds)) {
+      out.push(...(await this.db.all(`SELECT * FROM eval_runs WHERE interview_id IN (${marks(part.length)})`, part)).map(toEvalRun));
+    }
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  async updateEvalRun(id: string, patch: Partial<Pick<EvalRun, 'notes' | 'review' | 'judge'>>) {
+    const sets: string[] = [];
+    const params: SqlValue[] = [];
+    if (patch.notes !== undefined) { sets.push('notes = ?'); params.push(patch.notes); }
+    if (patch.review !== undefined) { sets.push('review = ?'); params.push(patch.review ? JSON.stringify(patch.review) : null); }
+    if (patch.judge !== undefined) { sets.push('judge = ?'); params.push(patch.judge ? JSON.stringify(patch.judge) : null); }
+    if (sets.length === 0) return;
+    await this.db.run(`UPDATE eval_runs SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
   }
 }

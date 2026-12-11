@@ -244,3 +244,27 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .dev-kv dt { color: var(--ink-2); }
 .dev-kv dd { margin: 0; overflow-wrap: anywhere; }
 .dev-tag { display: inline-block; margin: 0 .3rem .3rem 0; }
+
+/* ---- Evals ---------------------------------------------------------------- */
+.eval-group { margin-bottom: 1.2rem; }
+.eval-group-head { font-size: 1rem; margin: 0; padding: .7rem .8rem; border-bottom: 1px solid var(--line); }
+.eval-table td, .eval-table th { white-space: nowrap; }
+.eval-row { cursor: pointer; }
+.eval-row:hover, .eval-row.is-open { background: var(--blue-xl); }
+.eval-row.is-failed { color: var(--ink-2); }
+.eval-verdict, .eval-cell { white-space: normal !important; min-width: 12rem; max-width: 20rem; }
+.eval-cell .eval-scores { display: block; font-size: .8rem; color: var(--ink-2); }
+.eval-cell .eval-note { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: .85rem; }
+.eval-kind { font-size: .8rem; padding: .1rem .5rem; border-radius: 999px; border: 1px solid var(--line); }
+.eval-kind-original { background: #f1f5f9; }
+.eval-kind-transcript { background: var(--blue-xl); }
+.eval-kind-audio { background: #fef3c7; }
+.eval-fail { color: #b91c1c; }
+.eval-detail > td { background: #fcfcfd; white-space: normal !important; }
+.eval-detail-body { max-width: 80rem; }
+.eval-actions { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; margin-bottom: .8rem; }
+.eval-answers td { white-space: normal; }
+.eval-answers blockquote { margin: .3rem 0; padding-left: .6rem; border-left: 3px solid var(--line); color: var(--ink-2); }
+.eval-notes { display: block; margin: .8rem 0 .4rem; }
+.eval-notes textarea { display: block; width: 100%; margin-top: .3rem; }
+.eval-warnings { color: #92400e; }

@@ -53,7 +53,12 @@ export function loggedLlm(inner: LlmStrategy, sink: AiCallSink): LlmStrategy {
       log(sink, {
         interviewId: meta.interviewId, step: meta.step, provider: inner.provider, model: inner.model,
         promptVersion: meta.promptVersion,
-        input: clip(JSON.stringify({ system: req.system, messages: req.messages })),
+        // Recordings are logged as their size; the audio itself is already in storage.
+        input: clip(JSON.stringify({
+          system: req.system,
+          messages: req.messages.map(({ attachments, ...m }) => (attachments?.length
+            ? { ...m, attachments: attachments.map((x) => `${x.label}: ${x.mime}, ${x.bytes.byteLength} bytes`) } : m)),
+        })),
         output: clip(r.value?.text ?? ''), ms: r.ms, costUsd: r.value?.costUsd ?? null,
         error: r.error === undefined ? null : errorMessage(r.error),
       });
@@ -69,7 +74,7 @@ export function loggedStt(inner: SttStrategy, sink: AiCallSink): SttStrategy {
     async transcribe(audio: AudioInput, meta?: CallMeta, signal?: AbortSignal): Promise<Transcription> {
       const r = await timed(() => inner.transcribe(audio, meta, signal));
       log(sink, {
-        interviewId: meta?.interviewId ?? null, step: 'transcription', provider: inner.provider, model: inner.model,
+        interviewId: meta?.interviewId ?? null, step: meta?.step ?? 'transcription', provider: inner.provider, model: inner.model,
         promptVersion: null, input: `${audio.mime}, ${audio.bytes.byteLength} bytes`,
         output: clip(r.value ? JSON.stringify({ transcript: r.value.transcript, words: r.value.words.length, durationMs: r.value.durationMs }) : ''),
         ms: r.ms, costUsd: r.value?.costUsd ?? null, error: r.error === undefined ? null : errorMessage(r.error),

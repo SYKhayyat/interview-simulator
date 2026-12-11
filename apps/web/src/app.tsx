@@ -2,7 +2,7 @@
 // shows the sign-in page (spec A1); before the notice is accepted, every
 // address shows the notice (A4).
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import { api, ApiError, isStaff, type Me } from './api.ts';
+import { api, ApiError, isAdmin, isStaff, type Me } from './api.ts';
 import { ErrorBox, Link, Loading } from './components.tsx';
 import { match, navigate, usePath } from './router.ts';
 import { SessionContext, type Session } from './session.ts';
@@ -15,6 +15,7 @@ import { History } from './screens/history.tsx';
 import { Team } from './screens/team.tsx';
 import { Help } from './screens/help.tsx';
 import { Dev } from './screens/dev.tsx';
+import { EvalScreen } from './screens/eval.tsx';
 
 type Load = { kind: 'loading' } | { kind: 'signed_out' } | { kind: 'error'; message: string } | { kind: 'ok'; me: Me };
 
@@ -53,6 +54,7 @@ export function App() {
   else if ((p = match('/interviews/:id', path))) screen = <ReportScreen id={p.id!} />;
   else if (path === '/history') screen = <History />;
   else if (path === '/dev') screen = <Dev />;
+  else if (path === '/eval') screen = isAdmin(load.me.account) ? <EvalScreen /> : <NotFound />;
   else if (path === '/team') screen = isStaff(load.me.account) ? <Team /> : <NotFound />;
   else screen = <NotFound />;
 
@@ -80,6 +82,7 @@ function Shell(props: { me?: Me; onSignOut?: () => void; children: preact.Compon
             {ready && <Link to="/" aria-current={cur('/')}>New interview</Link>}
             {ready && <Link to="/history" aria-current={cur('/history')}>History</Link>}
             {ready && isStaff(me.account) && <Link to="/team" aria-current={cur('/team')}>Team view</Link>}
+            {ready && isAdmin(me.account) && <Link to="/eval" aria-current={cur('/eval')}>Evals</Link>}
             <Link to="/help" aria-current={cur('/help')}>Help</Link>
             {ready && me.account.dev && <Link to="/dev" aria-current={cur('/dev')}><span class="dev-badge">DEV</span></Link>}
             <span class="nav-user" title={me.account.email}>{me.account.name}</span>

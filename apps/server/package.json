@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/node.ts",
     "start": "tsx src/node.ts",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy --var GIT_COMMIT:$(git rev-parse --short HEAD) --var GIT_DIRTY:$(test -z \"$(git status --porcelain)\" && echo 0 || echo 1)"
   },
   "devDependencies": {
     "wrangler": "^4.172.1"

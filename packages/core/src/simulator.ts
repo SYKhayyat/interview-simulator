@@ -3,15 +3,18 @@
 import { isStaff } from './access.ts';
 import { backgroundSink, loggedLlm, loggedStt, retryOnce, withTimeout, type BackgroundSink } from './decorators.ts';
 import { DomainError, errorMessage } from './errors.ts';
+import { Evals, type BuildInfo } from './evals.ts';
+import { latestReport } from './latest.ts';
 import { timingFromWords } from './measures.ts';
+import { parsePitchTrack, prosodyOf } from './prosody.ts';
 import type {
-  AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
+  AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { dayBounds } from './time.ts';
 import {
   MAIN_QUESTIONS, type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type Report,
-  type Trace, type TraceEvent, type Turn, type Word,
+  type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
 export type { TeamRow, TeamSummary } from './team.ts';
@@ -62,6 +65,12 @@ export interface SimulatorDeps {
    * `drain()` covers every log write; defaults to one writing to `repo`.
    */
   aiSink?: BackgroundSink;
+  /** The deployed code's commit, stamped on every interview and eval run. */
+  build?: BuildInfo;
+  /** Analyzers an eval rerun can pick; the transcript one defaults to `analyzer`. */
+  evalAnalyzers?: { transcript?: AnalyzerStrategy; audio?: AnalyzerStrategy };
+  /** Grades reports on the eval screen. */
+  judge?: JudgeStrategy;
 }
 
 export interface CapStatus {
@@ -82,6 +91,8 @@ export interface AnswerInput {
   recordingMs?: number | null;
   /** True when the 3:00 limit ended the turn. */
   timedOut?: boolean;
+  /** The recording's pitch track (checked here), when the client could work it out before sending. */
+  pitch?: unknown;
 }
 
 export interface AnswerResult {
@@ -123,7 +134,19 @@ export class Simulator {
     });
     // Every transcription is logged; LLM logging is applied where the LLM is built.
     this.stt = deps.stt ? loggedStt(deps.stt, this.aiSink) : undefined;
+    this.build = deps.build ?? { commit: null, dirty: false };
+    this.evals = new Evals({
+      repo: this.repo, blobs: deps.blobs, clock: deps.clock, ids: deps.ids, roles: deps.roles, stt: this.stt,
+      analyzers: { transcript: deps.evalAnalyzers?.transcript ?? deps.analyzer, audio: deps.evalAnalyzers?.audio },
+      judge: deps.judge, build: this.build,
+      aiTimeoutMs: this.config.aiTimeoutMs, reportTimeoutMs: this.config.reportTimeoutMs,
+      settle: (i) => this.settle(i), limit: (k, n, what) => this.limit(k, n, what),
+    });
   }
+
+  readonly build: BuildInfo;
+  /** The eval screen (admins only). */
+  readonly evals: Evals;
 
   /** Sink for AI call logs; also used to wrap LLMs before they are given to strategies. */
   readonly aiSink: BackgroundSink;
@@ -143,6 +166,11 @@ export class Simulator {
   // ---- Accounts ------------------------------------------------------------
 
   /** Called after the identity provider vouches for the user. */
+  /** Whether an email is on the admin list (ADMIN_EMAILS). Admins see the eval screen. */
+  isAdminEmail(email: string): boolean {
+    return !!this.deps.roles.isAdmin?.(email);
+  }
+
   async signIn(identity: { subject: string; email: string; name: string }): Promise<Account> {
     const role = this.deps.roles.roleFor(identity.email);
     const existing = await this.repo.getAccountBySubject(identity.subject);
@@ -184,7 +212,7 @@ export class Simulator {
       startedAt: now, endedAt: null, lastActivityAt: now, deletedByUser: false, failureReason: null,
       strategies: {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
-        analyzer: this.deps.analyzer.id,
+        analyzer: this.deps.analyzer.id, commit: this.build.commit, dirty: this.build.dirty,
       },
     };
     // The insert is the cap check (AUDIT 1.1): it counts and inserts in one statement.
@@ -282,12 +310,14 @@ export class Simulator {
     }
 
     const timing = timingFromWords(words, durationMs);
+    const pitch = input.audio ? parsePitchTrack(input.pitch) : null;
     const answered: Turn = {
       ...turn,
       answer: {
         transcript, words, audioKey, audioMime: input.audio?.mime ?? null,
         timeToStartMs: timing.timeToStartMs, answerLengthMs: timing.answerLengthMs,
         durationMs, submittedAt: this.now(), timedOut: !!input.timedOut,
+        ...(pitch ? { pitch, prosody: prosodyOf(pitch, words) } : {}),
       },
     };
     // The write is the check: only a turn still unanswered takes the answer.
@@ -298,6 +328,20 @@ export class Simulator {
     const all = [...turns.slice(0, -1), answered];
     const next = await this.askNext(interview, all, account);
     return { interview: (await this.repo.getInterview(interviewId))!, answered, next };
+  }
+
+  /**
+   * Adds the pitch track of a recorded answer, worked out by the browser while
+   * the answer was being sent. The first one sent is kept.
+   */
+  async addPitch(account: Account, interviewId: string, turnId: string, raw: unknown): Promise<void> {
+    await this.ownInterview(account, interviewId);
+    const pitch = parsePitchTrack(raw);
+    if (!pitch) throw new DomainError('invalid', 'That is not a pitch track.');
+    const turn = (await this.repo.listTurns(interviewId)).find((t) => t.id === turnId);
+    if (!turn?.answer?.audioKey) throw new DomainError('not_found', 'No recorded answer for that question.');
+    if (turn.answer.pitch) return;
+    await this.repo.updateAnswer(turnId, { ...turn.answer, pitch, prosody: prosodyOf(pitch, turn.answer.words) });
   }
 
   /** End by the user. Ended before the plan ran out → "ended early". */
@@ -490,10 +534,11 @@ export class Simulator {
       throw new DomainError('conflict', 'No answers were recorded in this interview, so there is nothing to report on.');
     }
     try {
+      const audio = analyzer.listens ? await this.recordings(turns) : undefined;
       const draft = await retryOnce(
         async () => {
           simulateFailure(account, 'report');
-          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal }), this.config.reportTimeoutMs, 'The report');
+          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio }), (analyzer.listens ? 3 : 1) * this.config.reportTimeoutMs, 'The report');
         },
         (e) => this.deps.onRetry?.('report', e),
       );
@@ -507,6 +552,15 @@ export class Simulator {
       await this.repo.saveReport(report);
       return report;
     }
+  }
+
+  private async recordings(turns: Turn[]): Promise<Map<string, { bytes: Uint8Array; mime: string }>> {
+    const out = new Map<string, { bytes: Uint8Array; mime: string }>();
+    await Promise.all(turns.map(async (t) => {
+      const blob = t.answer?.audioKey ? await this.deps.blobs.get(t.answer.audioKey) : null;
+      if (blob) out.set(t.id, blob);
+    }));
+    return out;
   }
 
   /** Turns a report into grades on the parts it judged: turns, spans, notes. */
@@ -671,17 +725,3 @@ const ownerOf = (owners: Map<string, Account>, id: string): TeamRow['owner'] => 
   const o = owners.get(id);
   return { id, email: o?.email ?? '?', name: o?.name ?? '?' };
 };
-
-/**
- * The report to show: the newest; at the same instant a ready one beats a
- * failed one, and otherwise the later in the list wins. The one definition,
- * used by the app and the evaluator alike (AUDIT 3.2).
- */
-export function latestReport(reports: Report[]): Report | null {
-  let best: Report | null = null;
-  for (const r of reports) {
-    const c = best ? r.createdAt.localeCompare(best.createdAt) : 1;
-    if (c > 0 || (c === 0 && (r.status === 'ready' || best!.status !== 'ready'))) best = r;
-  }
-  return best;
-}

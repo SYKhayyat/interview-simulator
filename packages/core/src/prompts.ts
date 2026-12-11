@@ -1,9 +1,9 @@
 // Prompts are versioned data. A saved report records the version that made
 // it, so a new prompt can be replayed over old interviews and compared.
-import type { Interview, Turn } from './types.ts';
+import type { Interview, Packet, Turn } from './types.ts';
 
 export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v3';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v2';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v3';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
@@ -71,41 +71,73 @@ export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumb
   }
 }
 
-export interface AnalyzerAnswerInput {
-  id: string;
-  question: string;
-  transcript: string;
-  measures: string;
-}
-
-export function analyzerSystem(): string {
+export function analyzerSystem(listens = false): string {
   return [
     'You are an expert interview coach writing a feedback report for a mock behavioral interview a candidate just did by voice.',
-    'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
+    listens
+      ? 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results) and, from the attached recordings, delivery: confidence, energy, clarity, pace and whether the voice sounds flat or engaged. Never judge accent.'
+      : 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
+    'You get the whole interview as one JSON packet. Each answer has an id (A1, A2…), the question asked, the transcript, and figures measured by software from word timings and the audio: they are accurate, use them instead of guessing.',
+    'Field guide: kind is "question" (a main question) or "follow_up"; timedOut means the 3-minute limit cut the answer off; timing is in milliseconds; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range.',
     'Rules:',
     '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
     '- "rambling" is true only if the answer repeats a point or never reaches a result; then rambling_quote is the words where it happens.',
     '- quality is 1 (did not answer) to 5 (excellent, complete STAR with a measurable result).',
+    ...(listens ? ['- "delivery" is one or two sentences on how the answer sounded, from its recording: what worked and what to change. Point to a moment by quoting its words where you can.'] : []),
     '- Exactly 3 fixes, the most important first. Each fix is concrete (what to do differently next time) and names the answer it comes from by id.',
     '- "verdict" is two or three sentences with the overall judgement: would this interview have moved the candidate forward, and the biggest reason. If the answers were jokes, hostile, or otherwise not a serious attempt, say so plainly first.',
     '- "sample" rewrites the weakest answer into a strong one: that answer\'s id, and 60 to 120 words in the first person as the candidate could say them. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets]. Never invent facts. If the original was a joke or offensive, write a serious answer to the same question using placeholders.',
-    '- Transcripts come from speech-to-text and may contain misheard words. Do not criticise the candidate for an odd word that is likely a mishearing.',
+    listens
+      ? '- Transcripts come from speech-to-text and may contain misheard words; the recording is what was really said. Do not criticise the candidate for a transcription mistake.'
+      : '- Transcripts come from speech-to-text and may contain misheard words. Do not criticise the candidate for an odd word that is likely a mishearing.',
     '- Reply with JSON only.',
   ].join('\n');
 }
 
-export function analyzerUser(role: string | null, answers: AnalyzerAnswerInput[]): string {
-  const body = answers
-    .map((a) => `### ${a.id}\nQuestion: ${a.question}\nTranscript: ${a.transcript}\nMeasured: ${a.measures}`)
-    .join('\n\n');
+/** The packet travels as a fenced JSON block; the mock LLM finds it the same way. */
+export function analyzerUser(packet: Packet, listens = false): string {
+  const ids = packet.answers.map((a) => a.id);
+  const delivery = listens ? ', "delivery": "how it sounded"' : '';
   return [
-    `Target role: ${role?.trim() || 'not given'}`,
-    '',
-    body,
+    'The interview:',
+    '```json',
+    JSON.stringify(packet, null, 1),
+    '```',
+    ...(listens ? ['', `The recording of each answer is attached after this message, each labelled with its id (${ids.join(', ')}).`] : []),
     '',
     'Reply with exactly this shape:',
-    '{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one or two sentences on how well it answered the question", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}',
-    `There must be one entry in "answers" for each of: ${answers.map((a) => a.id).join(', ')}.`,
+    `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one or two sentences on how well it answered the question", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}`,
+    `There must be one entry in "answers" for each of: ${ids.join(', ')}.`,
+  ].join('\n');
+}
+
+export const JUDGE_PROMPT_VERSION = 'judge-v1';
+
+export function judgeSystem(): string {
+  return [
+    'You evaluate an AI interview coach. You get a mock behavioral interview (questions asked by an AI interviewer, the candidate\'s transcribed answers and measured figures) and the feedback report the coach wrote about it.',
+    'Grade strictly, from 1 (wrong or useless) to 5 (accurate, specific and useful). A note that is generic, contradicts the transcript, misses the answer\'s main problem or praises a weak answer scores low.',
+    'Also grade the interviewer: were the main questions clear and fitting the target role, did each follow-up refer to something specific the candidate said, did it react sensibly to odd or serious answers.',
+    'Reply with JSON only.',
+  ].join('\n');
+}
+
+export function judgeUser(packet: Packet, report: { verdict?: string | null; answers: { id: string; note: string; quote: string; quality: number | null; delivery: string | null }[]; fixes: { id: string; fix: string }[]; sample: { id: string; answer: string } | null }): string {
+  const ids = packet.answers.map((a) => a.id);
+  return [
+    'The interview:',
+    '```json',
+    JSON.stringify(packet, null, 1),
+    '```',
+    '',
+    'The coach\'s report:',
+    '```json',
+    JSON.stringify(report, null, 1),
+    '```',
+    '',
+    'Reply with exactly this shape:',
+    '{"score": 3, "comment": "what is right and wrong with the report as a whole", "answers": [{"id": "A1", "score": 3, "comment": "is this answer\'s feedback right, specific, useful"}], "interviewer": {"score": 3, "comment": "..."}}',
+    `There must be one entry in "answers" for each of: ${ids.join(', ')}.`,
   ].join('\n');
 }
 

@@ -1,6 +1,8 @@
 // Browser media: microphone, level meter, recording, speech out, live
 // transcript. Each piece degrades on its own: no live transcript still
 // records, no speech voice still shows the question.
+import { packPitch, trackPitch } from '@isim/core/prosody';
+import type { PitchTrack } from '@isim/core';
 
 export interface Support {
   /** Can record at all (required). */
@@ -232,5 +234,20 @@ export class LiveTranscript {
     this.running = false;
     try { this.sr?.abort(); } catch { /* ignore */ }
     this.sr = null;
+  }
+}
+
+/**
+ * The pitch track of a recording (8 kHz, a value every 20 ms), packed to send
+ * to the server, which works out the prosody from it. Null when the browser
+ * cannot decode the recording; that only costs the report its pitch measures.
+ */
+export async function pitchOf(blob: Blob): Promise<PitchTrack | null> {
+  try {
+    // Decoding into a context at 8 kHz resamples the recording on the way.
+    const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await blob.arrayBuffer());
+    return packPitch(trackPitch(audio.getChannelData(0), audio.sampleRate));
+  } catch {
+    return null;
   }
 }

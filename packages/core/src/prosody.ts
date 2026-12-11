@@ -2,7 +2,7 @@
 // speed phrase by phrase from the word timings. Pure arithmetic on samples, so
 // it runs in the browser and gives the same result every time.
 import { wordsPerMinute } from './measures.ts';
-import type { Word } from './types.ts';
+import type { PitchTrack, ProsodySummary, Word } from './types.ts';
 
 export interface PitchFrame {
   ms: number;
@@ -144,4 +144,39 @@ export function analyzeProsody(frames: PitchFrame[], words: Word[]): Prosody | n
     // The same figure the Pace tile shows.
     wpm: wordsPerMinute(words),
   };
+}
+
+/** The part of a Prosody worth storing with the answer: no frame-by-frame contour. */
+export function summarizeProsody(p: Prosody): ProsodySummary {
+  const r1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 10);
+  return {
+    medianHz: Math.round(p.medianHz),
+    pitchRange: r1(p.pitchRange),
+    phrases: p.phrases.map((x) => ({ startMs: Math.round(x.startMs), endMs: Math.round(x.endMs), wpm: x.wpm, pitchRange: r1(x.pitchRange) })),
+  };
+}
+
+/** Packs pitch frames for storage: whole Hz, 0 for unvoiced. */
+export function packPitch(frames: PitchFrame[]): PitchTrack {
+  return { stepMs: STEP_MS, hz: frames.map((f) => (f.hz === null ? 0 : Math.round(f.hz))) };
+}
+
+export function unpackPitch(p: PitchTrack): PitchFrame[] {
+  return p.hz.map((hz, i) => ({ ms: i * p.stepMs, hz: hz > 0 ? hz : null }));
+}
+
+/** The prosody summary of one answer, or null without a pitch track or words. */
+export function prosodyOf(pitch: PitchTrack | null | undefined, words: Word[]): ProsodySummary | null {
+  if (!pitch?.hz.length || words.length === 0) return null;
+  const p = analyzeProsody(unpackPitch(pitch), words);
+  return p ? summarizeProsody(p) : null;
+}
+
+/** Accepts a pitch track sent by a browser, or null. At most an hour of frames. */
+export function parsePitchTrack(v: unknown): PitchTrack | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  if (o.stepMs !== STEP_MS || !Array.isArray(o.hz) || o.hz.length === 0 || o.hz.length > 180_000) return null;
+  const hz = o.hz.map((x) => (typeof x === 'number' && Number.isFinite(x) && x >= MIN_HZ / 2 && x <= MAX_HZ * 2 ? Math.round(x) : 0));
+  return { stepMs: STEP_MS, hz };
 }

@@ -2,7 +2,7 @@ import type { buildStrategies, Env } from '@isim/adapters';
 import type { AppDeps } from './app.ts';
 
 /** The app's own variables; anything else in the environment (PATH, HOME…) is not shown. */
-const APP_VARS = /^(LLM|REPORT|STT|TTS|VOCABULARY|INTERVIEWER|ANALYZER|DAILY_CAP|CAP_TIME_ZONE|TEAM_EMAILS|INSTRUCTOR_EMAILS|GOOGLE|AUTH_DEV|PUBLIC_URL|DEV_PASSWORD|DATA_DIR|WEB_DIST|PORT|[A-Z]+_API_KEY)\b|^(LLM|REPORT|STT|TTS|GOOGLE)_/;
+const APP_VARS = /^(LLM|REPORT|STT|TTS|VOCABULARY|INTERVIEWER|ANALYZER|DAILY_CAP|CAP_TIME_ZONE|TEAM_EMAILS|INSTRUCTOR_EMAILS|ADMIN_EMAILS|GIT_COMMIT|GIT_DIRTY|GOOGLE|AUTH_DEV|PUBLIC_URL|DEV_PASSWORD|DATA_DIR|WEB_DIST|PORT|[A-Z]+_API_KEY)\b|^(LLM|REPORT|STT|TTS|GOOGLE|JUDGE|EVAL_AUDIO)_/;
 
 export function configFromEnv(env: Env, s: ReturnType<typeof buildStrategies>): Omit<AppDeps, 'sim' | 'repo'> {
   return {

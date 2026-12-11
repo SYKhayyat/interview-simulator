@@ -7,7 +7,7 @@
 //                                                                    ▼
 //                                                  finished │ failed
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
-import { LiveTranscript, microphone, MicError, Recorder, speak, stopSpeaking } from '../lib/media.ts';
+import { LiveTranscript, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
 
 export type Phase = 'speaking' | 'listening' | 'uploading' | 'finished' | 'failed';
 
@@ -139,7 +139,10 @@ export class InterviewController {
   private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number): Promise<void> {
     const { interview, turn } = this.state;
     try {
+      // The pitch track is worked out while the answer uploads, and sent after it is accepted.
+      const pitch = pitchOf(blob);
       const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
+      void pitch.then((p) => { if (p) api.pitch(interview.id, turn.id, p); });
       if (this.ending || this.disposed) return;
       if (!r.next) {
         this.set({ phase: 'finished', interview: r.interview, answered: this.state.answered + 1, notice: null });

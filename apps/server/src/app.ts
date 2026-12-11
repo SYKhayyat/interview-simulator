@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewLength, type Repository, type Simulator, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewLength, type RerunKind, type Repository, type Simulator, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -49,6 +49,8 @@ async function jsonBody<T>(c: Context): Promise<T> {
   } catch { /* fall through */ }
   throw new DomainError('invalid', 'The request body is not valid JSON.');
 }
+
+const parseJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return undefined; } };
 
 export function createApp(d: AppDeps) {
   const app = new Hono<Env>();
@@ -136,7 +138,7 @@ export function createApp(d: AppDeps) {
     const account = session && Date.parse(session.expiresAt) > Date.now() ? await d.repo.getAccount(session.accountId) : null;
     if (!account) return c.json({ error: { code: 'unauthenticated', message: 'Please sign in.' } }, 401);
     const dev = d.devPassword ? await d.repo.getDevSettings(token!) : null;
-    c.set('account', { ...account, dev });
+    c.set('account', { ...account, dev, admin: d.sim.isAdminEmail(account.email) });
     c.set('token', token!);
     await next();
   });
@@ -266,10 +268,12 @@ export function createApp(d: AppDeps) {
       : undefined;
     if (audio && audio.bytes.length > 20 * 1024 * 1024) return c.json({ error: { code: 'invalid', message: 'Recording too large.' } }, 413);
     const recordingMs = Number(form.get('recordingMs'));
+    const pitch = form.get('pitch');
     const r = await d.sim.answer(me(c), c.req.param('id'), {
       turnId: String(form.get('turnId') ?? ''), audio, text: typeof text === 'string' ? text : undefined,
       recordingMs: Number.isFinite(recordingMs) && recordingMs > 0 ? recordingMs : null,
       timedOut: form.get('timedOut') === 'true',
+      pitch: typeof pitch === 'string' && pitch ? parseJson(pitch) : undefined,
     });
     return c.json(r);
   });
@@ -286,6 +290,12 @@ export function createApp(d: AppDeps) {
   api.post('/interviews/:id/rating', async (c) => {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });
+  });
+  // The pitch track of an answer, sent by the browser after the answer itself so it adds no wait.
+  api.post('/interviews/:id/turns/:turnId/pitch', async (c) => {
+    const body = await jsonBody<{ pitch: unknown }>(c);
+    await d.sim.addPitch(me(c), c.req.param('id'), c.req.param('turnId'), body.pitch);
+    return c.json({ ok: true });
   });
   api.get('/interviews/:id/turns/:turnId/audio', async (c) => {
     const a = await d.sim.audio(me(c), c.req.param('id'), c.req.param('turnId'));
@@ -322,6 +332,24 @@ export function createApp(d: AppDeps) {
   api.post('/team/interviews/:id/grades', async (c) => {
     const body = await jsonBody<{ target: GradeTarget; metric: string; score?: number; label?: string; comment?: string }>(c);
     return c.json({ grade: await d.sim.grade(me(c), c.req.param('id'), body) });
+  });
+
+  // ---- Evals (admins only; the Evals service checks) ---------------------------
+
+  api.get('/eval', async (c) => {
+    const limit = Number(c.req.query('limit')) || undefined;
+    return c.json(await d.sim.evals.board(me(c), { limit }));
+  });
+  api.post('/eval/interviews/:id/rerun', async (c) => {
+    const body = await jsonBody<{ kinds?: unknown }>(c);
+    const kinds = Array.isArray(body.kinds) ? body.kinds.filter((k): k is RerunKind => k === 'transcript' || k === 'audio') : [];
+    if (!kinds.length) throw new DomainError('invalid', 'Pick transcript, audio or both.');
+    return c.json({ runs: await d.sim.evals.rerun(me(c), c.req.param('id'), [...new Set(kinds)]) });
+  });
+  api.post('/eval/runs/:id/judge', async (c) => c.json({ run: await d.sim.evals.judge(me(c), c.req.param('id')) }));
+  api.put('/eval/runs/:id', async (c) => {
+    const body = await jsonBody<{ notes?: unknown; review?: unknown }>(c);
+    return c.json({ run: await d.sim.evals.update(me(c), c.req.param('id'), body) });
   });
 
   app.route('/api', api);

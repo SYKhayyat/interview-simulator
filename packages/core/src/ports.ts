@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, DevSettings, Grade, Interview, InterviewStatus, Report, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -9,6 +9,15 @@ import type {
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Recordings sent along with the text. Only some providers accept them (Gemini). */
+  attachments?: Attachment[];
+}
+
+export interface Attachment {
+  /** Said just before the file, e.g. "Recording of A2". */
+  label: string;
+  mime: string;
+  bytes: Uint8Array;
 }
 
 /** Tells logging decorators what a call is for. */
@@ -109,19 +118,43 @@ export interface AnalyzerInput {
   interview: Interview;
   /** Answered turns only, in order. */
   turns: Turn[];
+  /** Each answer's recording by turn id, for analyzers that listen. */
+  audio?: Map<string, { bytes: Uint8Array; mime: string }>;
+  /** What its AI calls are logged as; 'report' unless an eval runs it. */
+  step?: AiStep;
   signal?: AbortSignal;
 }
 
 export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'promptVersion' | 'model'> & {
   /** Optional 1–5 quality judgement per answered turn id; saved as grades. */
   quality?: Record<string, number>;
+  /** What was sent to the model. */
+  packet?: Packet;
+  /** Sum of the AI calls it made, when the provider reports prices. */
+  costUsd?: number | null;
 };
 
 /** Turns a finished interview into a report. */
 export interface AnalyzerStrategy {
   readonly id: string;
   readonly promptVersion: string;
+  /** True when it wants the recordings in `audio`. */
+  readonly listens?: boolean;
   analyze(input: AnalyzerInput): Promise<ReportDraft>;
+}
+
+export interface JudgeInput {
+  interviewId: string;
+  packet: Packet;
+  report: NonNullable<EvalRun['report']>;
+  signal?: AbortSignal;
+}
+
+/** Grades an analyzer's report and the interviewer's questions, for evals. */
+export interface JudgeStrategy {
+  readonly id: string;
+  readonly promptVersion: string;
+  judge(input: JudgeInput): Promise<EvalJudgement & { costUsd: number | null }>;
 }
 
 // ---- Storage ---------------------------------------------------------------
@@ -198,7 +231,11 @@ export interface Repository {
   addTurn(t: Turn): Promise<boolean>;
   /** Records the answer of a turn not yet answered. False = it already was. */
   answerTurn(turnId: string, answer: Answer): Promise<boolean>;
+  /** Replaces the answer of a turn already answered (e.g. to add its pitch track). False = it is not answered. */
+  updateAnswer(turnId: string, answer: Answer): Promise<boolean>;
   listTurns(interviewId: string): Promise<Turn[]>;
+  /** Turns and reports of many interviews in two queries (per chunk). */
+  turnsAndReports(ids: string[]): Promise<Map<string, { turns: Turn[]; reports: Report[] }>>;
 
   saveReport(r: Report): Promise<void>;
   listReports(interviewId: string): Promise<Report[]>;
@@ -234,6 +271,14 @@ export interface Repository {
    */
   hit(key: string, limit: number, windowStart: string): Promise<boolean>;
   resetHits(key: string): Promise<void>;
+
+  /** Inserts an eval run, or replaces one with the same id. */
+  saveEvalRun(r: EvalRun): Promise<void>;
+  getEvalRun(id: string): Promise<EvalRun | null>;
+  /** All runs of these interviews, oldest first. */
+  listEvalRuns(interviewIds: string[]): Promise<EvalRun[]>;
+  /** Changes only the given fields, so two people editing one row do not undo each other. */
+  updateEvalRun(id: string, patch: Partial<Pick<EvalRun, 'notes' | 'review' | 'judge'>>): Promise<void>;
 }
 
 export interface BlobStore {
@@ -253,6 +298,8 @@ export interface IdGenerator {
 
 export interface RolePolicy {
   roleFor(email: string): Role;
+  /** May use the eval screen (ADMIN_EMAILS). */
+  isAdmin?(email: string): boolean;
 }
 
 export type { Answer };
