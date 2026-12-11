@@ -16,7 +16,7 @@ run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 [[d1_databases]]
 binding = "DB"
 database_name = "interview-simulator"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "0860f6f4-4b55-4aa4-a2e7-00d1d2976a42"
 migrations_dir = "../../migrations"
 
 [[r2_buckets]]
