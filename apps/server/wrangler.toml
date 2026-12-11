@@ -38,4 +38,5 @@ TTS_VOICE = "athena"
 # Words for the transcriber to expect, generated from the target role: "llm" or "off".
 VOCABULARY = "llm"
 # Secrets (wrangler secret put): GEMINI_API_KEY, DEEPGRAM_API_KEY, GOOGLE_CLIENT_ID,
-# GOOGLE_CLIENT_SECRET, TEAM_EMAILS, INSTRUCTOR_EMAILS, and any other provider keys.
+# GOOGLE_CLIENT_SECRET, TEAM_EMAILS, INSTRUCTOR_EMAILS, ADMIN_EMAILS (the /eval screen),
+# and any other provider keys.
