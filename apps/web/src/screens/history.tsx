@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { modeLabel, questionCount } from '@isim/core/labels';
 import { api, ApiError, type Interview } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
@@ -39,13 +40,13 @@ export function History() {
       ) : (
         <div class="card table-wrap">
           <table class="table table-stack">
-            <thead><tr><th>Date</th><th>Target role</th><th>Length</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th>Date</th><th>Target role</th><th>Type</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {list.map((i) => (
                 <tr key={i.id}>
                   <td data-label="Date">{dateTime(i.startedAt)}</td>
                   <td data-label="Role">{i.targetRole ?? <span class="muted">—</span>}</td>
-                  <td data-label="Length">{i.length === 'short' ? 'Short' : 'Standard'}</td>
+                  <td data-label="Type">{modeLabel(i.mode)}, {questionCount(i.questions)}</td>
                   <td data-label="Status"><span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span></td>
                   <td class="row-actions">
                     {confirming === i.id ? (

@@ -1,6 +1,6 @@
 # AI Interview Simulator
 
-A spoken mock job interview. You talk, an AI interviewer asks questions and follow-ups, and at the end you get a report: the three fixes that matter most, quotes from your own answers, and measures for each answer (length, filler words, rambling, pace, pauses, repeated words), and a chart of your pitch and speed against your words.
+A spoken mock job interview. You talk, an AI interviewer asks questions and follow-ups, and at the end you get a report: a score in plain words, the three things to work on next, what went well and what to change in each answer, quotes from your own answers, and measures for each answer (length, filler words, rambling, pace, pauses, repeated words), and a chart of your pitch and speed against your words.
 
 **Live:** https://interview.siachshai.online · works on a phone and a laptop.
 
@@ -9,10 +9,11 @@ Built for MCON 368. [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) lists the places 
 ## Features
 
 - **Voice interview.** The interviewer speaks (browser speech by default, or a Deepgram Aura or OpenAI voice; if that fails, the browser voice takes over). You answer by voice, with a live mic level and a time limit per answer that warns you before it runs out. If the mic fails, you can type instead.
-- **Real follow-ups.** There are 3 main questions in *short* mode and 5 in *standard*, and each one can get a follow-up based on what you actually said.
+- **Real follow-ups.** You pick 1 to 10 main questions, and each one can get a follow-up based on what you actually said.
+- **Two modes.** *Practice* shows each question and lets you skip the reading, pause your answer, and hide the timer or the live transcript. *Interview* is like real life: you only hear the question (and can ask to hear it once more), with no pause, skip, timer or transcript.
 - **Grounded report.** Every quote in the report is checked against the transcript. Measures such as word count, filler rate and rambling come from rules, so they stay the same from one run to the next. The LLM writes the coaching.
 - **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and delete an interview.
-- **Daily cap.** Each person gets a limited number of interviews per day (3 by default), counted in a fixed time zone.
+- **Daily cap.** Each person gets a limited number of main questions per day (10 by default), counted in a fixed time zone. Follow-ups are free, ending early only costs the questions that were asked, and an unfinished interview holds its questions.
 - **Team view.** Team members see every interview, a trace of each one (turns, events, AI calls with tokens, cost and time), and can add grades to an interview, a turn, a report or a fix. They can also export everything as JSONL.
 - **Pick your models.** Gemini, Claude, OpenAI, DeepSeek, Qwen, Kimi, GLM, Groq, OpenRouter, Ollama or LM Studio for the LLM; Deepgram, OpenAI Whisper, Groq or a local Whisper server for speech-to-text. Everything falls back to a mock with no keys, so the app runs offline.
 - **Plugin.** The same core runs as a CLI, an MCP server (for opencode, Claude Code and similar tools) and a REST API. See [docs/PLUGIN.md](docs/PLUGIN.md).
@@ -32,7 +33,7 @@ With no keys everything runs on mocks: the interviewer asks scripted questions, 
 Try it without a browser:
 
 ```sh
-npm run cli -- interview --role "Backend engineer" --length short
+npm run cli -- interview --role "Backend engineer" --questions 3
 npm run cli -- history
 ```
 
@@ -76,7 +77,7 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `VOCABULARY` | `llm` | `llm` asks the model for words likely in the target role and gives them to the transcriber so it spells them right (Deepgram charges about $0.0013 per minute extra); `off` |
 | `INTERVIEWER` | `llm` | `llm` or `scripted` |
 | `ANALYZER` | `hybrid` | `hybrid` (rules + LLM coaching) or `rules` (no LLM) |
-| `DAILY_CAP` | `3` | interviews per person per day |
+| `DAILY_QUESTIONS` | `10` | main questions per person per day |
 | `CAP_TIME_ZONE` | `America/New_York` | the time zone that defines "a day" |
 | `AI_TIMEOUT_MS`, `REPORT_TIMEOUT_MS` | `20000`, `50000` | per-call limits; on timeout the user gets a retry option |
 | `TEAM_EMAILS`, `INSTRUCTOR_EMAILS` | — | comma-separated; these accounts see the team view |

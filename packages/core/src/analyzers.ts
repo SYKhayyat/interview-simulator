@@ -58,6 +58,9 @@ function measureAll(turns: Turn[]): Map<string, Measures> {
   return new Map(turns.map((t) => [t.id, measureAnswer(t.answer!)]));
 }
 
+/** What a model puts in an optional text field: "null" and blanks count as nothing. */
+const optionalText = (v: unknown) => (typeof v === 'string' && v.trim() && !/^(null|none|n\/a)\.?$/i.test(v.trim()) ? v.trim() : null);
+
 /** No-AI analyzer: measures, honest notes built from them, rule-based fixes. */
 export class RuleAnalyzer implements AnalyzerStrategy {
   readonly id = 'rules';
@@ -78,7 +81,7 @@ export class RuleAnalyzer implements AnalyzerStrategy {
   }
 }
 
-interface LlmAnswer { id: string; note: string; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null }
+interface LlmAnswer { id: string; note: string; good: string | null; improve: string | null; say: string | null; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null }
 
 /**
  * Rules for everything measurable, the LLM only for judgement (notes,
@@ -115,7 +118,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
     const messages: ChatMessage[] = [{ role: 'user', content: analyzerUser(packet, this.listens), ...(attachments.length ? { attachments } : {}) }];
     let cost: number | null = 0;
     const ask = async () => {
-      const r = await this.ask(messages, interview.id, step, input.signal);
+      const r = await this.ask(messages, turns.length, interview.id, step, input.signal);
       cost = cost === null || r.costUsd === null ? null : cost + r.costUsd;
       return r;
     };
@@ -139,7 +142,8 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       if (a?.quality) quality[t.id] = a.quality;
       const quote = a && quoteAppearsIn(a.quote, transcript) ? a.quote : representativeQuote(transcript);
       return {
-        turnId: t.id, note: a?.note || 'No note could be written for this answer.', quotes: [quote], measures: m,
+        turnId: t.id, note: a?.note || 'No note could be written for this answer.',
+        score: a?.quality ? Math.round(a.quality) : null, good: a?.good ?? null, improve: a?.improve ?? null, say: a?.say ?? null, quotes: [quote], measures: m,
         ...(this.listens ? { delivery: a?.delivery || null } : {}),
       };
     });
@@ -156,19 +160,20 @@ export class HybridAnalyzer implements AnalyzerStrategy {
     };
   }
 
-  private async ask(messages: ChatMessage[], interviewId: string, step: NonNullable<AnalyzerInput['step']>, signal?: AbortSignal) {
+  private async ask(messages: ChatMessage[], count: number, interviewId: string, step: NonNullable<AnalyzerInput['step']>, signal?: AbortSignal) {
     const res = await this.llm.complete({
-      system: analyzerSystem(this.listens), messages, json: true, maxTokens: this.listens ? 4000 : 3200, temperature: 0.2, signal,
+      system: analyzerSystem(this.listens), messages, json: true, maxTokens: (this.listens ? 3000 : 2200) + 350 * count, temperature: 0.2, signal,
       meta: { step, interviewId, promptVersion: this.promptVersion },
     });
     let raw: Record<string, unknown>;
     try { raw = parseJsonObject(res.text); } catch { raw = {}; }
     const answers: LlmAnswer[] = (Array.isArray(raw.answers) ? raw.answers : []).map((a: Record<string, unknown>) => ({
       id: String(a.id ?? ''), note: String(a.note ?? '').trim(), quote: String(a.quote ?? ''),
+      good: optionalText(a.good), improve: optionalText(a.improve), say: optionalText(a.say),
       quality: typeof a.quality === 'number' && a.quality >= 1 && a.quality <= 5 ? a.quality : null,
       rambling: a.rambling === true, ramblingQuote: typeof a.rambling_quote === 'string' ? a.rambling_quote : null,
       ramblingReason: typeof a.rambling_reason === 'string' ? a.rambling_reason : null,
-      delivery: typeof a.delivery === 'string' && a.delivery.trim() ? a.delivery.trim() : null,
+      delivery: optionalText(a.delivery),
     }));
     const fixes = (Array.isArray(raw.fixes) ? raw.fixes : []).map((f: Record<string, unknown>) => ({ id: String(f.id ?? ''), fix: String(f.fix ?? '').trim() })).filter((f) => f.fix);
     const verdict = typeof raw.verdict === 'string' ? raw.verdict.trim() : '';

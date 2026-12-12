@@ -1,17 +1,35 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { InterviewLength } from '@isim/core';
+import type { InterviewMode } from '@isim/core';
+import { questionCount } from '@isim/core/labels';
 import { api, ApiError } from '../api.ts';
-import { ErrorBox, Spinner, Wave } from '../components.tsx';
+import { ErrorBox, Link, Spinner, Wave } from '../components.tsx';
 import { time } from '../lib/format.ts';
 import { levelMeter, microphone, MicError, type MicProblem, support } from '../lib/media.ts';
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
 import { markStartedHere } from './live.tsx';
 
-const LENGTHS: { id: InterviewLength; title: string; questions: number; minutes: string }[] = [
-  { id: 'short', title: 'Short', questions: 3, minutes: 'about 10–20 min' },
-  { id: 'standard', title: 'Standard', questions: 5, minutes: 'about 20–35 min' },
+const MODES: { id: InterviewMode; title: string; tagline: string; points: string[] }[] = [
+  { id: 'practice', title: 'Practice', tagline: 'Learn at your own pace.', points: [
+    'You see each question as well as hear it',
+    'You can skip the reading',
+    'You can pause your answer and come back to it',
+    'Timer and live transcript, which you can hide',
+  ] },
+  { id: 'interview', title: 'Interview', tagline: 'Like the real thing.', points: [
+    'You only hear each question',
+    'No skipping the reading',
+    'No pausing once you start to answer',
+    'No timer or transcript, only a warning near the end',
+    'You can ask to hear each question once more',
+  ] },
 ];
+
+/** Most main questions in one interview (MAX_QUESTIONS in the core). */
+const MAX_QUESTIONS = 10;
+const DEFAULT_QUESTIONS = 3;
+/** A main question with its follow-ups takes about 3 to 7 minutes. */
+const minutes = (questions: number) => `about ${questions * 3}–${questions * 7} min`;
 
 type Mic = { kind: 'idle' } | { kind: 'asking' } | { kind: 'listening'; heard: boolean } | { kind: 'error'; problem: MicProblem; message: string };
 
@@ -19,7 +37,8 @@ export function Setup() {
   const { me, refresh } = useSession();
   const sup = support();
   const [role, setRole] = useState('');
-  const [length, setLength] = useState<InterviewLength>('short');
+  const [mode, setMode] = useState<InterviewMode>('practice');
+  const [wanted, setWanted] = useState(DEFAULT_QUESTIONS);
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -49,6 +68,8 @@ export function Setup() {
 
   const cap = me.cap;
   const capped = !cap.exempt && cap.remaining <= 0;
+  const most = cap.exempt ? MAX_QUESTIONS : Math.max(1, Math.min(MAX_QUESTIONS, cap.remaining));
+  const questions = Math.min(wanted, most);
   const micOk = mic.kind === 'listening' && mic.heard;
   const dev = me.account.dev;
   const canStart = sup.record && (micOk || !!dev?.skipMicCheck) && !capped && !busy;
@@ -68,7 +89,7 @@ export function Setup() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.start({ targetRole: role.trim(), length });
+      const r = await api.start({ targetRole: role.trim(), mode, questions });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -111,18 +132,31 @@ export function Setup() {
         </div>
 
         <fieldset class="field">
-          <legend class="field-label">Length</legend>
+          <legend class="field-label">Mode</legend>
           <div class="choice-row">
-            {LENGTHS.map((l) => (
-              <label key={l.id} class={`choice ${length === l.id ? 'choice-on' : ''}`}>
-                <input type="radio" name="length" value={l.id} checked={length === l.id} onChange={() => setLength(l.id)} />
-                <strong>{l.title}</strong>
-                <span>{dev?.mainQuestions ?? l.questions} questions{dev?.mainQuestions ? ' (dev)' : ''}</span>
-                <span class="muted small">+ 1–2 follow-ups each, {l.minutes}</span>
+            {MODES.map((m) => (
+              <label key={m.id} class={`choice ${mode === m.id ? 'choice-on' : ''}`}>
+                <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} />
+                <strong>{m.title}</strong>
+                <span>{m.tagline}</span>
+                <ul class="choice-points small">{m.points.map((p) => <li key={p}>{p}</li>)}</ul>
               </label>
             ))}
           </div>
+          <p class="muted small">Both modes ask the same kind of questions and give you the same report.</p>
         </fieldset>
+
+        <div class="field" role="group" aria-labelledby="questions-label">
+          <span class="field-label" id="questions-label">Number of questions</span>
+          {dev?.mainQuestions ? <p>{questionCount(dev.mainQuestions)} (set in dev mode)</p> : (
+            <div class="stepper">
+              <button class="btn" aria-label="One question fewer" disabled={questions <= 1} onClick={() => setWanted(questions - 1)}>−</button>
+              <output aria-live="polite">{questions}</output>
+              <button class="btn" aria-label="One question more" disabled={questions >= most} onClick={() => setWanted(questions + 1)}>+</button>
+              <span class="muted small">{minutes(questions)}. Each question also gets 1–2 follow-ups, which don't count.</span>
+            </div>
+          )}
+        </div>
 
         <div class="field">
           <span class="field-label">Microphone check</span>
@@ -147,9 +181,12 @@ export function Setup() {
       <div class="start-row">
         <p class={`muted ${capped ? 'cap-out' : ''}`}>
           {cap.exempt ? (dev ? 'Dev mode: no daily limit.' : 'Team account: no daily limit.')
-            : capped ? `You've used all ${cap.limit} interviews for today. Start is available again ${time(cap.resetsAt)}.`
-            : `${cap.remaining} of ${cap.limit} interviews left today.`}
+            : capped ? `You have no questions left today (${cap.limit} a day). You get ${cap.limit} more ${time(cap.resetsAt)}.`
+            : `${cap.remaining} of ${questionCount(cap.limit)} left today.`}
         </p>
+        {!cap.exempt && cap.held > 0 && (
+          <p class="muted small">{questionCount(cap.held)} {cap.held === 1 ? 'is' : 'are'} kept for an interview you haven't finished. <Link to="/history">Continue or end it</Link></p>
+        )}
         <button class="btn btn-primary btn-lg" disabled={!canStart} onClick={start}>
           {busy ? <><Spinner /> Starting…</> : capped ? `Resets ${time(cap.resetsAt)}` : 'Start interview'}
         </button>

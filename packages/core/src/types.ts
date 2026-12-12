@@ -26,7 +26,7 @@ export interface DevSettings {
   noCap: boolean;
   /** Answer time limit in seconds instead of 180 (warning comes 30 s before, or halfway). */
   maxAnswerSec: number | null;
-  /** Main questions per interview instead of 3 or 5. */
+  /** Main questions per interview, whatever was chosen on the setup screen. */
   mainQuestions: number | null;
   /** Start is enabled without the microphone check. */
   skipMicCheck: boolean;
@@ -36,6 +36,18 @@ export interface DevSettings {
 
 export const DEV_DEFAULTS: DevSettings = { viewAs: 'staff', noCap: true, maxAnswerSec: null, mainQuestions: null, skipMicCheck: false, fail: 'none' };
 
+/**
+ * practice: the question is on screen, reading can be skipped and an answer paused.
+ * interview: like a real one, by ear only: no pause, no skip, one repeat per question.
+ */
+export type InterviewMode = 'practice' | 'interview';
+export const INTERVIEW_MODES: InterviewMode[] = ['practice', 'interview'];
+
+/** Most main questions one interview can have. */
+export const MAX_QUESTIONS = 10;
+export const DEFAULT_QUESTIONS = 3;
+
+/** The older way to choose the number of questions; still accepted when starting. */
 export type InterviewLength = 'short' | 'standard';
 export const MAIN_QUESTIONS: Record<InterviewLength, number> = { short: 3, standard: 5 };
 
@@ -59,7 +71,9 @@ export interface Interview {
   id: string;
   ownerId: string;
   targetRole: string | null;
-  length: InterviewLength;
+  mode: InterviewMode;
+  /** Main questions planned; follow-ups come on top. */
+  questions: number;
   status: InterviewStatus;
   startedAt: string;
   endedAt: string | null;
@@ -168,8 +182,17 @@ export interface Measures {
 
 export interface AnswerFeedback {
   turnId: string;
-  /** How well it answered the question. */
+  /** How well it answered the question, in a sentence. */
   note: string;
+  // The next four come from an AI analyzer, and are missing from older reports.
+  /** 1 (did not answer) to 5 (excellent). */
+  score?: number | null;
+  /** What worked. */
+  good?: string | null;
+  /** The one change that would help most. */
+  improve?: string | null;
+  /** Words the candidate could say next time; [brackets] where a fact is missing. */
+  say?: string | null;
   /** Verbatim transcript excerpts the note refers to (at least one). */
   quotes: string[];
   measures: Measures;
@@ -280,7 +303,10 @@ export interface Trace {
 export interface Packet {
   version: string;
   targetRole: string | null;
-  length: InterviewLength;
+  /** packet-v1 had `length` instead of these two. */
+  mode?: InterviewMode;
+  questions?: number;
+  length?: InterviewLength;
   answers: PacketAnswer[];
 }
 

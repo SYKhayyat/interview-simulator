@@ -19,6 +19,9 @@ import type { Account, EvalKind, EvalReview, EvalRun, Interview, Report, Turn } 
  */
 export const MAX_AUDIO_BYTES = 60 * 1024 * 1024;
 
+/** Time to allow for an analysis: `baseMs` covers about eight answers, longer interviews get more. */
+export const reportTimeout = (baseMs: number, answers: number) => Math.round(baseMs * Math.max(1, answers / 8));
+
 export interface BuildInfo {
   commit: string | null;
   dirty: boolean;
@@ -189,7 +192,7 @@ export class Evals {
         const listening = analyzer.listens ? this.audioFor(turns, audio, runWarnings) : undefined;
         const draft = await withTimeout(
           (signal) => analyzer.analyze({ interview, turns, signal, step: 'eval', audio: listening }),
-          (analyzer.listens ? 4 : 2) * this.d.reportTimeoutMs, 'The analysis',
+          (analyzer.listens ? 4 : 2) * reportTimeout(this.d.reportTimeoutMs, turns.length), 'The analysis',
         );
         run = {
           ...base, status: 'ready', error: null, promptVersion: draft.promptVersion, model: draft.model,
@@ -201,7 +204,7 @@ export class Evals {
           try {
             const { costUsd, ...judge } = await withTimeout(
               (signal) => this.d.judge!.judge({ interviewId, packet: run.packet!, report: run.report!, signal }),
-              2 * this.d.reportTimeoutMs, 'The judge',
+              2 * reportTimeout(this.d.reportTimeoutMs, turns.length), 'The judge',
             );
             run = { ...run, judge, costUsd: add(run.costUsd, costUsd) };
           } catch (e) {
@@ -289,7 +292,7 @@ export class Evals {
     if (!run.report || !run.packet) throw new DomainError('conflict', 'This row has no report to judge.');
     const { costUsd: _, ...result } = await withTimeout(
       (signal) => judge.judge({ interviewId: run.interviewId, packet: run.packet!, report: run.report!, signal }),
-      2 * this.d.reportTimeoutMs, 'The judge',
+      2 * reportTimeout(this.d.reportTimeoutMs, run.packet.answers.length), 'The judge',
     );
     await this.d.repo.updateEvalRun(run.id, { judge: result });
     return { ...run, judge: result };

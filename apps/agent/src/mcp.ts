@@ -6,7 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { DomainError, type Turn } from '@isim/core';
+import { DEFAULT_QUESTIONS, DomainError, MAX_QUESTIONS, questionCount, type Turn } from '@isim/core';
 import { openLocal } from './local.ts';
 import { interviewLine, renderReport } from './format.ts';
 
@@ -28,11 +28,12 @@ server.registerTool('start_interview', {
   description: 'Starts a behavioral mock interview and returns the first question. Relay each question to the user verbatim and pass their own words to answer_question — do not answer for them.',
   inputSchema: {
     role: z.string().max(120).optional().describe('Target role, e.g. "Backend engineer".'),
-    length: z.enum(['short', 'standard']).optional().describe('short = 3 main questions, standard = 5. Default short.'),
+    questions: z.number().int().min(1).max(MAX_QUESTIONS).optional().describe(`Main questions, 1 to ${MAX_QUESTIONS}. Default ${DEFAULT_QUESTIONS}. Follow-ups come on top.`),
+    length: z.enum(['short', 'standard']).optional().describe('Older way to say 3 (short) or 5 (standard) questions; questions wins.'),
   },
-}, wrap(async ({ role, length }) => {
-  const { interview, turn } = await sim.start(account, { targetRole: role, length });
-  return `Interview ${interview.id} started (${interview.length}).\n\n${askLine(turn)}`;
+}, wrap(async ({ role, questions, length }) => {
+  const { interview, turn } = await sim.start(account, { targetRole: role, questions, length });
+  return `Interview ${interview.id} started (${questionCount(interview.questions)}).\n\n${askLine(turn)}`;
 }));
 
 server.registerTool('answer_question', {
@@ -68,7 +69,7 @@ server.registerTool('get_report', {
 
 server.registerTool('list_interviews', {
   title: 'List interviews',
-  description: 'Interviews on this machine, newest first: id, date, status, length, role.',
+  description: 'Interviews on this machine, newest first: id, date, status, mode, number of questions, role.',
   inputSchema: {},
 }, wrap(async () => {
   const list = await sim.history(account);

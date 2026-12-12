@@ -172,11 +172,11 @@ export interface InterviewFilter {
   limit?: number;
 }
 
-/** Room left under the daily cap, checked by the insert itself. */
+/** Main questions left for the day, checked by the insert itself. */
 export interface CapGuard {
-  /** Count interviews started at or after this instant… */
+  /** Count the questions of interviews started at or after this instant… */
   sinceIso: string;
-  /** …and insert only while there are fewer than this many. */
+  /** …and insert only if the new interview's questions fit under this many. */
   limit: number;
 }
 
@@ -220,8 +220,12 @@ export interface Repository {
   createInterview(i: Interview, cap: CapGuard | null): Promise<boolean>;
   getInterview(id: string): Promise<Interview | null>;
   listInterviews(f: InterviewFilter): Promise<Interview[]>;
-  /** Interviews started at or after `sinceIso` that count toward the cap. */
-  countStartedSince(ownerId: string, sinceIso: string): Promise<number>;
+  /**
+   * Main questions that count toward the cap, over interviews started at or
+   * after `sinceIso` that did not fail. `used`: asked. `held`: still to come in
+   * interviews in progress and active since `activeSinceIso`.
+   */
+  questionsUsed(ownerId: string, sinceIso: string, activeSinceIso: string): Promise<{ used: number; held: number }>;
   /**
    * Ends an interview that is still in progress (and, given `ifLastActivityAt`,
    * untouched since then). False = it had already moved on; leave it be.

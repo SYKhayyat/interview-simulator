@@ -34,7 +34,8 @@ const toAccount = (r: Row): Account => ({
 });
 
 const toInterview = (r: Row): Interview => ({
-  id: String(r.id), ownerId: String(r.owner_id), targetRole: s(r.target_role), length: r.length as Interview['length'],
+  id: String(r.id), ownerId: String(r.owner_id), targetRole: s(r.target_role),
+  mode: r.mode as Interview['mode'], questions: Number(r.questions),
   status: r.status as Interview['status'], startedAt: String(r.started_at), endedAt: s(r.ended_at),
   lastActivityAt: String(r.last_activity_at), deletedByUser: Number(r.deleted_by_user) === 1,
   failureReason: s(r.failure_reason), strategies: json(r.strategies),
@@ -65,10 +66,12 @@ const toEvent = (r: Row): TraceEvent => ({
   data: json<Record<string, unknown>>(r.data),
 });
 
-const INTERVIEW_COLUMNS = 'id, owner_id, target_role, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies';
+const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies';
 const interviewValues = (i: Interview): SqlValue[] => [
-  i.id, i.ownerId, i.targetRole, i.length, i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
+  i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
 ];
+/** Main questions interview `i` got to. */
+const ASKED = "(SELECT COUNT(*) FROM turns t WHERE t.interview_id = i.id AND t.kind = 'question')";
 const gradeStatement = (g: Grade): SqlStatement => ({
   sql: `INSERT INTO grades (id, interview_id, report_id, source, author, metric, target, score, label, comment, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -139,14 +142,16 @@ export class SqlRepository implements Repository {
 
   async createInterview(i: Interview, cap: CapGuard | null) {
     if (!cap) {
-      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(11)})`, interviewValues(i));
+      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(13)})`, interviewValues(i));
       return true;
     }
     // Count and insert in one statement, so parallel starts cannot all see room.
+    // One in progress counts whole, however idle: it can still be resumed.
     const { changes } = await this.db.run(
-      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(11)}
-       WHERE (SELECT COUNT(*) FROM interviews WHERE owner_id = ? AND started_at >= ? AND status != 'failed') < ?`,
-      [...interviewValues(i), i.ownerId, cap.sinceIso, cap.limit],
+      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(13)}
+       WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' THEN i.questions ELSE ${ASKED} END), 0)
+              FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed') + ? <= ?`,
+      [...interviewValues(i), i.ownerId, cap.sinceIso, i.questions, cap.limit],
     );
     return changes === 1;
   }
@@ -186,12 +191,14 @@ export class SqlRepository implements Repository {
     params.push(f.limit ?? 1000);
     return (await this.db.all(sql, params)).map(toInterview);
   }
-  async countStartedSince(ownerId: string, sinceIso: string) {
+  async questionsUsed(ownerId: string, sinceIso: string, activeSinceIso: string) {
     const [r] = await this.db.all(
-      "SELECT COUNT(*) AS n FROM interviews WHERE owner_id = ? AND started_at >= ? AND status != 'failed'",
-      [ownerId, sinceIso],
+      `SELECT COALESCE(SUM(${ASKED}), 0) AS used,
+              COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN MAX(i.questions - ${ASKED}, 0) ELSE 0 END), 0) AS held
+       FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed'`,
+      [activeSinceIso, ownerId, sinceIso],
     );
-    return Number(r?.n ?? 0);
+    return { used: Number(r?.used ?? 0), held: Number(r?.held ?? 0) };
   }
 
   async addTurn(t: Turn) {

@@ -3,7 +3,7 @@
 import { isStaff } from './access.ts';
 import { backgroundSink, loggedLlm, loggedStt, retry, withTimeout, type BackgroundSink } from './decorators.ts';
 import { DomainError, errorMessage } from './errors.ts';
-import { Evals, type BuildInfo } from './evals.ts';
+import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
 import { timingFromWords } from './measures.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
@@ -13,14 +13,16 @@ import type {
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { dayBounds } from './time.ts';
 import {
-  MAIN_QUESTIONS, type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type Report,
+  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
+  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report,
   type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
 export type { TeamRow, TeamSummary } from './team.ts';
 
 export interface SimulatorConfig {
-  dailyCap: number;
+  /** Main questions per person per cap day; follow-ups are free. */
+  dailyQuestions: number;
   /** Time zone that defines a "calendar day" for the cap. */
   capTimeZone: string;
   /** In-progress interviews idle this long are shown as ended early. */
@@ -35,7 +37,7 @@ export interface SimulatorConfig {
 }
 
 export const DEFAULT_CONFIG: SimulatorConfig = {
-  dailyCap: 3,
+  dailyQuestions: 10,
   capTimeZone: 'America/New_York',
   staleAfterMs: 15 * 60_000,
   aiTimeoutMs: 20_000,
@@ -73,12 +75,25 @@ export interface SimulatorDeps {
   judge?: JudgeStrategy;
 }
 
+/** All counts are main questions. */
 export interface CapStatus {
   exempt: boolean;
   limit: number;
   used: number;
+  /** Not asked yet, but kept for an interview still in progress. */
+  held: number;
   remaining: number;
   resetsAt: string;
+}
+
+export interface StartOptions {
+  targetRole?: string | null;
+  /** Default: practice. */
+  mode?: InterviewMode;
+  /** Main questions, 1 to 10. Default: 3. */
+  questions?: number;
+  /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
+  length?: InterviewLength;
 }
 
 export interface AnswerInput {
@@ -118,7 +133,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
-  'answer_timeout', 'transcript_hidden', 'transcript_shown', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
+  'answer_timeout', 'answer_paused', 'answer_resumed', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
 ]);
 
 export class Simulator {
@@ -193,22 +208,28 @@ export class Simulator {
 
   async capStatus(account: Account): Promise<CapStatus> {
     const { start, next } = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
-    const used = await this.repo.countStartedSince(account.id, start.toISOString());
-    const limit = this.config.dailyCap;
-    return { exempt: isStaff(account) || !!account.dev?.noCap, limit, used, remaining: Math.max(0, limit - used), resetsAt: next.toISOString() };
+    const { used, held } = await this.repo.questionsUsed(account.id, start.toISOString(), this.staleBefore());
+    const limit = this.config.dailyQuestions;
+    return { exempt: isStaff(account) || !!account.dev?.noCap, limit, used, held, remaining: Math.max(0, limit - used - held), resetsAt: next.toISOString() };
   }
 
   // ---- Interview -------------------------------------------------------------
 
-  async start(account: Account, opts: { targetRole?: string | null; length?: InterviewLength }): Promise<{ interview: Interview; turn: Turn }> {
+  async start(account: Account, opts: StartOptions): Promise<{ interview: Interview; turn: Turn }> {
     if (!account.noticeAcceptedAt) throw new DomainError('notice_required', 'Please read and accept the recording notice first.');
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const exempt = isStaff(account) || !!account.dev?.noCap;
-    const length: InterviewLength = opts.length === 'standard' ? 'standard' : 'short';
+    const mode = opts.mode ?? 'practice';
+    if (!INTERVIEW_MODES.includes(mode)) throw new DomainError('invalid', 'The mode must be "practice" or "interview".');
+    const asked = opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS;
+    if (!Number.isInteger(asked) || asked < 1 || asked > MAX_QUESTIONS) {
+      throw new DomainError('invalid', `The number of questions must be from 1 to ${MAX_QUESTIONS}.`);
+    }
+    const questions = account.dev?.mainQuestions ?? asked;
     const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
     const now = this.now();
     const interview: Interview = {
-      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, length, status: 'in_progress',
+      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, status: 'in_progress',
       startedAt: now, endedAt: null, lastActivityAt: now, deletedByUser: false, failureReason: null,
       strategies: {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
@@ -216,14 +237,34 @@ export class Simulator {
       },
     };
     // The insert is the cap check (AUDIT 1.1): it counts and inserts in one statement.
-    const cap = exempt ? null : { sinceIso: day.start.toISOString(), limit: this.config.dailyCap };
+    const cap = exempt ? null : { sinceIso: day.start.toISOString(), limit: this.config.dailyQuestions };
     if (!(await this.repo.createInterview(interview, cap))) {
-      throw new DomainError('daily_cap', `You have used all ${this.config.dailyCap} interviews for today.`, { resetsAt: day.next.toISOString() });
+      // An abandoned interview holds all its questions until its end is stored: store that, then try once more.
+      const freed = await this.endAbandoned(account.id);
+      if (!freed || !(await this.repo.createInterview(interview, cap))) throw this.capError(await this.capStatus(account), questions);
     }
     // Alongside the first question, so it adds little or no waiting.
     const [turn] = await Promise.all([this.askNext(interview, [], account), this.prepareVocabulary(interview)]);
     if (!turn) throw new DomainError('ai_unavailable', 'The interviewer could not open the interview.');
     return { interview: (await this.repo.getInterview(interview.id))!, turn };
+  }
+
+  private staleBefore(): string {
+    return new Date(this.deps.clock.now().getTime() - this.config.staleAfterMs).toISOString();
+  }
+
+  /** Stores the end of the account's idle interviews. True if there were any. */
+  private async endAbandoned(ownerId: string): Promise<boolean> {
+    const open = (await this.repo.listInterviews({ ownerId, includeDeleted: true })).filter((i) => i.status === 'in_progress' && this.settle(i) !== i);
+    await Promise.all(open.map((i) => this.persistSettled(i)));
+    return open.length > 0;
+  }
+
+  private capError(cap: CapStatus, wanted: number): DomainError {
+    const left = cap.remaining === 0 ? `You have no questions left today (the limit is ${cap.limit} a day)`
+      : `You asked for ${wanted} questions and have ${cap.remaining} left today (the limit is ${cap.limit} a day)`;
+    const held = cap.held > 0 ? ` ${cap.held} more ${cap.held === 1 ? 'is' : 'are'} being kept for an interview you have not finished: end it to get ${cap.held === 1 ? 'it' : 'them'} back.` : '';
+    return new DomainError('daily_cap', `${left}.${held}`, { resetsAt: cap.resetsAt, remaining: cap.remaining, held: cap.held });
   }
 
   /** Works out the words this role is likely to use. A failure only means transcribing without them. */
@@ -355,7 +396,7 @@ export class Simulator {
   }
 
   private async askNext(interview: Interview, turns: Turn[], account?: Account): Promise<Turn | null> {
-    const ctx = { interview, turns, mainQuestions: account?.dev?.mainQuestions ?? MAIN_QUESTIONS[interview.length] };
+    const ctx = { interview, turns, mainQuestions: interview.questions };
     let next;
     try {
       next = await retry(
@@ -444,10 +485,12 @@ export class Simulator {
 
   /** Records a client timeline event (question spoken, warning shown, …). */
   async event(account: Account, interviewId: string, e: { type: string; turnId?: string | null; data?: Record<string, unknown> }, internal = false): Promise<void> {
-    await this.visibleInterview(account, interviewId);
+    const i = await this.visibleInterview(account, interviewId);
     if (!internal && !EVENT_TYPES.has(e.type)) throw new DomainError('invalid', `Unknown event type "${e.type}".`);
     const data = e.data ?? {};
     if (JSON.stringify(data).length > 4000) throw new DomainError('invalid', 'Event data too large.');
+    // A long pause is not an abandoned interview.
+    if ((e.type === 'answer_paused' || e.type === 'answer_resumed') && i.ownerId === account.id) await this.repo.touchInterview(interviewId, this.now());
     // A stuck client cannot fill the table: a fixed allowance per interview (window '' never resets).
     if (!internal && !(await this.repo.hit(`events:${interviewId}`, this.config.eventsPerInterview, ''))) return;
     const ev: TraceEvent = { id: this.deps.ids.next(), interviewId, at: this.now(), type: e.type, turnId: e.turnId ?? null, data };
@@ -516,7 +559,7 @@ export class Simulator {
     const seen = new Set(before.map((r) => r.id));
     // Single flight (AUDIT 1.4): one analyzer run per interview at a time; a
     // caller that waited gets the report the run it waited on produced.
-    return this.exclusive(`report:${id}`, 2 * this.config.reportTimeoutMs + 10_000, async () => {
+    return this.exclusive(`report:${id}`, this.reportStaleMs(interview), async () => {
       const reports = await this.repo.listReports(id);
       const fresh = latestReport(reports.filter((r) => !seen.has(r.id)));
       if (fresh) return fresh;
@@ -525,6 +568,11 @@ export class Simulator {
       await this.limit(`report:${account.id}`, this.config.reportsPerDay, 'report generations');
       return this.produceReport(interview, this.deps.analyzer, account);
     });
+  }
+
+  /** How long a report run may hold its claim: sized for every question having two follow-ups. */
+  private reportStaleMs(i: Interview): number {
+    return 2 * reportTimeout(this.config.reportTimeoutMs, i.questions * 3) + 10_000;
   }
 
   private async produceReport(interview: Interview, analyzer: AnalyzerStrategy, account?: Account): Promise<Report> {
@@ -539,7 +587,7 @@ export class Simulator {
       const draft = await retry(
         async () => {
           simulateFailure(account, 'report');
-          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio }), (analyzer.listens ? 3 : 1) * this.config.reportTimeoutMs, 'The report');
+          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio }), (analyzer.listens ? 3 : 1) * reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
         },
         (e) => this.deps.onRetry?.('report', e),
         [2000, 5000, 10_000],
@@ -711,11 +759,11 @@ export class Simulator {
     if (!interview) throw new DomainError('not_found', 'Interview not found.');
     const before = latestReport(await this.repo.listReports(id));
     if (opts.save) {
-      const after = await this.exclusive(`report:${id}`, 2 * this.config.reportTimeoutMs + 10_000, () => this.produceReport(interview, analyzer));
+      const after = await this.exclusive(`report:${id}`, this.reportStaleMs(interview), () => this.produceReport(interview, analyzer));
       return { before, after };
     }
     const turns = (await this.repo.listTurns(id)).filter((t) => t.answer);
-    const draft = await withTimeout((signal) => analyzer.analyze({ interview, turns, signal }), this.config.reportTimeoutMs, 'The report');
+    const draft = await withTimeout((signal) => analyzer.analyze({ interview, turns, signal }), reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
     return {
       before,
       after: { id: 'replay', interviewId: id, createdAt: this.now(), status: 'ready', analyzer: analyzer.id, error: null, ...draft },

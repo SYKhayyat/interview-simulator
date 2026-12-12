@@ -4,18 +4,19 @@
 import { measureAnswer } from './measures.ts';
 import type { Interview, Packet, PacketAnswer, Turn } from './types.ts';
 
-export const PACKET_VERSION = 'packet-v1';
+export const PACKET_VERSION = 'packet-v2';
 
 /** Packet ids: A1, A2… in answer order. */
 export const answerIds = (turns: Turn[]) => turns.map((_, i) => `A${i + 1}`);
 
 /** `turns`: answered turns, in order. `withAudio`: turn ids whose recording is attached. */
-export function buildPacket(interview: Pick<Interview, 'targetRole' | 'length'>, turns: Turn[], withAudio: Set<string> = new Set()): Packet {
+export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | 'questions'>, turns: Turn[], withAudio: Set<string> = new Set()): Packet {
   const ids = answerIds(turns);
   return {
     version: PACKET_VERSION,
     targetRole: interview.targetRole?.trim() || null,
-    length: interview.length,
+    mode: interview.mode,
+    questions: interview.questions,
     answers: turns.map((t, i): PacketAnswer => {
       const a = t.answer!;
       const m = measureAnswer(a);

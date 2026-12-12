@@ -24,7 +24,7 @@ AUTH_DEV=1
 
 # INTERVIEWER=llm        # llm | scripted
 # ANALYZER=hybrid        # hybrid | rules
-# DAILY_CAP=3
+# DAILY_QUESTIONS=10
 # CAP_TIME_ZONE=America/New_York
 
 # Team view access (comma-separated)

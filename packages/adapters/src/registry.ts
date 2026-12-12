@@ -123,7 +123,7 @@ export function aiSinkFor(repo: Repository, ids: IdGenerator, clock: Clock): AiC
 export function configFrom(env: Env): Partial<SimulatorConfig> {
   const n = (k: string) => (env[k] !== undefined && env[k] !== '' ? Number(env[k]) : undefined);
   const c: Partial<SimulatorConfig> = {};
-  if (n('DAILY_CAP') !== undefined) c.dailyCap = n('DAILY_CAP')!;
+  if (n('DAILY_QUESTIONS') !== undefined) c.dailyQuestions = n('DAILY_QUESTIONS')!;
   if (env.CAP_TIME_ZONE) c.capTimeZone = env.CAP_TIME_ZONE;
   if (n('AI_TIMEOUT_MS') !== undefined) c.aiTimeoutMs = n('AI_TIMEOUT_MS')!;
   if (n('REPORT_TIMEOUT_MS') !== undefined) c.reportTimeoutMs = n('REPORT_TIMEOUT_MS')!;

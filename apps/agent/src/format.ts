@@ -1,10 +1,10 @@
 // Plain-text / Markdown rendering shared by the CLI and the MCP server.
-import { formatMs, type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
+import { formatMs, gradeWords, modeLabel, overallScore, questionCount, type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
 
 const secs = (ms: number | null) => (ms == null ? 'n/a' : formatMs(ms));
 
 export function interviewLine(i: Interview): string {
-  return `${i.id}  ${i.startedAt.slice(0, 16).replace('T', ' ')}  ${i.status.padEnd(11)}  ${i.length.padEnd(8)}  ${i.targetRole ?? '(no role)'}`;
+  return `${i.id}  ${i.startedAt.slice(0, 16).replace('T', ' ')}  ${i.status.padEnd(11)}  ${modeLabel(i.mode).padEnd(14)}  ${questionCount(i.questions).padEnd(12)}  ${i.targetRole ?? '(no role)'}`;
 }
 
 export function measuresLine(m: Measures, fillersKnown = true): string {
@@ -21,25 +21,34 @@ export function measuresLine(m: Measures, fillersKnown = true): string {
   return parts.join(' · ') + (flags.length ? `  ⚑ ${flags.join(', ')}` : '');
 }
 
+const grade = (score: number) => `${gradeWords(score).label} (${score} / 5)`;
+
 /** The report as Markdown: top fixes, then one section per answer. */
 export function renderReport(turns: Turn[], report: Report): string {
   if (report.status === 'failed') return `Report failed: ${report.error ?? 'unknown error'}. Run it again to retry.`;
   const labels = turnLabels(turns);
   const byId = new Map(turns.map((t) => [t.id, t]));
-  const out: string[] = report.verdict ? ['## Overall', '', report.verdict, ''] : [];
-  out.push('## Top fixes', '');
+  const overall = overallScore(report.answers);
+  const how = [overall === null ? null : `**${grade(overall)}**`, report.verdict].filter(Boolean) as string[];
+  const out: string[] = how.length ? ['## How you did', '', ...how, ''] : [];
+  out.push('## Work on these next', '');
   report.fixes.forEach((f, i) => out.push(`${i + 1}. [${labels.get(f.turnId) ?? '?'}] ${f.text}`));
   if (report.sample) {
-    out.push('', `## A stronger way to answer ${labels.get(report.sample.turnId) ?? '?'}`, '', report.sample.text);
+    out.push('', `## Example of a strong answer to ${labels.get(report.sample.turnId) ?? '?'}`, '', report.sample.text);
   }
   out.push('', '## Answers');
   for (const a of report.answers) {
     const t = byId.get(a.turnId);
-    out.push('', `### ${labels.get(a.turnId) ?? '?'}: ${t?.prompt ?? ''}`, '', a.note);
+    out.push('', `### ${labels.get(a.turnId) ?? '?'}: ${t?.prompt ?? ''}`, '');
+    if (a.score != null) out.push(`**${grade(a.score)}**`, '');
+    out.push(a.note);
     for (const q of a.quotes) out.push(`> "${q}"`);
+    if (a.good) out.push('', `**What went well:** ${a.good}`);
+    if (a.improve) out.push('', `**What to change:** ${a.improve}`);
+    if (a.say) out.push('', `**Try saying it like this:** "${a.say}"`);
     out.push('', measuresLine(a.measures));
     if (a.measures.rambling.flagged && a.measures.rambling.reason) out.push(`Rambling: ${a.measures.rambling.reason}`);
-    if (t?.answer?.timedOut) out.push('(This answer hit the 3:00 limit and was submitted automatically.)');
+    if (t?.answer?.timedOut) out.push('(This answer hit the time limit and was submitted automatically.)');
   }
   out.push('', `_${report.analyzer} · ${report.model ?? 'no model'} · ${report.promptVersion}_`);
   return out.join('\n');

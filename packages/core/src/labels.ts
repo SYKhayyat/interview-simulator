@@ -1,4 +1,4 @@
-import type { Turn } from './types.ts';
+import type { AnswerFeedback, InterviewMode, Turn } from './types.ts';
 
 /** Human labels for turns: "Q2", "Q2 · follow-up 1". Shared by the web report, CLI and MCP server. */
 export function turnLabels(turns: Turn[]): Map<string, string> {
@@ -9,4 +9,23 @@ export function turnLabels(turns: Turn[]): Map<string, string> {
     m.set(t.id, `Q${t.mainIndex + 1}${t.kind === 'follow_up' ? ` · follow-up ${follow}` : ''}`);
   }
   return m;
+}
+
+export const modeLabel = (m: InterviewMode) => (m === 'interview' ? 'Interview mode' : 'Practice mode');
+export const questionCount = (n: number) => `${n} question${n === 1 ? '' : 's'}`;
+
+export type GradeLevel = 'strong' | 'almost' | 'work';
+export interface GradeWords { level: GradeLevel; label: string }
+
+/** A 1–5 score in words. */
+export function gradeWords(score: number): GradeWords {
+  if (score >= 4) return { level: 'strong', label: 'Strong' };
+  if (score >= 2.5) return { level: 'almost', label: 'Almost there' };
+  return { level: 'work', label: 'Needs work' };
+}
+
+/** The whole interview's score: the average of its answers, to one decimal. Null when none was scored. */
+export function overallScore(answers: Pick<AnswerFeedback, 'score'>[]): number | null {
+  const scores = answers.map((a) => a.score).filter((x): x is number => typeof x === 'number');
+  return scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null;
 }

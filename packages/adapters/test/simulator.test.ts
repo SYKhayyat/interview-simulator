@@ -95,11 +95,69 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect(await code(sim.rate(a, interview.id, { score: 9 }))).toBe('invalid');
   });
 
-  it('enforces 3 a day, failed ones do not count, staff are exempt, the limit resets at NY midnight', async () => {
+  it('runs the chosen number of questions and stores the mode', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    let { interview, turn } = await sim.start(a, { mode: 'interview', questions: 2 });
+    for (let next: typeof turn | null = turn; next;) next = (await sim.answer(a, interview.id, { turnId: next.id, text: ANSWER })).next;
+    expect(new Set((await repo.listTurns(interview.id)).map((t) => t.mainIndex)).size).toBe(2);
+    expect(await repo.getInterview(interview.id)).toMatchObject({ mode: 'interview', questions: 2, status: 'completed' });
+    expect(await sim.capStatus(a)).toMatchObject({ used: 2, held: 0, remaining: 8 });
+  });
+
+  it('defaults to practice, and refuses a bad count or mode', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    for (const questions of [0, 11, 2.5, NaN]) expect(await code(sim.start(a, { questions }))).toBe('invalid');
+    expect(await code(sim.start(a, { mode: 'exam' as never }))).toBe('invalid');
+    expect((await sim.start(a, {})).interview).toMatchObject({ mode: 'practice', questions: 3 });
+  });
+
+  it('an unfinished interview holds its questions; ending early charges only those asked', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await sim.start(a, { questions: 8 });
+    expect((await sim.capStatus(a)).remaining).toBe(2);
+    expect(await code(sim.start(a, { questions: 3 }))).toBe('daily_cap');
+    await sim.end(a, interview.id);
+    expect(await sim.capStatus(a)).toMatchObject({ used: 1, held: 0, remaining: 9 });
+    expect(await code(sim.start(a, { questions: 9 }))).toBe('ok');
+  });
+
+  it('an abandoned interview gives its held questions back, but a paused one is not abandoned', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const { interview, turn } = await sim.start(a, { questions: 8 });
+    for (let i = 0; i < 4; i++) {
+      clock.advance(10 * 60_000);
+      await sim.event(a, interview.id, { type: 'answer_paused', turnId: turn.id });
+    }
+    expect(await code(sim.start(a, { questions: 5 }))).toBe('daily_cap');
+    expect((await repo.getInterview(interview.id))!.status).toBe('in_progress');
+    // Staff looking in does not keep it alive.
+    const ta = await user(sim, 'ta@example.edu');
+    clock.advance(10 * 60_000);
+    await sim.event(ta, interview.id, { type: 'answer_paused' });
+    clock.advance(6 * 60_000);
+    expect(await code(sim.start(a, { questions: 5 }))).toBe('ok');
+  });
+
+  it('each answer in the report has a score, what went well, what to change and how to say it', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    for (const fb of (await sim.report(a, interview.id)).answers) {
+      expect(fb.score).toBeGreaterThanOrEqual(1);
+      expect(fb.score).toBeLessThanOrEqual(5);
+      for (const part of [fb.good, fb.improve, fb.say]) expect(part).toBeTruthy();
+    }
+  });
+
+  it('enforces 10 questions a day, failed ones do not count, staff are exempt, the limit resets at NY midnight', async () => {
     const { sim, clock } = setup();
     const a = await user(sim);
-    for (let i = 0; i < 3; i++) await sim.start(a, {});
-    expect(await code(sim.start(a, {}))).toBe('daily_cap');
+    for (const questions of [3, 3, 4]) await sim.start(a, { questions });
+    expect(await code(sim.start(a, { questions: 1 }))).toBe('daily_cap');
     expect((await sim.capStatus(a)).remaining).toBe(0);
     const ta = await user(sim, 'ta@example.edu');
     for (let i = 0; i < 5; i++) await sim.start(ta, {});
@@ -211,7 +269,7 @@ describe('Simulator under parallel requests', () => {
     overrides: { repo, interviewer: new LlmInterviewer(new MockLlm({ delayMs: ms })) },
   }).sim;
 
-  it('six parallel starts at a cap of 3 create exactly 3 interviews', async () => {
+  it('six parallel starts of 3 questions at a cap of 10 create exactly 3 interviews', async () => {
     const { sim, repo } = setup();
     const a = await user(sim);
     const results = await Promise.all(Array.from({ length: 6 }, () => code(sim.start(a, {}))));

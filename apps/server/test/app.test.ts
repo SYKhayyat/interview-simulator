@@ -52,7 +52,7 @@ describe('HTTP API', () => {
     await c.call('POST', '/api/notice');
     const started = await c.call('POST', '/api/interviews', { targetRole: 'Data analyst', length: 'short' });
     expect(started.status).toBe(201);
-    expect(started.body.cap.remaining).toBe(2);
+    expect(started.body.cap.remaining).toBe(7);
     const id = started.body.interview.id;
     let turn = started.body.turn;
     while (turn) {

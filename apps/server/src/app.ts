@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewLength, type RerunKind, type Repository, type Simulator, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -247,7 +247,7 @@ export function createApp(d: AppDeps) {
   api.post('/notice', async (c) => c.json({ account: await d.sim.acceptNotice(me(c)) }));
 
   api.post('/interviews', async (c) => {
-    const body = await c.req.json<{ targetRole?: string; length?: InterviewLength }>().catch(() => ({} as { targetRole?: string; length?: InterviewLength }));
+    const body = await c.req.json<StartOptions>().catch((): StartOptions => ({}));
     const role = String(body.targetRole ?? '');
     // Every role typed while dev mode exists is a guess, counted before comparing.
     const dev = await tryUnlock(c, role);

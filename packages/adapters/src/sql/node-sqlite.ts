@@ -26,8 +26,11 @@ export class NodeSqliteDriver implements SqlDriver {
       throw e;
     }
   }
-  /** Applies every migration file's SQL (they are idempotent). */
+  /** Applies every migration file's SQL, on every start: they are idempotent once columns that exist are left out. */
   migrate(sqlFiles: string[]) {
-    for (const sql of sqlFiles) this.db.exec(sql);
+    for (const sql of sqlFiles) {
+      this.db.exec(sql.replace(/ALTER TABLE (\w+) ADD COLUMN (\w+)[^;]*;/g, (statement, table: string, column: string) =>
+        (this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column) ? '' : statement)));
+    }
   }
 }

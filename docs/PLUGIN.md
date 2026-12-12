@@ -15,7 +15,7 @@ The CLI and the MCP server use the same env files as the server: they read `.env
 ## CLI
 
 ```sh
-npm run cli -- interview --role "Data analyst" --length short
+npm run cli -- interview --role "Data analyst" --questions 3
 npm run cli -- history
 npm run cli -- report <id>            # Markdown; --json for raw, --again to regenerate
 npm run cli -- replay <id> [--save]   # rerun the analyzer, compare with the stored report
@@ -35,10 +35,10 @@ Tools:
 
 | Tool | Input | Does |
 |---|---|---|
-| `start_interview` | `role?`, `length?` (`short`/`standard`) | starts one, returns the first question and its `turn_id` |
+| `start_interview` | `role?`, `questions?` (1–10, default 3) | starts one, returns the first question and its `turn_id` |
 | `answer_question` | `interview_id`, `turn_id`, `answer` | submits the user's own words; returns the next question or "done" |
 | `end_interview` | `interview_id` | stops early; answered questions still get feedback |
-| `get_report` | `interview_id`, `regenerate?` | Markdown report (top 3 fixes, quotes, measures) |
+| `get_report` | `interview_id`, `regenerate?` | Markdown report (scores, top 3 fixes, what went well and what to change, quotes, measures) |
 | `list_interviews` | — | newest first |
 | `replay_report` | `interview_id`, `save?` | reruns the analyzer next to the stored report |
 
@@ -66,7 +66,7 @@ The tool descriptions tell the agent to pass questions to the user exactly as wr
 claude mcp add interview-simulator -- npx tsx /path/to/interview-simulator/apps/agent/src/mcp.ts
 ```
 
-Then ask: *"Give me a short mock interview for a backend role."*
+Then ask: *"Give me a 3-question mock interview for a backend role."*
 
 ## REST API
 
@@ -76,9 +76,9 @@ Every route is under `/api` and needs the session cookie (`isim_session`) from s
 |---|---|---|
 | POST | `/auth/dev` | `{ email, name }`, only when `AUTH_DEV=1` |
 | GET | `/auth/google` | starts Google sign-in |
-| GET | `/api/me` | account, today's cap, client config |
+| GET | `/api/me` | account, today's question limit, client config |
 | POST | `/api/notice` | accept the recording notice (needed once before starting) |
-| POST | `/api/interviews` | `{ targetRole?, length? }` → `{ interview, turn, cap }` |
+| POST | `/api/interviews` | `{ targetRole?, mode?, questions? }` (`mode`: `practice` or `interview`; `questions`: 1–10) → `{ interview, turn, cap }` |
 | GET | `/api/interviews` | your history |
 | GET / DELETE | `/api/interviews/:id` | view / delete |
 | POST | `/api/interviews/:id/answer` | multipart: `turnId`, and either `audio` (a file) or `text`; optional `recordingMs`, `timedOut` |
@@ -94,7 +94,7 @@ Every route is under `/api` and needs the session cookie (`isim_session`) from s
 B=http://localhost:8787; H='x-requested-with: isim'
 curl -c j -H "$H" -H 'content-type: application/json' -d '{"email":"me@example.com","name":"Me"}' $B/auth/dev
 curl -b j -H "$H" -X POST $B/api/notice
-curl -b j -H "$H" -H 'content-type: application/json' -d '{"length":"short"}' $B/api/interviews
+curl -b j -H "$H" -H 'content-type: application/json' -d '{"mode":"practice","questions":3}' $B/api/interviews
 curl -b j -H "$H" -F turnId=<turn id> -F text='My answer…' $B/api/interviews/<id>/answer
 ```
 
@@ -106,7 +106,7 @@ import { createNodeSimulator } from '@isim/adapters/node';
 const { sim } = createNodeSimulator({ env: process.env, db: ':memory:' });
 const account = await sim.signIn({ subject: 'my-app:42', email: 'a@b.c', name: 'A' });
 await sim.acceptNotice(account);
-const { interview, turn } = await sim.start(account, { length: 'short' });
+const { interview, turn } = await sim.start(account, { questions: 3 });
 // sim.answer(account, interview.id, { turnId: turn.id, text }) … sim.report(account, interview.id)
 ```
 

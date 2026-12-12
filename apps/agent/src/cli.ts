@@ -3,14 +3,14 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { DomainError, type Turn } from '@isim/core';
+import { DEFAULT_QUESTIONS, DomainError, MAIN_QUESTIONS, MAX_QUESTIONS, questionCount, type Turn } from '@isim/core';
 import { openLocal } from './local.ts';
 import { interviewLine, renderReport } from './format.ts';
 import { evaluate, parseTraces, summarize } from './eval.ts';
 
 const HELP = `isim — AI Interview Simulator, terminal edition
 
-  isim interview [--role "Backend engineer"] [--length short|standard]
+  isim interview [--role "Backend engineer"] [--questions 1-10]
       Text interview. Finish an answer with an empty line; type /end to stop early.
   isim history                      Your interviews.
   isim report <id> [--json] [--again]
@@ -25,7 +25,7 @@ Data lives in DATA_DIR (default apps/server/data), shared with \`npm run dev\`.`
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    role: { type: 'string' }, length: { type: 'string' }, json: { type: 'boolean' },
+    role: { type: 'string' }, length: { type: 'string' }, questions: { type: 'string' }, json: { type: 'boolean' },
     again: { type: 'boolean' }, save: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   },
 });
@@ -90,9 +90,11 @@ async function interview(sim: Awaited<ReturnType<typeof openLocal>>['sim'], acco
   };
   const ask = async (q: string) => (await read(q)).replace('/end', '').trim();
   const role = values.role ?? (await ask('Target role (optional): '));
-  const length = (values.length ?? (await ask('Length — short or standard? [short]: '))) === 'standard' ? 'standard' : 'short';
-  let { interview, turn } = await sim.start(account, { targetRole: role, length });
-  console.log(`\nInterview ${interview.id} (${length}, ${interviewer}). Empty line = done answering, /end = stop.\n`);
+  // --length short|standard is the older way to say 3 or 5 questions.
+  const asked = values.questions ?? (values.length ? String(MAIN_QUESTIONS[values.length === 'standard' ? 'standard' : 'short'])
+    : (await ask(`How many questions, 1 to ${MAX_QUESTIONS}? [${DEFAULT_QUESTIONS}]: `)) || String(DEFAULT_QUESTIONS));
+  let { interview, turn } = await sim.start(account, { targetRole: role, questions: Number(asked) });
+  console.log(`\nInterview ${interview.id} (${questionCount(interview.questions)}, ${interviewer}). Empty line = done answering, /end = stop.\n`);
   let current: Turn | null = turn;
   try {
     while (current) {

@@ -3,13 +3,30 @@ export function Help() {
     <div class="card prose">
       <h1>How it works</h1>
       <ol>
-        <li><strong>Set up.</strong> Optionally type the role you're preparing for, pick Short (3 questions) or Standard (5), and test your microphone.</li>
-        <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. Each answer can run up to 3 minutes, and you get a warning at 2:30.</li>
+        <li><strong>Set up.</strong> Optionally type the role you're preparing for, choose a mode and how many questions you want (1 to 10), and test your microphone.</li>
+        <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. Each answer can run up to 3 minutes, and you get a warning 30 seconds before the end.</li>
         <li><strong>Follow-ups.</strong> After each answer the interviewer asks one or two follow-ups about something you actually said.</li>
-        <li><strong>Report.</strong> When the interview ends you get the top 3 things to fix, a note on each answer with a quote from what you said, and four measures.</li>
+        <li><strong>Report.</strong> When the interview ends you get an overall score, the top 3 things to work on, and for each answer: what went well, what to change, and a way to say it. Open <em>Details</em> under an answer for the measurements and the recording.</li>
       </ol>
 
-      <h2>The four measures</h2>
+      <h2>Practice or Interview?</h2>
+      <p><strong>Practice</strong> is for learning at your own pace. <strong>Interview</strong> is like the real thing. The questions and the report are the same kind in both.</p>
+      <table class="table">
+        <thead><tr><th></th><th>Practice</th><th>Interview</th></tr></thead>
+        <tbody>
+          <tr><td>The question</td><td>You see it and hear it</td><td>You only hear it</td></tr>
+          <tr><td>Skip the reading</td><td>Yes</td><td>No</td></tr>
+          <tr><td>Pause your answer</td><td>Yes, as long as you like; the clock stops</td><td>No</td></tr>
+          <tr><td>Hear the question again</td><td>It stays on screen</td><td>Once per question</td></tr>
+          <tr><td>Timer and live transcript</td><td>Shown; you can hide either one</td><td>Hidden, with a warning 30 seconds before the end</td></tr>
+          <tr><td>Question count</td><td>Shown</td><td>Hidden</td></tr>
+        </tbody>
+      </table>
+
+      <h2>The scores</h2>
+      <p>Each answer gets a score out of 5: <strong>Strong</strong> is 4 or more, <strong>Almost there</strong> is 2.5 up to 4, and <strong>Needs work</strong> is below that. The overall score is the average of your answers.</p>
+
+      <h2>The four main measures</h2>
       <table class="table">
         <thead><tr><th>Measure</th><th>What it is</th><th>Flagged when</th></tr></thead>
         <tbody>
@@ -22,7 +39,7 @@ export function Help() {
 
       <h2>Tips</h2>
       <ul>
-        <li>Use the STAR shape: Situation, Task, Action, Result. End on the result.</li>
+        <li>Tell it as a story: what was going on, what you had to do, what you did, and how it turned out. End on how it turned out.</li>
         <li>Name specifics (numbers, names, tools). The follow-ups will dig into them.</li>
         <li>A quiet room and a headset give the best transcript.</li>
       </ul>
@@ -32,7 +49,7 @@ export function Help() {
 
       <h2>Browsers</h2>
       <p>Works in current Chrome, Edge, Safari and Firefox on laptops and phones. The live transcript preview needs Chrome, Edge or Safari on a laptop; without it your answer is still recorded and transcribed.</p>
-      <p class="muted small">You can start 3 interviews a day. An interview that fails because of our AI services doesn't count.</p>
+      <p class="muted small">You get 10 questions a day, split over as many interviews as you like. Follow-ups don't count. If you end an interview early, only the questions you were asked count. While an interview is unfinished, its remaining questions are kept for it. An interview that fails because of our AI services doesn't count.</p>
     </div>
   );
 }

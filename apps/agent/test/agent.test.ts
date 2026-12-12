@@ -22,7 +22,7 @@ describe('agent', () => {
     expect(interview.status).toBe('completed');
     const report = await sim.report(account, interview.id);
     const md = renderReport((await sim.view(account, interview.id)).turns, report);
-    expect(md).toContain('## Top fixes');
+    expect(md).toContain('## Work on these next');
     expect(md).toContain('### Q1:');
     expect(md).toContain('· follow-up 1');
   });

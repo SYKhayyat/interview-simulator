@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type AnswerFeedback, type Measures, turnLabels } from '@isim/core';
+import type { AnswerFeedback, Measures } from '@isim/core';
+import { gradeWords, modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { api, ApiError, isStaff, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Tile } from '../components.tsx';
 import { PitchAndSpeed } from './prosody.tsx';
@@ -56,6 +57,7 @@ export function ReportScreen(props: { id: string }) {
   const answered = turns.filter((t) => t.answer);
   const owner = interview.ownerId === me.account.id;
   const labels = turnLabels(turns);
+  const overall = report?.status === 'ready' ? overallScore(report.answers) : null;
 
   return (
     <div class="report">
@@ -63,7 +65,7 @@ export function ReportScreen(props: { id: string }) {
         <div>
           <h1>Interview report</h1>
           <p class="muted">
-            {dateTime(interview.startedAt)} · {interview.targetRole ?? 'No target role'} · {interview.length === 'short' ? 'Short' : 'Standard'} ·{' '}
+            {dateTime(interview.startedAt)} · {interview.targetRole ?? 'No target role'} · {modeLabel(interview.mode)}, {questionCount(interview.questions)} ·{' '}
             <span class={`status status-${interview.status}`}>{STATUS_LABEL[interview.status]}</span>
             {interview.deletedByUser && <span class="status status-deleted">Removed by user</span>}
           </p>
@@ -84,7 +86,7 @@ export function ReportScreen(props: { id: string }) {
       {rl.kind === 'generating' && (
         <div class="card center-block" role="status">
           <Spinner /> Writing your report… {Math.round((Date.now() - rl.since) / 1000)} s
-          <p class="muted small">This usually takes 10–30 seconds.</p>
+          <p class="muted small">This usually takes under a minute, and longer after many questions.</p>
         </div>
       )}
       {rl.kind === 'error' && (
@@ -93,15 +95,16 @@ export function ReportScreen(props: { id: string }) {
 
       {report?.status === 'ready' && rl.kind !== 'generating' && (
         <>
-          {report.verdict && (
+          {(report.verdict || overall !== null) && (
             <section class="card verdict">
-              <h2>Overall</h2>
-              <p>{report.verdict}</p>
+              <h2>How you did</h2>
+              {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
+              {report.verdict && <p>{report.verdict}</p>}
             </section>
           )}
 
           <section class="card fixes">
-            <h2>Top 3 things to fix</h2>
+            <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
             <ol>
               {report.fixes.map((f, n) => (
                 <li key={`${f.turnId}-${n}`}><a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}</li>
@@ -111,7 +114,7 @@ export function ReportScreen(props: { id: string }) {
 
           {report.sample && (
             <section class="card sample">
-              <h2>A stronger way to answer <a href={`#a-${report.sample.turnId}`} class="fix-ref">{labels.get(report.sample.turnId) ?? 'Answer'}</a></h2>
+              <h2>Example of a strong answer to <a href={`#a-${report.sample.turnId}`} class="fix-ref">{labels.get(report.sample.turnId) ?? 'Answer'}</a></h2>
               <blockquote>{report.sample.text}</blockquote>
               <p class="small muted">Replace anything in [brackets] with your own real details.</p>
             </section>
@@ -150,24 +153,41 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
       <summary>
         <span class="answer-label">{props.label}</span>
         <span class="answer-q">{turn.prompt}</span>
-        {m && <Flags m={m} />}
+        {fb?.score != null && <Grade score={fb.score} />}
       </summary>
       {fb && (
         <div class="note">
           <p>{fb.note}</p>
+          {fb.quotes.length > 0 && <p class="small muted quote-intro">You said:</p>}
           {fb.quotes.map((q, n) => <blockquote key={n}>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}”</blockquote>)}
+          {fb.good && <div class="tip tip-good"><h3>What went well</h3><p>{fb.good}</p></div>}
+          {fb.improve && <div class="tip tip-improve"><h3>What to change</h3><p>{fb.improve}</p></div>}
+          {fb.say && (
+            <div class="tip tip-say"><h3>Try saying it like this</h3><p>“{fb.say}”</p>
+              {fb.say.includes('[') && <p class="small muted">Put your own details where you see [brackets].</p>}</div>
+          )}
         </div>
       )}
-      {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
-      {a.timedOut && <p class="small muted">This answer reached the 3:00 limit and was sent automatically.</p>}
-      {a.audioKey && <audio ref={audio} controls preload="none" src={api.audioUrl(props.interviewId, turn.id)} class="audio" />}
-      {a.audioKey && a.words.length > 0 && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
-      <details class="transcript-details">
-        <summary>Transcript</summary>
-        <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
+      {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
+      <details class="answer-details">
+        <summary>Details: {a.audioKey ? 'recording, ' : ''}{m ? 'measurements, ' : ''}transcript</summary>
+        {m && <Flags m={m} />}
+        {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
+        {a.audioKey && <audio ref={audio} controls preload="none" src={api.audioUrl(props.interviewId, turn.id)} class="audio" />}
+        {a.audioKey && a.words.length > 0 && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
+        <details class="transcript-details">
+          <summary>Transcript</summary>
+          <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
+        </details>
       </details>
     </details>
   );
+}
+
+/** "Almost there · 3 / 5". The words carry the meaning, so color is only an extra. */
+function Grade(props: { score: number }) {
+  const g = gradeWords(props.score);
+  return <span class={`grade grade-${g.level}`}>{g.label} <span class="grade-score">{props.score} / 5</span></span>;
 }
 
 function Flags(props: { m: Measures }) {

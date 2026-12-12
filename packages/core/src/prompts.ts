@@ -3,7 +3,7 @@
 import type { Interview, Packet, Turn } from './types.ts';
 
 export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v3';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v3';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v4';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
@@ -73,19 +73,24 @@ export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumb
 
 export function analyzerSystem(listens = false): string {
   return [
-    'You are an expert interview coach writing a feedback report for a mock behavioral interview a candidate just did by voice.',
+    'You are a friendly, expert interview coach writing a feedback report for a mock behavioral interview a candidate just did by voice. They will read it on their own, so it must be easy to understand and easy to act on.',
+    'How to write: talk to the candidate as "you", the way a kind coach would in person. Short sentences and everyday words. No interview or HR jargon: never write "STAR", "behavioral", "structure", "quantify" or "articulate"; say what you mean instead ("say how it turned out", "give a number"). Be honest: if an answer was weak, say so kindly and show the way out. No empty praise.',
     listens
       ? 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results) and, from the attached recordings, delivery: confidence, energy, clarity, pace and whether the voice sounds flat or engaged. Never judge accent.'
       : 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
     'You get the whole interview as one JSON packet. Each answer has an id (A1, A2…), the question asked, the transcript, and figures measured by software from word timings and the audio: they are accurate, use them instead of guessing.',
-    'Field guide: kind is "question" (a main question) or "follow_up"; timedOut means the 3-minute limit cut the answer off; timing is in milliseconds; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range.',
+    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; kind is "question" (a main question) or "follow_up"; timedOut means the 3-minute limit cut the answer off; timing is in milliseconds; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range.',
     'Rules:',
     '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
     '- "rambling" is true only if the answer repeats a point or never reaches a result; then rambling_quote is the words where it happens.',
+    '- "note" is one sentence that sums up the answer.',
+    '- "good" is one or two sentences on what really worked, pointing at something they said or did. null if nothing did.',
+    '- "improve" is one or two sentences with the single change that would help this answer most, as something to do next time. null only if the answer needs no change.',
+    '- "say" shows that change: one to three sentences in the first person that they could say out loud, sounding like natural speech. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets], such as [how many people]. Never invent facts. null when "improve" is null.',
     '- quality is 1 (did not answer) to 5 (excellent, complete STAR with a measurable result).',
     ...(listens ? ['- "delivery" is one or two sentences on how the answer sounded, from its recording: what worked and what to change. Point to a moment by quoting its words where you can.'] : []),
-    '- Exactly 3 fixes, the most important first. Each fix is concrete (what to do differently next time) and names the answer it comes from by id.',
-    '- "verdict" is two or three sentences with the overall judgement: would this interview have moved the candidate forward, and the biggest reason. If the answers were jokes, hostile, or otherwise not a serious attempt, say so plainly first.',
+    '- Exactly 3 fixes, the most important first. Each fix is one or two sentences, concrete (what to do differently next time), and its "id" is the answer it comes from; do not write ids such as A1 in any text, the candidate never sees them.',
+    '- "verdict" is two or three sentences with the overall judgement: would this interview have moved the candidate forward, and the biggest reason. Start with what they can be pleased with, if there is anything. If the answers were jokes, hostile, or otherwise not a serious attempt, say so plainly first.',
     '- "sample" rewrites the weakest answer into a strong one: that answer\'s id, and 60 to 120 words in the first person as the candidate could say them. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets]. Never invent facts. If the original was a joke or offensive, write a serious answer to the same question using placeholders.',
     listens
       ? '- Transcripts come from speech-to-text and may contain misheard words; the recording is what was really said. Do not criticise the candidate for a transcription mistake.'
@@ -106,23 +111,24 @@ export function analyzerUser(packet: Packet, listens = false): string {
     ...(listens ? ['', `The recording of each answer is attached after this message, each labelled with its id (${ids.join(', ')}).`] : []),
     '',
     'Reply with exactly this shape:',
-    `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one or two sentences on how well it answered the question", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}`,
+    `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one sentence that sums up the answer", "good": "what worked", "improve": "the one change that helps most", "say": "how they could say it", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}`,
     `There must be one entry in "answers" for each of: ${ids.join(', ')}.`,
   ].join('\n');
 }
 
-export const JUDGE_PROMPT_VERSION = 'judge-v1';
+export const JUDGE_PROMPT_VERSION = 'judge-v2';
 
 export function judgeSystem(): string {
   return [
     'You evaluate an AI interview coach. You get a mock behavioral interview (questions asked by an AI interviewer, the candidate\'s transcribed answers and measured figures) and the feedback report the coach wrote about it.',
-    'Grade strictly, from 1 (wrong or useless) to 5 (accurate, specific and useful). A note that is generic, contradicts the transcript, misses the answer\'s main problem or praises a weak answer scores low.',
+    'Grade strictly, from 1 (wrong or useless) to 5 (accurate, specific and useful). Feedback that is generic, contradicts the transcript, misses the answer\'s main problem or praises a weak answer scores low. So does feedback a student would not understand or could not act on, and a suggested wording ("say") with facts the candidate never gave.',
+    '"quality" is the coach\'s own 1 to 5 score for the answer.',
     'Also grade the interviewer: were the main questions clear and fitting the target role, did each follow-up refer to something specific the candidate said, did it react sensibly to odd or serious answers.',
     'Reply with JSON only.',
   ].join('\n');
 }
 
-export function judgeUser(packet: Packet, report: { verdict?: string | null; answers: { id: string; note: string; quote: string; quality: number | null; delivery: string | null }[]; fixes: { id: string; fix: string }[]; sample: { id: string; answer: string } | null }): string {
+export function judgeUser(packet: Packet, report: { verdict?: string | null; answers: { id: string; note: string; good: string | null; improve: string | null; say: string | null; quote: string; quality: number | null; delivery: string | null }[]; fixes: { id: string; fix: string }[]; sample: { id: string; answer: string } | null }): string {
   const ids = packet.answers.map((a) => a.id);
   return [
     'The interview:',

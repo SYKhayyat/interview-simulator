@@ -20,7 +20,7 @@ export class LlmJudge implements JudgeStrategy {
     const shown = {
       verdict: report.verdict ?? null,
       answers: report.answers.map((a) => ({
-        id: byTurn.get(a.turnId) ?? a.turnId, note: a.note, quote: a.quotes[0] ?? '',
+        id: byTurn.get(a.turnId) ?? a.turnId, note: a.note, good: a.good ?? null, improve: a.improve ?? null, say: a.say ?? null, quote: a.quotes[0] ?? '',
         quality: report.quality?.[a.turnId] ?? null, delivery: a.delivery ?? null,
       })),
       fixes: report.fixes.map((f) => ({ id: byTurn.get(f.turnId) ?? f.turnId, fix: f.text })),
@@ -28,7 +28,7 @@ export class LlmJudge implements JudgeStrategy {
     };
     const res = await this.llm.complete({
       system: judgeSystem(), messages: [{ role: 'user', content: judgeUser(packet, shown) }],
-      json: true, maxTokens: 2000, temperature: 0, signal,
+      json: true, maxTokens: Math.max(2000, 800 + 130 * packet.answers.length), temperature: 0, signal,
       meta: { step: 'eval', interviewId, promptVersion: this.promptVersion },
     });
     let raw: Record<string, unknown>;

@@ -6,7 +6,12 @@
 //      └───────────── next turn ────────┴── nothing heard (repeat) ──┤
 //                                                                    ▼
 //                                                  finished │ failed
+//
+// Practice mode can pause while listening. Interview mode cannot, and never
+// shows the question; it can hear each question once more instead. Both hold
+// the recording, so neither the wait nor the repeated question is in the answer.
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
+import { duration } from '../lib/format.ts';
 import { LiveTranscript, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
 
 export type Phase = 'speaking' | 'listening' | 'uploading' | 'finished' | 'failed';
@@ -25,7 +30,18 @@ export interface InterviewState {
   notice: string | null;
   error: string | null;
   confirmingEnd: boolean;
+  /** The answer is on hold (practice mode). */
+  paused: boolean;
+  /** The question is being read again (interview mode, once per question). */
+  repeating: boolean;
+  repeatUsed: boolean;
+  /** Whether the question's text is on screen. */
+  showQuestion: boolean;
 }
+
+/** While paused, tell the server we are still here (it reads 15 idle minutes as ended), for up to an hour. */
+const PAUSE_PING_MS = 5 * 60_000;
+const PAUSE_PINGS = 12;
 
 type Listener = (s: InterviewState) => void;
 
@@ -41,6 +57,7 @@ export class InterviewController {
   private recorder = new Recorder();
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private pausePing: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
   /** Set by end(): replies to an answer still in flight must not move the screen on. */
   private ending = false;
@@ -49,6 +66,7 @@ export class InterviewController {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, notice: null, error: null, confirmingEnd: false,
+      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice',
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }));
   }
@@ -68,20 +86,77 @@ export class InterviewController {
     api.event(this.state.interview.id, type, this.state.turn.id, data);
   }
 
-  /** Ask the current turn: show it, speak it, then listen. */
+  private get practice(): boolean { return this.state.interview.mode === 'practice'; }
+
+  private speakQuestion(): Promise<{ ok: boolean }> {
+    const { prompt } = this.state.turn;
+    return speak(prompt, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(prompt) } : {});
+  }
+
+  /** Ask the current turn: show it (practice mode), speak it, then listen. */
   async ask(): Promise<void> {
     const { turn } = this.state;
-    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null });
+    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice });
     this.event('question_shown');
-    const { ok } = await speak(turn.prompt, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(turn.prompt) } : {});
+    const { ok } = await this.speakQuestion();
     if (this.disposed || this.state.turn.id !== turn.id) return;
+    // end() stops the voice, which resolves the wait above.
+    if (this.ending) return;
     this.event(ok ? 'question_spoken' : 'tts_error');
+    if (!ok) this.showUnspoken();
     await this.listen();
   }
 
-  /** Skip the spoken question (the text is on screen). */
+  /** Interview mode hides the question, but one that could not be read aloud has to be seen. */
+  private showUnspoken(): void {
+    if (!this.state.showQuestion) this.set({ showQuestion: true, notice: 'The voice did not work, so here is the question in writing.' });
+  }
+
+  /** Put the answer on hold (practice mode). */
+  pause(): void {
+    if (!this.practice || this.state.phase !== 'listening' || this.state.paused) return;
+    this.recorder.pause();
+    this.live.stop();
+    this.event('answer_paused', { ms: Math.round(this.recorder.elapsedMs) });
+    this.set({ paused: true, elapsedMs: this.recorder.elapsedMs });
+    let pings = 0;
+    this.pausePing = setInterval(() => {
+      if (++pings > PAUSE_PINGS) this.stopPing();
+      else this.event('answer_paused', { still: true });
+    }, PAUSE_PING_MS);
+  }
+
+  private stopPing(): void {
+    if (this.pausePing) clearInterval(this.pausePing);
+    this.pausePing = null;
+  }
+
+  resume(): void {
+    if (this.state.phase !== 'listening' || !this.state.paused) return;
+    this.stopPing();
+    this.recorder.resume();
+    if (this.state.liveAvailable) this.live.start(true);
+    this.event('answer_resumed');
+    this.set({ paused: false });
+  }
+
+  /** "Could you repeat that?": reads the question once more (interview mode). */
+  async repeat(): Promise<void> {
+    const { turn, phase, repeatUsed } = this.state;
+    if (this.practice || phase !== 'listening' || repeatUsed) return;
+    this.recorder.pause();
+    this.set({ repeating: true, repeatUsed: true });
+    this.event('question_repeated');
+    const { ok } = await this.speakQuestion();
+    if (this.disposed || this.ending || this.state.turn.id !== turn.id || this.state.phase !== 'listening') return;
+    if (!ok) this.showUnspoken();
+    this.recorder.resume();
+    this.set({ repeating: false });
+  }
+
+  /** Skip the spoken question (practice mode, where its text is on screen). */
   skipSpeaking(): void {
-    stopSpeaking();
+    if (this.practice) stopSpeaking();
   }
 
   private async listen(): Promise<void> {
@@ -94,14 +169,16 @@ export class InterviewController {
       this.set({ phase: 'failed', error: `${msg} Allow microphone access for this site, then reload the page to continue this interview.` });
       return;
     }
+    if (this.ending || this.disposed) return;
     this.recorder.start(s);
-    const liveOn = this.deps.liveTranscript && this.live.start();
+    const liveOn = this.practice && this.deps.liveTranscript && this.live.start();
     this.set({ phase: 'listening', liveAvailable: liveOn, live: '' });
     this.event('recording_started');
     this.timer = setInterval(() => this.tick(), 200);
   }
 
   private tick(): void {
+    if (this.state.paused || this.state.repeating) return;
     const ms = this.recorder.elapsedMs;
     const { maxAnswerMs, warnAtMs } = this.deps.config;
     if (!this.state.warned && ms >= warnAtMs) {
@@ -119,15 +196,16 @@ export class InterviewController {
   private stopListening(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.stopPing();
     this.live.stop();
   }
 
   /** Done answering (or the 3:00 limit). */
   async done(timedOut = false): Promise<void> {
-    if (this.state.phase !== 'listening') return;
+    if (this.state.phase !== 'listening' || this.state.repeating) return;
     // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.
-    this.set({ phase: 'uploading', confirmingEnd: false,
-      notice: timedOut ? 'Time is up for this answer (3:00). Sending it now.' : null });
+    this.set({ phase: 'uploading', confirmingEnd: false, paused: false,
+      notice: timedOut ? `Time is up for this answer (${duration(this.deps.config.maxAnswerMs)}). Sending it now.` : null });
     this.stopListening();
     const rec = await this.recorder.stop();
     if (this.ending) return;

@@ -61,6 +61,8 @@ export class MockLlm implements LlmStrategy {
   private report(prompt: string, listened: boolean) {
     const answers = this.packet(prompt).map(({ id, transcript }) => ({
       id, note: 'The answer addresses the question but the result could be more concrete.',
+      good: 'You picked a real situation and said what happened.', improve: 'Finish with how it turned out, with a number if you have one.',
+      say: 'In the end we finished [how early or late], and [what changed because of me].',
       quote: representativeQuote(transcript ?? ''), quality: 3, rambling: false, rambling_quote: null, rambling_reason: null,
       ...(listened ? { delivery: 'Steady pace and clear voice; the ending trails off.' } : {}),
     }));

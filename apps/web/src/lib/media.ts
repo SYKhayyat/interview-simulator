@@ -102,6 +102,9 @@ export class Recorder {
   private rec: MediaRecorder | null = null;
   private chunks: Blob[] = [];
   private startedAt = 0;
+  /** When the current pause began, and the total of the earlier ones. */
+  private pausedAt: number | null = null;
+  private pausedMs = 0;
 
   start(s: MediaStream): void {
     const mime = pickMime();
@@ -110,9 +113,25 @@ export class Recorder {
     this.rec.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
     this.rec.start(1000);
     this.startedAt = performance.now();
+    this.pausedAt = null;
+    this.pausedMs = 0;
   }
 
-  get elapsedMs(): number { return this.rec ? performance.now() - this.startedAt : 0; }
+  /** Recorded time: pauses are neither counted nor in the recording. */
+  get elapsedMs(): number { return this.rec ? (this.pausedAt ?? performance.now()) - this.startedAt - this.pausedMs : 0; }
+
+  pause(): void {
+    if (this.rec?.state !== 'recording') return;
+    this.rec.pause();
+    this.pausedAt = performance.now();
+  }
+
+  resume(): void {
+    if (this.rec?.state !== 'paused' || this.pausedAt === null) return;
+    this.rec.resume();
+    this.pausedMs += performance.now() - this.pausedAt;
+    this.pausedAt = null;
+  }
 
   stop(): Promise<Recording> {
     const rec = this.rec;
@@ -202,15 +221,18 @@ interface SR {
 export class LiveTranscript {
   private sr: SR | null = null;
   private finalText = '';
+  private interim = '';
   private running = false;
 
   constructor(private readonly onText: (text: string) => void) {}
 
-  start(): boolean {
+  /** `keepText` carries on from what was heard before a pause. */
+  start(keepText = false): boolean {
     const w = window as unknown as Record<string, new () => SR>;
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Ctor) return false;
-    this.finalText = '';
+    if (!keepText) this.finalText = '';
+    this.interim = '';
     this.running = true;
     const sr = new Ctor();
     sr.continuous = true;
@@ -223,6 +245,7 @@ export class LiveTranscript {
         if (r.isFinal) this.finalText += `${r[0]!.transcript.trim()} `;
         else interim += r[0]!.transcript;
       }
+      this.interim = interim;
       this.onText((this.finalText + interim).trim());
     };
     sr.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.running = false; };
@@ -234,6 +257,10 @@ export class LiveTranscript {
 
   stop(): void {
     this.running = false;
+    // Aborting drops words that were not final yet; keep them for a resume.
+    if (this.interim) this.finalText += `${this.interim.trim()} `;
+    this.interim = '';
+    if (this.sr) this.sr.onresult = null;
     try { this.sr?.abort(); } catch { /* ignore */ }
     this.sr = null;
   }

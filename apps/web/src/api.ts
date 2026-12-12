@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, DevSettings, Grade, Interview, InterviewLength, Report, Trace, TraceEvent, Turn,
+  Account, AiCall, DevSettings, Grade, Interview, InterviewMode, Report, Trace, TraceEvent, Turn,
 } from '@isim/core';
 
 import type { TeamRow } from '@isim/core/team';
@@ -14,14 +14,15 @@ export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
 export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, Turn };
 
-export interface CapStatus { exempt: boolean; limit: number; used: number; remaining: number; resetsAt: string }
+/** Main questions today: `held` are still to come in an unfinished interview. */
+export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
 export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
 export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
 
 /** How long a request may take before the client gives up (AUDIT 3.6). */
-const TIMEOUT_MS = { default: 30_000, upload: 120_000, report: 150_000, eval: 300_000 } as const;
+const TIMEOUT_MS = { default: 30_000, upload: 120_000, report: 300_000, eval: 300_000 } as const;
 /** Timeline events one page load sends per interview, at most; the server also caps them. */
 const EVENTS_PER_INTERVIEW = 300;
 const eventCounts = new Map<string, number>();
@@ -67,7 +68,7 @@ export const api = {
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
 
   /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole: string; length: InterviewLength }) =>
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),

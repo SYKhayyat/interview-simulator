@@ -80,6 +80,9 @@ export const QUESTION_BANK = [
   'Tell me about a time you took the initiative on something nobody asked you to do.',
   'Describe a situation where you had to learn something new quickly.',
   'Tell me about a time you had to explain something complicated to someone without your background.',
+  'Describe a time you had several things to do at once. How did you decide what came first?',
+  'Tell me about a time you received criticism. What did you do with it?',
+  'Give me an example of a decision you had to make without all the information you wanted.',
 ];
 
 /** Picks the most specific detail of an answer: a number, a name, or a phrase. */

@@ -74,7 +74,7 @@ export function Dev() {
         </fieldset>
 
         <label class="dev-check"><input type="checkbox" checked={s.noCap} onChange={(e) => void save({ noCap: (e.target as HTMLInputElement).checked })} />
-          No daily limit <span class="muted small">(turn off, as a student, to test the 3-a-day cap)</span></label>
+          No daily limit <span class="muted small">(turn off, as a student, to test the questions-a-day limit)</span></label>
         <label class="dev-check"><input type="checkbox" checked={s.skipMicCheck} onChange={(e) => void save({ skipMicCheck: (e.target as HTMLInputElement).checked })} />
           Allow Start without the microphone check</label>
 
@@ -87,9 +87,9 @@ export function Dev() {
           </label>
           <label class="field">
             <span class="field-label">Main questions per interview</span>
-            <input type="number" min={1} max={10} placeholder="3 or 5" value={s.mainQuestions ?? ''}
+            <input type="number" min={1} max={10} placeholder="as chosen" value={s.mainQuestions ?? ''}
               onChange={(e) => void save({ mainQuestions: numberOrNull((e.target as HTMLInputElement).value) })} />
-            <span class="muted small">Empty = 3 (Short) or 5 (Standard). Follow-ups still come.</span>
+            <span class="muted small">Empty = the number picked on the setup screen. Follow-ups still come.</span>
           </label>
           <label class="field">
             <span class="field-label">Make an AI step fail</span>
@@ -121,7 +121,7 @@ export function Dev() {
           <dt>Real role</dt><dd>{info.account.role}</dd>
           <dt>Account id</dt><dd><code>{info.account.id}</code></dd>
           <dt>Notice accepted</dt><dd>{info.account.noticeAcceptedAt ?? 'no'}</dd>
-          <dt>Interviews today</dt><dd>{info.cap.used} of {info.cap.limit}{info.cap.exempt ? ' (no limit now)' : ''}; resets {time(info.cap.resetsAt)}</dd>
+          <dt>Questions today</dt><dd>{info.cap.used} of {info.cap.limit}{info.cap.held > 0 ? `, ${info.cap.held} held` : ''}{info.cap.exempt ? ' (no limit now)' : ''}; resets {time(info.cap.resetsAt)}</dd>
           <dt>Your interviews</dt><dd>{info.counts.mine} (all accounts: {info.counts.interviews} interviews, {info.counts.accounts} accounts)</dd>
         </dl>
       </div>
