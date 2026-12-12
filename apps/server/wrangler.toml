@@ -38,13 +38,14 @@ LLM_REASONING = "none"
 REPORT_PROVIDER = "openrouter"
 REPORT_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 REPORT_REASONING = "low"
-# /eval: the judge is another family than the analyzer it grades; the audio analyzer
-# is the cheapest model that listens (WebM recordings are repackaged as Ogg).
+# /eval: the judge is another family than the analyzer it grades. The audio analyzer
+# is about as strong as the report model, so audio-vs-transcript compares listening,
+# not models; Gemini listens best (WebM recordings are repackaged as Ogg).
 JUDGE_PROVIDER = "openrouter"
 JUDGE_MODEL = "qwen/qwen4-max"
 JUDGE_REASONING = "low"
 EVAL_AUDIO_PROVIDER = "openrouter"
-EVAL_AUDIO_MODEL = "xiaomi/mimo-v2.6-flash"
+EVAL_AUDIO_MODEL = "google/gemini-3.8-flash"
 EVAL_AUDIO_REASONING = "low"
 ANALYZER = "hybrid"
 # Interviewer voice: "deepgram" (uses DEEPGRAM_API_KEY), "openai" (needs OPENAI_API_KEY)

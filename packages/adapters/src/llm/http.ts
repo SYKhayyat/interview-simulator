@@ -29,6 +29,7 @@ export const PRICES: Record<string, [number, number]> = {
   'qwen/qwen4-max': [1.425, 4.275],
   'qwen/qwen3.8-omni-flash': [0.15, 0.47],
   'xiaomi/mimo-v2.6-flash': [0.14, 0.28],
+  'google/gemini-3.8-flash': [0.825, 4.125],
   'z-ai/glm-5.4': [1.4, 4.4],
   'claude-haiku-5-5': [1, 5],
   'claude-sonnet-5-5': [3, 15],
