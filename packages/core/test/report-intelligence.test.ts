@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aggregate } from '../src/aggregate.ts';
+import { boardQuality } from '../src/evals.ts';
 import { deliverySignals, interviewDelivery } from '../src/delivery.ts';
 import type { AnswerFeedback, Measures, ProsodySummary } from '../src/types.ts';
 import { rewriteDelta } from '../src/rewrite.ts';
@@ -88,6 +89,22 @@ describe('aggregate', () => {
     expect(a.medianAnswerLengthMs).toBe(60_000);
     expect(a.fillerCount).toBe(4);
     expect(a.flagged.fillers).toBe(1);
+  });
+});
+
+describe('eval board quality', () => {
+  it('measures judge/human agreement and quote grounding', () => {
+    const board = {
+      interviews: [], setup: {},
+      runs: [
+        { analyzer: 'a', judge: { score: 4 }, review: { overall: 3 }, report: { answers: [{ turnId: 't', quotes: ['the result was good'] }] }, packet: { answers: [{ turnId: 't', transcript: 'so the result was good overall' }] } },
+        { analyzer: 'a', judge: { score: 2 }, review: { overall: 5 }, report: null, packet: null },
+      ],
+    } as unknown as Parameters<typeof boardQuality>[0];
+    const q = boardQuality(board);
+    expect(q.runs).toBe(2);
+    expect(q.agreementPct).toBe(50); // 4 vs 3 agree within 1; 2 vs 5 do not
+    expect(q.groundingPct).toBe(100);
   });
 });
 

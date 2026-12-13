@@ -220,6 +220,18 @@ export interface InterviewAggregate {
   delivery: DeliverySignal[];
 }
 
+/** One point in the History trend chart (idea 14). */
+export interface TrendPoint {
+  id: string;
+  startedAt: string;
+  mode: InterviewMode;
+  score: number | null;
+  fillerPerMinute: number | null;
+  answerLengthMs: number | null;
+  wpm: number | null;
+  timeToStartMs: number | null;
+}
+
 export interface AnswerFeedback {
   turnId: string;
   /** How well it answered the question, in a sentence. */

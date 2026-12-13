@@ -6,7 +6,7 @@ import { isAdmin } from './access.ts';
 import { withTimeout } from './decorators.ts';
 import { DomainError, errorMessage } from './errors.ts';
 import { latestReport } from './latest.ts';
-import { timingFromWords } from './measures.ts';
+import { quoteAppearsIn, timingFromWords } from './measures.ts';
 import { answerIds, buildPacket } from './packet.ts';
 import type { AnalyzerStrategy, BlobStore, Clock, IdGenerator, JudgeStrategy, Repository, RolePolicy, SttStrategy } from './ports.ts';
 import { prosodyOf } from './prosody.ts';
@@ -333,4 +333,62 @@ export class Evals {
 
 function add(a: number | null, b: number | null): number | null {
   return a === null || b === null ? null : Math.round((a + b) * 1e6) / 1e6;
+}
+
+/** Aggregate report quality over the eval board (idea 18): judge/human agreement and quote grounding. */
+export interface QualityStats {
+  runs: number;
+  judgeAvg: number | null;
+  humanAvg: number | null;
+  /** Share of runs where the judge and a human are within one point. */
+  agreementPct: number | null;
+  /** Share of report quotes that really occur in their transcript. */
+  groundingPct: number | null;
+  byAnalyzer: { analyzer: string; runs: number; judgeAvg: number | null; humanAvg: number | null }[];
+}
+
+const avgOf = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+const round2 = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100);
+const scoresOf = (r: EvalRun, pick: 'judge' | 'human') =>
+  (pick === 'judge' ? r.judge?.score : r.review?.overall);
+
+export function boardQuality(board: EvalBoard): QualityStats {
+  const runs = board.runs;
+  const judges = runs.map((r) => scoresOf(r, 'judge')).filter((x): x is number => typeof x === 'number');
+  const humans = runs.map((r) => scoresOf(r, 'human')).filter((x): x is number => typeof x === 'number');
+
+  let pairs = 0, agree = 0;
+  for (const r of runs) {
+    const j = scoresOf(r, 'judge'), h = scoresOf(r, 'human');
+    if (typeof j === 'number' && typeof h === 'number') { pairs++; if (Math.abs(j - h) <= 1) agree++; }
+  }
+
+  let gTotal = 0, gOk = 0;
+  for (const r of runs) {
+    if (!r.report || !r.packet) continue;
+    const byTurn = new Map(r.packet.answers.map((a) => [a.turnId, a.transcript]));
+    for (const a of r.report.answers) {
+      const q = a.quotes[0];
+      if (!q) continue;
+      gTotal++;
+      if (quoteAppearsIn(q, byTurn.get(a.turnId) ?? '')) gOk++;
+    }
+  }
+
+  const groups = new Map<string, EvalRun[]>();
+  for (const r of runs) { const arr = groups.get(r.analyzer); if (arr) arr.push(r); else groups.set(r.analyzer, [r]); }
+  const byAnalyzer = [...groups.entries()].map(([analyzer, rs]) => ({
+    analyzer, runs: rs.length,
+    judgeAvg: round2(avgOf(rs.map((r) => scoresOf(r, 'judge')).filter((x): x is number => typeof x === 'number'))),
+    humanAvg: round2(avgOf(rs.map((r) => scoresOf(r, 'human')).filter((x): x is number => typeof x === 'number'))),
+  }));
+
+  return {
+    runs: runs.length,
+    judgeAvg: round2(avgOf(judges)),
+    humanAvg: round2(avgOf(humans)),
+    agreementPct: pairs ? Math.round((agree / pairs) * 100) : null,
+    groundingPct: gTotal ? Math.round((gOk / gTotal) * 100) : null,
+    byAnalyzer,
+  };
 }

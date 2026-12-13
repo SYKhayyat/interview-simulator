@@ -321,3 +321,16 @@ describe('Simulator under parallel requests', () => {
     expect(await repo.listTurns(interview.id)).toHaveLength(1); // no question added after the end
   });
 });
+
+describe('History trends (idea 14)', () => {
+  it('builds a trend point from the latest report', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    await sim.report(a, interview.id);
+    const points = await sim.historySummary(a);
+    expect(points).toHaveLength(1);
+    expect(points[0]!.id).toBe(interview.id);
+    expect(points[0]!.mode).toBe(interview.mode);
+  });
+});

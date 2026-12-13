@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'preact/hooks';
 import { modeLabel, questionCount } from '@isim/core/labels';
-import { api, ApiError, type Interview } from '../api.ts';
+import { api, ApiError, type Interview, type TrendPoint } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 
 export function History() {
   const [list, setList] = useState<Interview[] | null>(null);
+  const [points, setPoints] = useState<TrendPoint[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
 
   const load = () => api.history().then((r) => setList(r.interviews)).catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load History.'));
   useEffect(() => { void load(); }, []);
+  useEffect(() => { api.historySummary().then((r) => setPoints(r.points)).catch(() => {}); }, []);
 
   const remove = async (id: string) => {
     setRemoving(id);
@@ -35,6 +37,7 @@ export function History() {
         <h1>History</h1>
         <Link to="/" class="btn btn-primary">New interview</Link>
       </div>
+      {points && <Trends points={points} />}
       {list.length === 0 ? (
         <div class="card center-block"><p>No interviews yet.</p><Link to="/" class="btn btn-primary">Start your first one</Link></div>
       ) : (
@@ -72,4 +75,45 @@ export function History() {
       )}
     </div>
   );
+}
+
+/** Progress over time (idea 14): a small sparkline per measure, newest value first. */
+function Trends(props: { points: TrendPoint[] }) {
+  const pts = props.points;
+  if (pts.length < 2) return null;
+  return (
+    <div class="card trends">
+      <h2>Progress over time</h2>
+      <div class="trend-grid">
+        <Trend label="Score" values={pts.map((p) => p.score)} format={(v) => `${v}/5`} />
+        <Trend label="Fillers / min" values={pts.map((p) => p.fillerPerMinute)} format={(v) => `${v}`} />
+        <Trend label="Pace (wpm)" values={pts.map((p) => p.wpm)} format={(v) => `${v}`} />
+        <Trend label="Time to start" values={pts.map((p) => p.timeToStartMs)} format={(v) => `${(v / 1000).toFixed(1)} s`} />
+      </div>
+    </div>
+  );
+}
+
+function Trend(props: { label: string; values: (number | null)[]; format: (v: number) => string }) {
+  const last = [...props.values].reverse().find((v): v is number => typeof v === 'number') ?? null;
+  return (
+    <div class="trend">
+      <span class="small muted">{props.label}</span>
+      <span class="trend-value">{last === null ? '—' : props.format(last)}</span>
+      <Spark values={props.values} />
+    </div>
+  );
+}
+
+function Spark(props: { values: (number | null)[] }) {
+  const pts: [number, number][] = [];
+  props.values.forEach((v, i) => { if (typeof v === 'number') pts.push([i, v]); });
+  if (pts.length < 2) return <span class="muted small">—</span>;
+  const W = 160, H = 34, pad = 3;
+  const ys = pts.map((x) => x[1]);
+  const min = Math.min(...ys), max = Math.max(...ys);
+  const px = (i: number) => pad + (i / (props.values.length - 1 || 1)) * (W - 2 * pad);
+  const py = (v: number) => (max === min ? H / 2 : H - pad - ((v - min) / (max - min)) * (H - 2 * pad));
+  const d = pts.map(([i, v], k) => `${k ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
+  return <svg viewBox={`0 0 ${W} ${H}`} class="spark" preserveAspectRatio="none" aria-hidden="true"><path d={d} /></svg>;
 }

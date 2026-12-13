@@ -5,6 +5,7 @@ import { backgroundSink, loggedLlm, loggedStt, retry, withTimeout, type Backgrou
 import { DomainError, errorMessage } from './errors.ts';
 import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
+import { aggregate } from './aggregate.ts';
 import { timingFromWords } from './measures.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
 import type {
@@ -15,7 +16,7 @@ import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
-  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report,
+  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
   type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
@@ -523,6 +524,28 @@ export class Simulator {
   async history(account: Account): Promise<Interview[]> {
     const list = await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false });
     return list.map((i) => this.settle(i));
+  }
+
+  /** One trend point per interview (idea 14), oldest first, from its latest ready report. */
+  async historySummary(account: Account): Promise<TrendPoint[]> {
+    const list = (await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 500 })).map((i) => this.settle(i));
+    if (!list.length) return [];
+    const parts = await this.repo.turnsAndReports(list.map((i) => i.id));
+    const points: TrendPoint[] = list.map((i) => {
+      const report = latestReport(parts.get(i.id)?.reports ?? []);
+      const answers = report?.status === 'ready' ? report.answers : [];
+      const agg = answers.length ? aggregate(answers) : null;
+      const scores = answers.map((a) => a.score).filter((x): x is number => typeof x === 'number');
+      return {
+        id: i.id, startedAt: i.startedAt, mode: i.mode,
+        score: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+        fillerPerMinute: agg?.fillerPerMinute ?? null,
+        answerLengthMs: agg?.medianAnswerLengthMs ?? null,
+        wpm: agg?.medianWpm ?? null,
+        timeToStartMs: agg?.medianTimeToStartMs ?? null,
+      };
+    });
+    return points.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   }
 
   async view(account: Account, id: string): Promise<InterviewView> {

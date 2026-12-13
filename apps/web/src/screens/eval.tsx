@@ -2,6 +2,7 @@
 // report the user saw, plus every rerun. Columns are the answers (A1, A2…).
 // Rows group by interview (reruns share its id) or by commit (a snapshot).
 import { useEffect, useMemo, useState } from 'preact/hooks';
+import { boardQuality } from '@isim/core';
 import { api, ApiError, type EvalBoard, type EvalInterview, type EvalRun, type RerunKind } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { dateTime, usd } from '../lib/format.ts';
@@ -71,6 +72,8 @@ export function EvalScreen() {
           </select>
         </label>
       </div>
+
+      <QualityHeader board={board} />
 
       {groups.length === 0 && <div class="card"><p>No finished interviews to evaluate yet.</p></div>}
       {groups.map(([key, runs]) => (
@@ -256,5 +259,34 @@ function ScoreSelect(props: { value: number | null; onChange: (v: number | null)
       <option value="">—</option>
       {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
     </select>
+  );
+}
+
+/** Report quality at a glance (idea 18): agreement, quote grounding, per-analyzer rollup. */
+function QualityHeader(props: { board: EvalBoard }) {
+  const q = boardQuality(props.board);
+  if (q.runs === 0) return null;
+  const pct = (n: number | null) => (n === null ? '—' : `${n}%`);
+  return (
+    <section class="card quality">
+      <h2>Report quality</h2>
+      <div class="quality-grid">
+        <div class="stat"><span class="muted small">Runs</span><b>{q.runs}</b></div>
+        <div class="stat"><span class="muted small">Judge avg</span><b>{q.judgeAvg ?? '—'}/5</b></div>
+        <div class="stat"><span class="muted small">Human avg</span><b>{q.humanAvg ?? '—'}/5</b></div>
+        <div class="stat"><span class="muted small">Judge↔human within 1</span><b>{pct(q.agreementPct)}</b></div>
+        <div class="stat"><span class="muted small">Quotes grounded</span><b>{pct(q.groundingPct)}</b></div>
+      </div>
+      {q.byAnalyzer.length > 1 && (
+        <table class="table small">
+          <thead><tr><th>Analyzer</th><th>Runs</th><th>Judge</th><th>Human</th></tr></thead>
+          <tbody>
+            {q.byAnalyzer.map((a) => (
+              <tr key={a.analyzer}><td><code>{a.analyzer}</code></td><td>{a.runs}</td><td>{a.judgeAvg ?? '—'}</td><td>{a.humanAvg ?? '—'}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }

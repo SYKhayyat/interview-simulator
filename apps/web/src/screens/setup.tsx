@@ -85,11 +85,11 @@ export function Setup() {
     } catch { /* not the password: say nothing */ }
   };
 
-  const start = async () => {
+  const start = async (questionsOverride?: number) => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.start({ targetRole: role.trim(), mode, questions });
+      const r = await api.start({ targetRole: role.trim(), mode, questions: questionsOverride ?? questions });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -187,9 +187,14 @@ export function Setup() {
         {!cap.exempt && cap.held > 0 && (
           <p class="muted small">{questionCount(cap.held)} {cap.held === 1 ? 'is' : 'are'} kept for an interview you haven't finished. <Link to="/history">Continue or end it</Link></p>
         )}
-        <button class="btn btn-primary btn-lg" disabled={!canStart} onClick={start}>
+        <button class="btn btn-primary btn-lg" disabled={!canStart} onClick={() => void start()}>
           {busy ? <><Spinner /> Starting…</> : capped ? `Resets ${time(cap.resetsAt)}` : 'Start interview'}
         </button>
+        {!capped && (
+          <button class="btn btn-lg" disabled={!canStart} onClick={() => void start(1)} title="One question, about 90 seconds">
+            Quick practice (1 question)
+          </button>
+        )}
         {!micOk && !dev?.skipMicCheck && !capped && sup.record && <p class="muted small">Run the microphone check to enable Start.</p>}
       </div>
     </div>
