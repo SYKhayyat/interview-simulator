@@ -345,6 +345,8 @@ export interface QualityStats {
   /** Share of report quotes that really occur in their transcript. */
   groundingPct: number | null;
   byAnalyzer: { analyzer: string; runs: number; judgeAvg: number | null; humanAvg: number | null }[];
+  /** The analyzer with the best human (then judge) score — the routing recommendation (idea 27). */
+  recommended: string | null;
 }
 
 const avgOf = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -383,6 +385,7 @@ export function boardQuality(board: EvalBoard): QualityStats {
     humanAvg: round2(avgOf(rs.map((r) => scoresOf(r, 'human')).filter((x): x is number => typeof x === 'number'))),
   }));
 
+  const ranked = [...byAnalyzer].sort((a, b) => (b.humanAvg ?? b.judgeAvg ?? 0) - (a.humanAvg ?? a.judgeAvg ?? 0));
   return {
     runs: runs.length,
     judgeAvg: round2(avgOf(judges)),
@@ -390,5 +393,6 @@ export function boardQuality(board: EvalBoard): QualityStats {
     agreementPct: pairs ? Math.round((agree / pairs) * 100) : null,
     groundingPct: gTotal ? Math.round((gOk / gTotal) * 100) : null,
     byAnalyzer,
+    recommended: ranked.length ? ranked[0]!.analyzer : null,
   };
 }

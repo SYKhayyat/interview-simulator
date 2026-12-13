@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aggregate } from '../src/aggregate.ts';
 import { boardQuality } from '../src/evals.ts';
+import { withFallback } from '../src/fallback.ts';
 import { deliverySignals, interviewDelivery } from '../src/delivery.ts';
 import type { AnswerFeedback, Measures, ProsodySummary } from '../src/types.ts';
 import { rewriteDelta } from '../src/rewrite.ts';
@@ -89,6 +90,20 @@ describe('aggregate', () => {
     expect(a.medianAnswerLengthMs).toBe(60_000);
     expect(a.fillerCount).toBe(4);
     expect(a.flagged.fillers).toBe(1);
+  });
+});
+
+describe('provider fallback', () => {
+  it('moves to the next provider when the first is overloaded', async () => {
+    const busy = { provider: 'a', model: 'm', async complete() { const e = new Error('busy') as Error & { status: number }; e.status = 503; throw e; } };
+    const ok = { provider: 'b', model: 'm', async complete() { return { text: 'hi' }; } };
+    const chain = withFallback(busy as never, [ok as never]);
+    expect((await chain.complete({} as never)).text).toBe('hi');
+  });
+  it('does not hide a non-transient error', async () => {
+    const bad = { provider: 'a', model: 'm', async complete() { throw new Error('bad request'); } };
+    const ok = { provider: 'b', model: 'm', async complete() { return { text: 'hi' }; } };
+    await expect(withFallback(bad as never, [ok as never]).complete({} as never)).rejects.toThrow('bad request');
   });
 });
 

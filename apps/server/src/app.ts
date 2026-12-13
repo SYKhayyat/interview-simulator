@@ -245,6 +245,16 @@ export function createApp(d: AppDeps) {
     });
   });
   api.post('/notice', async (c) => c.json({ account: await d.sim.acceptNotice(me(c)) }));
+  // Self-serve erasure (idea 26): irreversible, so it needs an explicit confirmation word.
+  api.post('/me/erase', async (c) => {
+    const body = await jsonBody<{ confirm?: string }>(c);
+    if (String(body.confirm ?? '').trim().toLowerCase() !== 'erase') throw new DomainError('invalid', 'Type erase to confirm.');
+    const token = c.get('token');
+    await d.sim.erase(me(c));
+    await d.repo.deleteSession(token);
+    deleteCookie(c, SESSION, { path: '/' });
+    return c.json({ ok: true });
+  });
 
   api.post('/interviews', async (c) => {
     const body = await c.req.json<StartOptions>().catch((): StartOptions => ({}));

@@ -73,6 +73,7 @@ export function History() {
           </table>
         </div>
       )}
+      <EraseData />
     </div>
   );
 }
@@ -116,4 +117,43 @@ function Spark(props: { values: (number | null)[] }) {
   const py = (v: number) => (max === min ? H / 2 : H - pad - ((v - min) / (max - min)) * (H - 2 * pad));
   const d = pts.map(([i, v], k) => `${k ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
   return <svg viewBox={`0 0 ${W} ${H}`} class="spark" preserveAspectRatio="none" aria-hidden="true"><path d={d} /></svg>;
+}
+
+/** Self-serve erasure (idea 26): irreversible, so it asks for the word "erase". */
+function EraseData() {
+  const [confirming, setConfirming] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.erase(text.trim().toLowerCase());
+      window.location.assign('/');
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Could not erase your data.');
+      setBusy(false);
+    }
+  };
+  return (
+    <section class="card danger-zone">
+      <h2>Delete my data</h2>
+      <p class="small muted">Removes every interview, recording and report on this account. This cannot be undone.</p>
+      {!confirming ? (
+        <button class="btn btn-danger" onClick={() => setConfirming(true)}>Delete all my data</button>
+      ) : (
+        <div class="confirm">
+          <label class="small">Type <strong>erase</strong> to confirm:{' '}
+            <input value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+          </label>
+          <button class="btn btn-danger" disabled={busy || text.trim().toLowerCase() !== 'erase'} onClick={() => void go()}>
+            {busy ? 'Erasing…' : 'Erase everything'}
+          </button>
+          <button class="btn" onClick={() => { setConfirming(false); setText(''); }}>Cancel</button>
+        </div>
+      )}
+      {err && <p class="error-text" role="alert">{err}</p>}
+    </section>
+  );
 }

@@ -22,3 +22,4 @@ export * from './delivery.ts';
 export * from './aggregate.ts';
 export * from './verdict.ts';
 export * from './rewrite.ts';
+export * from './fallback.ts';

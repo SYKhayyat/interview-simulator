@@ -277,6 +277,9 @@ function QualityHeader(props: { board: EvalBoard }) {
         <div class="stat"><span class="muted small">Judge↔human within 1</span><b>{pct(q.agreementPct)}</b></div>
         <div class="stat"><span class="muted small">Quotes grounded</span><b>{pct(q.groundingPct)}</b></div>
       </div>
+      {q.recommended && q.byAnalyzer.length > 1 && (
+        <p class="small muted">Recommended by these runs: <code>{q.recommended}</code> (best human/judge score). Set it as ANALYZER/REPORT_MODEL.</p>
+      )}
       {q.byAnalyzer.length > 1 && (
         <table class="table small">
           <thead><tr><th>Analyzer</th><th>Runs</th><th>Judge</th><th>Human</th></tr></thead>

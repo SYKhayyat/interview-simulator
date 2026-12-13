@@ -3,7 +3,7 @@
 import {
   type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy, type JudgeStrategy, LlmJudge, type BuildInfo,
   LlmInterviewer, type LlmStrategy, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
-  ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy, type VocabularyStrategy,
+  ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy, type VocabularyStrategy, withFallback,
 } from '@isim/core';
 import { AnthropicLlm, COMPATIBLE_PRESETS, GeminiLlm, OpenAiCompatibleLlm } from './llm/providers.ts';
 import { MockLlm } from './llm/mock.ts';
@@ -127,6 +127,7 @@ export function configFrom(env: Env): Partial<SimulatorConfig> {
   if (env.CAP_TIME_ZONE) c.capTimeZone = env.CAP_TIME_ZONE;
   if (n('AI_TIMEOUT_MS') !== undefined) c.aiTimeoutMs = n('AI_TIMEOUT_MS')!;
   if (n('REPORT_TIMEOUT_MS') !== undefined) c.reportTimeoutMs = n('REPORT_TIMEOUT_MS')!;
+  if (n('DAILY_COST_USD') !== undefined) c.dailyCostUsd = n('DAILY_COST_USD')!;
   return c;
 }
 
@@ -135,7 +136,10 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
   const ids = opts.ids ?? uuidIds, clock = opts.clock ?? systemClock;
   // One background sink for every AI call log: the Simulator gets it too, so its drain() covers them all.
   const aiSink = backgroundSink(aiSinkFor(repo, ids, clock));
-  const llm = loggedLlm(buildLlm(env, 'LLM', opts.fetch), aiSink);
+  // Fail over to other providers named in LLM_FALLBACKS when the primary is overloaded.
+  const fallbacks = (env.LLM_FALLBACKS ?? '').split(',').map((n) => n.trim()).filter(Boolean)
+    .map((name) => buildLlm({ ...env, LLM_PROVIDER: name, LLM_MODEL: undefined }, 'LLM', opts.fetch));
+  const llm = loggedLlm(withFallback(buildLlm(env, 'LLM', opts.fetch), fallbacks), aiSink);
   const reportLlm = env.REPORT_PROVIDER || env.REPORT_MODEL ? loggedLlm(buildLlm(env, 'REPORT', opts.fetch), aiSink) : llm;
   const tts = buildTts(env, opts.fetch);
   const named = (prefix: string) => env[`${prefix}_PROVIDER`] || env[`${prefix}_MODEL`];

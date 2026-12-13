@@ -283,6 +283,11 @@ export interface Repository {
   hit(key: string, limit: number, windowStart: string): Promise<boolean>;
   resetHits(key: string): Promise<void>;
 
+  /** Deletes an account and everything it owns (interviews and all child rows) — self-serve erasure. */
+  purgeOwner(ownerId: string): Promise<void>;
+  /** Sum of AI call cost for this owner's interviews since `sinceIso` (excludes eval reruns). */
+  costTodayByOwner(ownerId: string, sinceIso: string): Promise<number>;
+
   /** Inserts an eval run, or replaces one with the same id. */
   saveEvalRun(r: EvalRun): Promise<void>;
   getEvalRun(id: string): Promise<EvalRun | null>;
@@ -295,6 +300,10 @@ export interface Repository {
 export interface BlobStore {
   put(key: string, bytes: Uint8Array, mime: string): Promise<void>;
   get(key: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
+  /** Removes one object (e.g. one recording). */
+  remove(key: string): Promise<void>;
+  /** Removes every object under a prefix (e.g. all recordings of an interview). */
+  removePrefix(prefix: string): Promise<void>;
 }
 
 // ---- Environment ---------------------------------------------------------

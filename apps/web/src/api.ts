@@ -66,6 +66,7 @@ export const api = {
 
   me: () => request<Me>('GET', '/api/me'),
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
+  erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
   /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
   start: (opts: { targetRole: string; mode: InterviewMode; questions: number }) =>

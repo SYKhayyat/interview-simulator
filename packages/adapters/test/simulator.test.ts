@@ -334,3 +334,23 @@ describe('History trends (idea 14)', () => {
     expect(points[0]!.mode).toBe(interview.mode);
   });
 });
+
+describe('Phase 3: cost budget and erasure', () => {
+  it('blocks AI work once the daily cost cap is passed', async () => {
+    const clock = new TestClock();
+    const sim = createNodeSimulator({ env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' }, clock, overrides: { config: { dailyCostUsd: 0 } } }).sim;
+    const a = await user(sim);
+    expect(await code(sim.start(a, {}))).toBe('rate_limited');
+  });
+
+  it('erases the account, its interviews and its AI logs', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    await sim.erase(a);
+    expect(await repo.getAccount(a.id)).toBeNull();
+    expect(await repo.getInterview(interview.id)).toBeNull();
+    expect(await repo.listAiCalls(interview.id)).toHaveLength(0);
+    expect(await sim.history(a)).toHaveLength(0);
+  });
+});

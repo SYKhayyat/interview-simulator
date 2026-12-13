@@ -34,6 +34,8 @@ export interface SimulatorConfig {
   maxAnswerMs: number;
   /** Analyzer runs (report generations) one account may start per cap day. */
   reportsPerDay: number;
+  /** Rough cap on AI spend one account may use per cap day, in USD (idea 25). */
+  dailyCostUsd: number;
   /** Client timeline events stored per interview. */
   eventsPerInterview: number;
 }
@@ -46,6 +48,7 @@ export const DEFAULT_CONFIG: SimulatorConfig = {
   reportTimeoutMs: 50_000,
   maxAnswerMs: 180_000,
   reportsPerDay: 20,
+  dailyCostUsd: 2,
   eventsPerInterview: 1000,
 };
 
@@ -219,6 +222,7 @@ export class Simulator {
 
   async start(account: Account, opts: StartOptions): Promise<{ interview: Interview; turn: Turn }> {
     if (!account.noticeAcceptedAt) throw new DomainError('notice_required', 'Please read and accept the recording notice first.');
+    await this.checkBudget(account);
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const exempt = isStaff(account) || !!account.dev?.noCap;
     const mode = opts.mode ?? 'practice';
@@ -291,6 +295,7 @@ export class Simulator {
     // never refused for having been idle (AUDIT 1.7).
     const interview = await this.ownInterview(account, interviewId);
     if (interview.status !== 'in_progress') throw new DomainError('conflict', 'This interview has already ended.', { status: interview.status });
+    await this.checkBudget(account);
     const turns = await this.repo.listTurns(interviewId);
     const turn = turns[turns.length - 1];
     if (!turn || turn.id !== input.turnId) throw new DomainError('conflict', 'That question is no longer the current one.');
@@ -571,6 +576,30 @@ export class Simulator {
     await this.repo.hideInterview(id, this.now());
   }
 
+  /**
+   * Self-serve erasure (idea 26): removes the account, its interviews and their recordings.
+   * Irreversible. The user asks for it explicitly; nothing here is a normal run.
+   */
+  async erase(account: Account): Promise<void> {
+    const list = await this.repo.listInterviews({ ownerId: account.id, includeDeleted: true, limit: 100_000 });
+    for (const i of list) await this.deps.blobs.removePrefix(`audio/${i.id}/`);
+    await this.repo.purgeOwner(account.id);
+  }
+
+  /** Blocks a request once an account's AI spend for the day passes its cap (idea 25). */
+  private async checkBudget(account: Account): Promise<void> {
+    if (isStaff(account) || account.dev?.noCap) return;
+    const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
+    const spent = await this.repo.costTodayByOwner(account.id, day.start.toISOString());
+    if (spent >= this.config.dailyCostUsd) {
+      throw new DomainError(
+        'rate_limited',
+        `You have reached today's AI usage limit. It resets when your daily questions do.`,
+        { resetsAt: day.next.toISOString() },
+      );
+    }
+  }
+
   // ---- Reports ---------------------------------------------------------------
 
   /** Returns the current report, producing one if there is none (or `force`). */
@@ -589,6 +618,7 @@ export class Simulator {
       if (fresh) return fresh;
       const latest = latestReport(reports);
       if (latest && latest.status === 'ready' && !opts.force) return latest;
+      await this.checkBudget(account);
       await this.limit(`report:${account.id}`, this.config.reportsPerDay, 'report generations');
       return this.produceReport(interview, this.deps.analyzer, account);
     });

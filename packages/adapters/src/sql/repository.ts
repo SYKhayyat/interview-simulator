@@ -336,6 +336,31 @@ export class SqlRepository implements Repository {
     await this.db.run('DELETE FROM rate_limits WHERE key = ?', [key]);
   }
 
+  async purgeOwner(ownerId: string) {
+    await this.db.batch([
+      { sql: 'DELETE FROM turns WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
+      { sql: 'DELETE FROM reports WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
+      { sql: 'DELETE FROM grades WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
+      { sql: 'DELETE FROM ai_calls WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
+      { sql: 'DELETE FROM events WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
+      { sql: 'DELETE FROM eval_runs WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
+      // Event counters are keyed 'events:<interviewId>'; clear them before the interviews are gone.
+      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
+      { sql: 'DELETE FROM interviews WHERE owner_id = ?', params: [ownerId] },
+      { sql: 'DELETE FROM sessions WHERE account_id = ?', params: [ownerId] },
+      { sql: 'DELETE FROM dev_sessions WHERE token NOT IN (SELECT token FROM sessions)' },
+      { sql: 'DELETE FROM accounts WHERE id = ?', params: [ownerId] },
+    ]);
+  }
+  async costTodayByOwner(ownerId: string, sinceIso: string) {
+    const [r] = await this.db.all(
+      `SELECT COALESCE(SUM(a.cost_usd), 0) AS cost FROM ai_calls a JOIN interviews i ON i.id = a.interview_id
+       WHERE i.owner_id = ? AND a.created_at >= ? AND a.step != 'eval'`,
+      [ownerId, sinceIso],
+    );
+    return Number(r?.cost ?? 0);
+  }
+
   async saveEvalRun(r: EvalRun) {
     const { notes, review, judge, ...body } = r;
     await this.db.run(
