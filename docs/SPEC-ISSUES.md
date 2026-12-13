@@ -60,6 +60,14 @@ A button named Delete that erases nothing is a dark pattern. It is also a real p
 
 **What we do:** the button says **Remove from history**, and the confirmation repeats the notice's wording.
 
+### 1.7 A saved interview is not enough to reproduce the old report
+- **D2:** "A saved interview is enough to rerun the analyzer offline with a new prompt and compare the new report with the old one."
+- **D1 table:** the AI call log saves the "prompt version". The Report record saves the notes, measures and fixes. Neither one saves the prompt itself.
+
+Two problems in one line. "Offline" cannot be literal: the analyzer is an AI call, so a rerun needs a model, a key and a network. What the line can mean is "without the user, from saved data". And comparing the new report with the old one needs the old prompt text and the settings the model was called with; a version string only identifies them if that version's text is kept somewhere, and D1 keeps no such record.
+
+**What we do:** every analysis is its own row (`eval_runs`), storing the prompt version, the model, the build's commit SHA and the full result, so an old run and a new run are comparable and neither overwrites the user's report. Reruns are started from the Eval screen, are admin-only, and are left out of the interview's cost so T3 still describes what one real interview costs. "Offline" is done as the CLI: `npm run cli -- replay <id>`, the same live model call without a browser.
+
 ---
 
 ## 2. Undefined or ambiguous
@@ -108,6 +116,31 @@ A1 says "Nothing beyond the landing page works signed out", but no landing page 
 The logged steps are "question, follow-up, transcription, report". Speaking the question aloud (TTS) is also a paid AI call when done server-side, so "average AI cost per interview" (T3) undercounts it.
 
 **What we do:** server TTS calls are logged too. The default TTS is the browser's own voice, which is free and needs no log entry.
+
+### 2.10 "Team" and "Instructor" are never defined as anyone
+A5 gives the two roles identical permissions, A6 says they are email addresses in a list, and the notice (A4) tells the user that "the team and the instructor can read and hear them to improve the product". Nothing says who these people are, whether the instructor is one person or a set of addresses (A6 implies a set), whether either ever uses the product as a user, or what each is for besides reading data. The notice names a party that has permission over the user's voice, and that party has no name, no contact and no defined limit on what it may do with the recordings. 2.6 covers the redundant permissions; this is the missing definition underneath them.
+
+**What we do:** both lists are environment settings (`TEAM_EMAILS`, `INSTRUCTOR_EMAILS`) granting the same access, with the role stored for display. The notice keeps the spec's wording, and the help page repeats it in the same terms (saved so you can review them, and so the product team and instructor can improve the product).
+
+### 2.11 The two user groups have the same need
+- **Primary:** "students and new graduates preparing for internship or first-job interviews."
+- **Secondary:** "job seekers changing roles who want to rehearse behavioral questions."
+
+Both are someone rehearsing a behavioral interview for a job they want. The difference is age and work history, not a need, and no requirement follows from it: the same six screens, the same cap, the same report, the same interview type. Target role (S2) already covers the only thing that actually varies, which is what the questions should be about. The split reads as a template heading with nothing under it.
+
+**What we do:** nothing is built for the distinction, and nothing asks the user which group they are in. The setup screen's example roles ("Software intern", "Data analyst") cover both readings.
+
+### 2.12 The rating is collected and then never used
+**F5:** "The user rates the report from 1 to 5 and may add a comment. The rating is saved." D1 saves it and T3 averages it. That is the whole contract. The spec never says whether the comment is read by a person or only counted; whether a second rating replaces the first or counts as a second opinion; whether rating is required or optional; what a low rating triggers; or, given that D2 lets the analyzer be rerun, which report version the rating belongs to. A rating that nothing acts on is data the product collects for its own dashboard.
+
+**What we do:** the rating is stored against the exact report the user saw (`grades.report_id`, `source='user'`, `metric='usefulness'`), so a rerun does not inherit it. Rating is optional, and rating a second time replaces the first rather than averaging two opinions; the comment is capped at 2,000 characters. It shows per interview in Team view and in the T3 average, and the team can read the comment. Nothing is triggered by a low score, because the spec names no action and we do not invent one.
+
+### 2.13 At grading time there is nothing to average
+**T3:** "A summary shows interviews started, completed and failed; the average report rating; and the average AI cost per interview." **Check 11:** a Team account must show "both users' interviews".
+
+The spec's evaluation half assumes a product in use: its sample numbers (42 started, 35 completed, rating 4.1, $0.38 per interview) describe weeks of real users. The app is submitted and peer-graded in the same window, so when anyone first opens Team view, every interview in it is a test run by the builders or by the graders. Two consequences: the averages are computed over two to five numbers and read like product metrics, and check 11 can only pass if the grader signs in as a second user and takes an interview, which spends that user's daily cap under A3.
+
+**What we do:** each average carries its sample size, so a 4.50 out of two ratings cannot be read as a trend, and the full row list sits under the tiles so the population is visible. Check 11 is met with a second test account.
 
 ---
 
@@ -166,3 +199,8 @@ The problem statement complains that AI voice modes "cut you off when you pause 
 | Fake quotes | verified against the transcript |
 | Delete | "Remove from history"; data kept as disclosed |
 | Other users' interviews | 404, not 403 |
+| Team vs Instructor | same access, role kept for display; neither is defined anywhere (2.6, 2.10) |
+| Primary vs secondary users | no difference is built, because there is none to build (2.11) |
+| Report rating | tied to the report version, optional, replaces on re-rate, triggers nothing (2.12) |
+| T3 averages / check 11 | averages show their sample size; second account for check 11 (2.13) |
+| Rerun the analyzer (D2) | `eval_runs` stores prompt version + model + commit SHA; CLI `replay` for "offline" (1.7) |

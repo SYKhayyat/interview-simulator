@@ -39,8 +39,10 @@ export function Team() {
         <Tile label="Started" value={sum.started} />
         <Tile label="Completed" value={sum.completed} sub={`${sum.endedEarly} ended early`} />
         <Tile label="Failed" value={sum.failed} />
-        <Tile label="Avg. report rating" value={sum.averageRating != null ? sum.averageRating.toFixed(2) : '—'} sub="out of 5" />
-        <Tile label="Avg. AI cost / interview" value={usd(sum.averageCostUsd)} />
+        <Tile label="Avg. report rating" value={sum.averageRating != null ? sum.averageRating.toFixed(2) : '—'}
+          sub={sum.rated ? `out of 5 · ${sum.rated} rated` : 'out of 5 · none rated yet'} />
+        <Tile label="Avg. AI cost / interview" value={usd(sum.averageCostUsd)}
+          sub={sum.costed ? `over ${sum.costed} interview${sum.costed === 1 ? '' : 's'}` : undefined} />
       </div>
 
       <div class="filters">

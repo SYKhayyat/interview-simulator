@@ -14,6 +14,9 @@ export interface TeamSummary {
   endedEarly: number;
   averageRating: number | null;
   averageCostUsd: number | null;
+  /** How many interviews each average was taken over, so a small sample cannot read as a trend. */
+  rated: number;
+  costed: number;
 }
 
 /** The team view's headline numbers, from rows already loaded (no second fetch). */
@@ -27,5 +30,7 @@ export function summarizeTeam(rows: TeamRow[]): TeamSummary {
     endedEarly: count('ended_early'),
     averageRating: avg(rows.flatMap((r) => (r.rating === null ? [] : [r.rating]))),
     averageCostUsd: avg(rows.map((r) => r.costUsd)),
+    rated: rows.filter((r) => r.rating !== null).length,
+    costed: rows.length,
   };
 }
