@@ -44,28 +44,35 @@ async function timed<T>(fn: () => Promise<T>): Promise<{ value?: T; error?: unkn
 }
 
 export function loggedLlm(inner: LlmStrategy, sink: AiCallSink): LlmStrategy {
-  return {
+  const run = async (req: LlmRequest, call: () => Promise<LlmResponse>): Promise<LlmResponse> => {
+    const r = await timed(call);
+    const meta: CallMeta = req.meta ?? { step: 'question', interviewId: null, promptVersion: null };
+    log(sink, {
+      interviewId: meta.interviewId, step: meta.step, provider: inner.provider, model: inner.model,
+      promptVersion: meta.promptVersion,
+      // Recordings are logged as their size; the audio itself is already in storage.
+      input: clip(JSON.stringify({
+        system: req.system,
+        messages: req.messages.map(({ attachments, ...m }) => (attachments?.length
+          ? { ...m, attachments: attachments.map((x) => `${x.label}: ${x.mime}, ${x.bytes.byteLength} bytes`) } : m)),
+      })),
+      output: clip(r.value?.text ?? ''), ms: r.ms, costUsd: r.value?.costUsd ?? null,
+      error: r.error === undefined ? null : errorMessage(r.error),
+    });
+    if (r.error !== undefined) throw r.error;
+    return r.value!;
+  };
+  const out: LlmStrategy = {
     provider: inner.provider,
     model: inner.model,
-    async complete(req: LlmRequest): Promise<LlmResponse> {
-      const r = await timed(() => inner.complete(req));
-      const meta: CallMeta = req.meta ?? { step: 'question', interviewId: null, promptVersion: null };
-      log(sink, {
-        interviewId: meta.interviewId, step: meta.step, provider: inner.provider, model: inner.model,
-        promptVersion: meta.promptVersion,
-        // Recordings are logged as their size; the audio itself is already in storage.
-        input: clip(JSON.stringify({
-          system: req.system,
-          messages: req.messages.map(({ attachments, ...m }) => (attachments?.length
-            ? { ...m, attachments: attachments.map((x) => `${x.label}: ${x.mime}, ${x.bytes.byteLength} bytes`) } : m)),
-        })),
-        output: clip(r.value?.text ?? ''), ms: r.ms, costUsd: r.value?.costUsd ?? null,
-        error: r.error === undefined ? null : errorMessage(r.error),
-      });
-      if (r.error !== undefined) throw r.error;
-      return r.value!;
-    },
+    complete: (req) => run(req, () => inner.complete(req)),
   };
+  // Pass streaming through, logged the same way, so the streamed report streams (idea 24).
+  if (inner.completeStream) {
+    const stream = inner.completeStream.bind(inner);
+    out.completeStream = (req, onDelta) => run(req, () => stream(req, onDelta));
+  }
+  return out;
 }
 
 export function loggedStt(inner: SttStrategy, sink: AiCallSink): SttStrategy {
