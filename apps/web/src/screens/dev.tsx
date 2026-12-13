@@ -81,9 +81,9 @@ export function Dev() {
         <div class="dev-grid">
           <label class="field">
             <span class="field-label">Answer time limit (seconds)</span>
-            <input type="number" min={5} max={600} placeholder="180" value={s.maxAnswerSec ?? ''}
+            <input type="number" min={5} max={600} placeholder="none" value={s.maxAnswerSec ?? ''}
               onChange={(e) => void save({ maxAnswerSec: numberOrNull((e.target as HTMLInputElement).value) })} />
-            <span class="muted small">Now {duration(info.limits.maxAnswerMs)}, warning at {duration(info.limits.warnAtMs)}. Empty = 180.</span>
+            <span class="muted small">Now {duration(info.limits.maxAnswerMs)}, warning at {duration(info.limits.warnAtMs)}. Empty = no cap.</span>
           </label>
           <label class="field">
             <span class="field-label">Main questions per interview</span>

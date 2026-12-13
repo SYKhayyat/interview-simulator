@@ -189,7 +189,7 @@ export function createApp(d: AppDeps) {
   };
   const answerLimit = (a: Account) => {
     const max = a.dev?.maxAnswerSec ? a.dev.maxAnswerSec * 1000 : d.sim.config.maxAnswerMs;
-    return { maxAnswerMs: max, warnAtMs: max - Math.min(30_000, max / 2) };
+    return { maxAnswerMs: max, warnAtMs: max - Math.min(30_000, max / 2), answerCapped: !!a.dev?.maxAnswerSec };
   };
 
   api.post('/dev/unlock', async (c) => {

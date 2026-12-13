@@ -27,12 +27,19 @@ describe('measures', () => {
   });
   it('flags a short answer with many fillers per minute', () => {
     const t = 'um uh um uh um uh I did it';
-    const m = measureAnswer(answer(t, [], 20_000), { flagged: false, quote: null, reason: null });
+    const m = measureAnswer(answer(t, [], 20_000), { flagged: false, quote: null, reason: null }, { minMs: 30_000, maxMs: null });
     expect(m.fillerCount).toBe(6);
     expect(m.fillerPerMinute).toBeCloseTo(18);
     expect(m.flags.fillers).toBe(true);
     expect(m.flags.tooShort).toBe(true);
     expect(m.flags.tooLong).toBe(false);
+  });
+  it('flags length only against what the question calls for', () => {
+    const a = answer('I did it', [], 600_000);
+    expect(measureAnswer(a).flags.tooLong).toBe(false);
+    expect(measureAnswer(a, undefined, { minMs: 30_000, maxMs: null }).flags.tooLong).toBe(false);
+    expect(measureAnswer(a, undefined, { minMs: null, maxMs: 120_000 }).flags.tooLong).toBe(true);
+    expect(measureAnswer(answer('Yes', [], 3_000), undefined, { minMs: null, maxMs: 60_000 }).flags.tooShort).toBe(false);
   });
   it('time to start is the first word; length runs to the end of the recording', () => {
     const t = timingFromWords([{ text: 'So', startMs: 4000, endMs: 4200 }, { text: 'yes', startMs: 4300, endMs: 4600 }], 64_000);

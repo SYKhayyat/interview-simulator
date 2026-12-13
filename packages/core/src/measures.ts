@@ -4,8 +4,6 @@ import type { Answer, FillerHit, Measures, Word } from './types.ts';
 
 export const THRESHOLDS = {
   fillersPerMinute: 5,
-  minAnswerMs: 30_000,
-  maxAnswerMs: 120_000,
   maxTimeToStartMs: 10_000,
   slowWordsPerMinute: 110,
   fastWordsPerMinute: 180,
@@ -172,6 +170,8 @@ export function findRepeats(transcript: string): string[] {
 export function measureAnswer(
   answer: Pick<Answer, 'transcript' | 'words' | 'answerLengthMs' | 'timeToStartMs'>,
   rambling: Measures['rambling'] = { flagged: false, quote: null, reason: null },
+  /** How long this question calls for. Without it, length is never flagged. */
+  expected: Measures['expectedLength'] = null,
 ): Measures {
   const fillers = findFillers(answer.transcript, answer.words);
   const lengthMs = answer.answerLengthMs;
@@ -187,12 +187,13 @@ export function measureAnswer(
     fillerPerMinute: perMin === null ? null : Math.round(perMin * 10) / 10,
     fillers,
     answerLengthMs: lengthMs,
+    expectedLength: expected,
     timeToStartMs: answer.timeToStartMs,
     rambling,
     flags: {
       fillers: perMin !== null && perMin > THRESHOLDS.fillersPerMinute,
-      tooShort: lengthMs !== null && lengthMs < THRESHOLDS.minAnswerMs,
-      tooLong: lengthMs !== null && lengthMs > THRESHOLDS.maxAnswerMs,
+      tooShort: lengthMs !== null && expected?.minMs != null && lengthMs < expected.minMs,
+      tooLong: lengthMs !== null && expected?.maxMs != null && lengthMs > expected.maxMs,
       slowStart: answer.timeToStartMs !== null && answer.timeToStartMs > THRESHOLDS.maxTimeToStartMs,
       rambling: rambling.flagged,
       tooFast: wpm !== null && wpm > THRESHOLDS.fastWordsPerMinute,

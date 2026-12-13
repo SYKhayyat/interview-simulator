@@ -1,7 +1,7 @@
 // Controller for one live interview. Plain TypeScript with a subscribe()
 // interface: the view only renders `state` and calls the public methods.
 //
-//   speaking ──(question spoken)──▶ listening ──(Done / 3:00)──▶ uploading
+//   speaking ──(question spoken)──▶ listening ──(Done)     ──▶ uploading
 //      ▲                                ▲                            │
 //      └───────────── next turn ────────┴── nothing heard (repeat) ──┤
 //                                                                    ▼
@@ -58,6 +58,8 @@ export class InterviewController {
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
   private pausePing: ReturnType<typeof setInterval> | null = null;
+  /** Recorded time at which to next tell the server a long answer is still going. */
+  private nextPingMs = PAUSE_PING_MS;
   private disposed = false;
   /** Set by end(): replies to an answer still in flight must not move the screen on. */
   private ending = false;
@@ -171,6 +173,7 @@ export class InterviewController {
     }
     if (this.ending || this.disposed) return;
     this.recorder.start(s);
+    this.nextPingMs = PAUSE_PING_MS;
     const liveOn = this.practice && this.deps.liveTranscript && this.live.start();
     this.set({ phase: 'listening', liveAvailable: liveOn, live: '' });
     this.event('recording_started');
@@ -184,6 +187,11 @@ export class InterviewController {
     if (!this.state.warned && ms >= warnAtMs) {
       this.event('warning_shown');
       this.set({ warned: true });
+    }
+    // The server reads 15 idle minutes as ended.
+    if (ms >= this.nextPingMs) {
+      this.nextPingMs += PAUSE_PING_MS;
+      this.event('answer_continuing', { ms: Math.round(ms) });
     }
     if (ms >= maxAnswerMs) {
       this.event('answer_timeout');
@@ -200,7 +208,7 @@ export class InterviewController {
     this.live.stop();
   }
 
-  /** Done answering (or the 3:00 limit). */
+  /** Done answering (or the time limit). */
   async done(timedOut = false): Promise<void> {
     if (this.state.phase !== 'listening' || this.state.repeating) return;
     // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.

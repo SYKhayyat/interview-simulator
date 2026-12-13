@@ -46,7 +46,9 @@ export const DEFAULT_CONFIG: SimulatorConfig = {
   staleAfterMs: 15 * 60_000,
   aiTimeoutMs: 20_000,
   reportTimeoutMs: 50_000,
-  maxAnswerMs: 180_000,
+  // Answers are not capped. This only sends a forgotten recording before it
+  // outgrows the 20 MB upload limit (40 min is about 15 MB).
+  maxAnswerMs: 40 * 60_000,
   reportsPerDay: 20,
   dailyCostUsd: 2,
   eventsPerInterview: 1000,
@@ -109,7 +111,7 @@ export interface AnswerInput {
   text?: string;
   /** Length of the recording, from question end to Done answering. */
   recordingMs?: number | null;
-  /** True when the 3:00 limit ended the turn. */
+  /** True when a time limit ended the turn. */
   timedOut?: boolean;
   /** The recording's pitch track (checked here), when the client could work it out before sending. */
   pitch?: unknown;
@@ -138,7 +140,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
-  'answer_timeout', 'answer_paused', 'answer_resumed', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
+  'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
 ]);
 
 export class Simulator {
@@ -508,7 +510,7 @@ export class Simulator {
     const data = e.data ?? {};
     if (JSON.stringify(data).length > 4000) throw new DomainError('invalid', 'Event data too large.');
     // A long pause is not an abandoned interview.
-    if ((e.type === 'answer_paused' || e.type === 'answer_resumed') && i.ownerId === account.id) await this.repo.touchInterview(interviewId, this.now());
+    if ((e.type === 'answer_paused' || e.type === 'answer_resumed' || e.type === 'answer_continuing') && i.ownerId === account.id) await this.repo.touchInterview(interviewId, this.now());
     // A stuck client cannot fill the table: a fixed allowance per interview (window '' never resets).
     if (!internal && !(await this.repo.hit(`events:${interviewId}`, this.config.eventsPerInterview, ''))) return;
     const ev: TraceEvent = { id: this.deps.ids.next(), interviewId, at: this.now(), type: e.type, turnId: e.turnId ?? null, data };

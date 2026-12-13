@@ -24,8 +24,8 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
     const m = measures.get(t.id)!;
     const label = `In answer ${i + 1}`;
     if (m.flags.fillers) out.push({ score: (m.fillerPerMinute ?? 0) / THRESHOLDS.fillersPerMinute, fix: { turnId: t.id, text: `${label} you used ${m.fillerCount} filler words (${m.fillerPerMinute}/min, ${m.fillers.slice(0, 3).map((f) => `"${f.phrase}"`).join(', ')}). Pause silently instead of filling the gap.` } });
-    if (m.flags.tooLong) out.push({ score: (m.answerLengthMs ?? 0) / THRESHOLDS.maxAnswerMs, fix: { turnId: t.id, text: `${label} you spoke for ${formatMs(m.answerLengthMs)}. Aim for 60 to 90 seconds: situation in one sentence, then your actions and the result.` } });
-    if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you spoke for only ${formatMs(m.answerLengthMs)}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
+    if (m.flags.tooLong) out.push({ score: (m.answerLengthMs ?? 0) / m.expectedLength!.maxMs!, fix: { turnId: t.id, text: `${label} you spoke for ${formatMs(m.answerLengthMs)}. This question needed no more than about ${formatMs(m.expectedLength!.maxMs)}: situation in one sentence, then your actions and the result.` } });
+    if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you spoke for only ${formatMs(m.answerLengthMs)}. This question needed at least about ${formatMs(m.expectedLength!.minMs)}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
     if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. Prepare four or five stories in advance so you can begin with "One time, at…" right away.` } });
     if (m.flags.tooFast) out.push({ score: (m.wordsPerMinute ?? 0) / THRESHOLDS.fastWordsPerMinute, fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Slow down to about 140 to 160, and take a breath between points.` } });
     if (m.flags.tooSlow) out.push({ score: THRESHOLDS.slowWordsPerMinute / (m.wordsPerMinute || 1), fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Aim for about 140 to 160 so your energy comes through.` } });
@@ -63,6 +63,16 @@ function measureAll(turns: Turn[]): Map<string, Measures> {
 /** What a model puts in an optional text field: "null" and blanks count as nothing. */
 const optionalText = (v: unknown) => (typeof v === 'string' && v.trim() && !/^(null|none|n\/a)\.?$/i.test(v.trim()) ? v.trim() : null);
 
+/** The model's `expected_length`, in ms. Anything that is not a positive number leaves that side unflagged. */
+function expectedLength(v: unknown): Measures['expectedLength'] {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const ms = (s: unknown) => (typeof s === 'number' && Number.isFinite(s) && s > 0 ? Math.round(s * 1000) : null);
+  const minMs = ms(o.min_seconds);
+  let maxMs = ms(o.max_seconds);
+  if (maxMs !== null && minMs !== null && maxMs <= minMs) maxMs = null;
+  return minMs === null && maxMs === null ? null : { minMs, maxMs };
+}
+
 /** No-AI analyzer: measures, honest notes built from them, rule-based fixes. */
 export class RuleAnalyzer implements AnalyzerStrategy {
   readonly id = 'rules';
@@ -88,7 +98,7 @@ export class RuleAnalyzer implements AnalyzerStrategy {
   }
 }
 
-interface LlmAnswer { id: string; note: string; good: string | null; improve: string | null; say: string | null; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null; star: Star | null }
+interface LlmAnswer { id: string; note: string; good: string | null; improve: string | null; say: string | null; quote: string; quality: number | null; expectedLength: Measures['expectedLength']; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null; star: Star | null }
 
 /**
  * Rules for everything measurable, the LLM only for judgement (notes,
@@ -146,7 +156,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       const rambQuote = a?.ramblingQuote && quoteAppearsIn(a.ramblingQuote, transcript) ? a.ramblingQuote : null;
       const m = measureAnswer(t.answer!, {
         flagged: !!a?.rambling, quote: rambQuote ?? (a?.rambling ? representativeQuote(transcript) : null), reason: a?.ramblingReason ?? null,
-      });
+      }, a?.expectedLength);
       if (a?.quality) quality[t.id] = a.quality;
       const quote = a && quoteAppearsIn(a.quote, transcript) ? a.quote : representativeQuote(transcript);
       return {
@@ -185,6 +195,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       id: String(a.id ?? ''), note: String(a.note ?? '').trim(), quote: String(a.quote ?? ''),
       good: optionalText(a.good), improve: optionalText(a.improve), say: optionalText(a.say),
       quality: typeof a.quality === 'number' && a.quality >= 1 && a.quality <= 5 ? a.quality : null,
+      expectedLength: expectedLength(a.expected_length),
       rambling: a.rambling === true, ramblingQuote: typeof a.rambling_quote === 'string' ? a.rambling_quote : null,
       ramblingReason: typeof a.rambling_reason === 'string' ? a.rambling_reason : null,
       delivery: optionalText(a.delivery),

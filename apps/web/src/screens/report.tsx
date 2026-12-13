@@ -231,6 +231,15 @@ function Flags(props: { m: Measures }) {
   return <span class="flags">{names.map((n) => <span key={n} class="chip">⚑ {n}</span>)}</span>;
 }
 
+function lengthNote({ flags, expectedLength: e }: Measures): string {
+  // Reports made before lengths were judged per question used fixed limits.
+  if (e === undefined) return flags.tooShort ? 'Under 30 s' : flags.tooLong ? 'Over 2 min' : '30 s – 2 min is the target';
+  const target = e?.minMs != null && e.maxMs != null ? `${duration(e.minMs)} – ${duration(e.maxMs)}`
+    : e?.minMs != null ? `at least ${duration(e.minMs)}` : e?.maxMs != null ? `up to ${duration(e.maxMs)}` : null;
+  if (!target) return 'No set length for this question';
+  return `${flags.tooShort ? 'Short for this question: ' : flags.tooLong ? 'Long for this question: ' : 'Suits this question: '}${target}`;
+}
+
 function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
   const { m } = props;
   return (
@@ -241,7 +250,7 @@ function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
           ? (m.fillerPerMinute != null ? `${m.fillerPerMinute.toFixed(1)} per min${m.fillers.length ? ` · ${topFillers(m)}` : ''}` : '—')
           : 'This transcriber removes fillers'} />
       <Tile label="Answer length" flagged={m.flags.tooShort || m.flags.tooLong} value={duration(m.answerLengthMs)}
-        sub={m.flags.tooShort ? 'Under 30 s' : m.flags.tooLong ? 'Over 2 min' : '30 s – 2 min is the target'} />
+        sub={lengthNote(m)} />
       <Tile label="Rambling" flagged={m.rambling.flagged} value={m.rambling.flagged ? 'Yes' : 'No'}
         sub={m.rambling.flagged ? (m.rambling.quote ? `“${m.rambling.quote}”` : m.rambling.reason ?? '') : 'Reached a result'} />
       <Tile label="Time to start" flagged={m.flags.slowStart} value={seconds(m.timeToStartMs)}
@@ -389,7 +398,7 @@ function AggregatePanel(props: { answers: AnswerFeedback[] }) {
       <h2>Across the interview</h2>
       <div class="tiles">
         <Tile label="Filler words" flagged={flag('fillers')} value={a.fillerPerMinute != null ? `${a.fillerPerMinute}/min` : '—'} sub={`${a.fillerCount} in total`} />
-        <Tile label="Typical answer" flagged={flag('tooLong') || flag('tooShort')} value={duration(a.medianAnswerLengthMs)} sub="30 s – 2 min is the target" />
+        <Tile label="Typical answer" flagged={flag('tooLong') || flag('tooShort')} value={duration(a.medianAnswerLengthMs)} sub="the right length depends on the question" />
         {a.medianWpm != null && <Tile label="Pace" flagged={flag('tooFast') || flag('tooSlow')} value={`${a.medianWpm} wpm`} sub={a.wpmRange ? `${a.wpmRange[0]}–${a.wpmRange[1]} across answers` : undefined} />}
         {a.medianTimeToStartMs != null && <Tile label="Time to start" flagged={flag('slowStart')} value={seconds(a.medianTimeToStartMs)} sub="before your first word" />}
         <Tile label="Pauses" flagged={flag('longPause')} value={a.pauses} sub={a.longestPauseMs ? `longest ${Math.round(a.longestPauseMs / 1000)} s` : 'none over 2 s'} />

@@ -24,7 +24,7 @@ export interface DevSettings {
   viewAs: 'staff' | 'user';
   /** No daily cap, whatever viewAs is. */
   noCap: boolean;
-  /** Answer time limit in seconds instead of 180 (warning comes 30 s before, or halfway). */
+  /** Answer time limit in seconds, for testing; normally there is none (warning comes 30 s before, or halfway). */
   maxAnswerSec: number | null;
   /** Main questions per interview, whatever was chosen on the setup screen. */
   mainQuestions: number | null;
@@ -105,7 +105,7 @@ export interface Answer {
   /** Whole recording. */
   durationMs: number | null;
   submittedAt: string;
-  /** Whether the turn hit the 3:00 limit rather than Done answering. */
+  /** Whether the turn hit a time limit rather than Done answering. */
   timedOut: boolean;
   /**
    * The voice's pitch through the recording, tracked by the browser (which can
@@ -160,6 +160,8 @@ export interface Measures {
   answerLengthMs: number | null;
   timeToStartMs: number | null;
   rambling: { flagged: boolean; quote: string | null; reason: string | null };
+  /** The length the question calls for, as the analyzer judged it; a null side is never flagged. Absent on older reports. */
+  expectedLength?: { minMs: number | null; maxMs: number | null } | null;
   // The next three are missing from reports saved before they were measured.
   /** Words per minute while talking (long pauses left out); null without enough timed words. */
   wordsPerMinute?: number | null;

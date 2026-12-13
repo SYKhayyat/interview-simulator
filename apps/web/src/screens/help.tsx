@@ -4,7 +4,7 @@ export function Help() {
       <h1>How it works</h1>
       <ol>
         <li><strong>Set up.</strong> Optionally type the role you're preparing for, choose a mode and how many questions you want (1 to 10), and test your microphone.</li>
-        <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. Each answer can run up to 3 minutes, and you get a warning 30 seconds before the end.</li>
+        <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. There is no time limit on an answer.</li>
         <li><strong>Follow-ups.</strong> After each answer the interviewer asks one or two follow-ups about something you actually said.</li>
         <li><strong>Report.</strong> When the interview ends you get an overall score, the top 3 things to work on, and for each answer: what went well, what to change, and a way to say it. Open <em>Details</em> under an answer for the measurements and the recording.</li>
       </ol>
@@ -18,7 +18,7 @@ export function Help() {
           <tr><td>Skip the reading</td><td>Yes</td><td>No</td></tr>
           <tr><td>Pause your answer</td><td>Yes, as long as you like; the clock stops</td><td>No</td></tr>
           <tr><td>Hear the question again</td><td>It stays on screen</td><td>Once per question</td></tr>
-          <tr><td>Timer and live transcript</td><td>Shown; you can hide either one</td><td>Hidden, with a warning 30 seconds before the end</td></tr>
+          <tr><td>Timer and live transcript</td><td>Shown; you can hide either one</td><td>Hidden</td></tr>
           <tr><td>Question count</td><td>Shown</td><td>Hidden</td></tr>
         </tbody>
       </table>
@@ -31,7 +31,7 @@ export function Help() {
         <thead><tr><th>Measure</th><th>What it is</th><th>Flagged when</th></tr></thead>
         <tbody>
           <tr><td>Filler words</td><td>“um”, “uh”, “like” (as filler), “you know”, “I mean”, “sort of”, “kind of”, “basically”</td><td>More than 5 per minute</td></tr>
-          <tr><td>Answer length</td><td>Your first word to Done answering</td><td>Under 30 s or over 2 min</td></tr>
+          <tr><td>Answer length</td><td>Your first word to Done answering</td><td>Too short or too long for that question, as the AI coach judges it</td></tr>
           <tr><td>Rambling</td><td>Repeating a point or never reaching a result</td><td>The reviewer finds it and quotes where</td></tr>
           <tr><td>Time to start</td><td>End of the question to your first word</td><td>Over 10 s</td></tr>
         </tbody>

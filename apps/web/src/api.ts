@@ -16,7 +16,7 @@ export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, Tra
 
 /** Main questions today: `held` are still to come in an unfinished interview. */
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
-export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
+export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; answerCapped: boolean; [k: string]: unknown }
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
 export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
