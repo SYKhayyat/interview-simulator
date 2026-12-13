@@ -177,12 +177,16 @@ export interface InterviewFilter {
   ownerId?: string;
   includeDeleted?: boolean;
   limit?: number;
+  /** Skip this many rows; page through with `limit` (AUDIT-REFRESH §1). */
+  offset?: number;
 }
 
 /** Main questions left for the day, checked by the insert itself. */
 export interface CapGuard {
   /** Count the questions of interviews started at or after this instant… */
   sinceIso: string;
+  /** A still-in-progress interview counts all its questions only if it moved since this instant (AUDIT-REFRESH §7). */
+  activeSinceIso: string;
   /** …and insert only if the new interview's questions fit under this many. */
   limit: number;
 }
@@ -220,13 +224,19 @@ export interface Repository {
   /** Dev mode settings of a session; null = off. */
   getDevSettings(token: string): Promise<DevSettings | null>;
   setDevSettings(token: string, settings: DevSettings | null): Promise<void>;
-  /** Deletes expired sessions and their dev settings, and claims and rate-limit windows older than `olderThanIso`. */
-  purgeExpired(nowIso: string, olderThanIso: string): Promise<void>;
+  /**
+   * Housekeeping, run on sign-in: deletes expired sessions and their dev
+   * settings, stale claims, old rate-limit windows, and — past the retention
+   * window — old AI call logs and timeline events (AUDIT-REFRESH §2).
+   */
+  purgeExpired(nowIso: string, olderThanIso: string, retentionBeforeIso: string): Promise<void>;
 
   /** Inserts a new interview. With a cap, only while under it; false = the cap refused it. */
   createInterview(i: Interview, cap: CapGuard | null): Promise<boolean>;
   getInterview(id: string): Promise<Interview | null>;
   listInterviews(f: InterviewFilter): Promise<Interview[]>;
+  /** How many interviews match the filter, ignoring limit/offset (for accurate counts at scale). */
+  countInterviews(f: InterviewFilter): Promise<number>;
   /**
    * Main questions that count toward the cap, over interviews started at or
    * after `sinceIso` that did not fail. `used`: asked. `held`: still to come in
@@ -244,6 +254,8 @@ export interface Repository {
   touchInterview(id: string, at: string): Promise<void>;
   /** Hides from the owner's History; one still in progress becomes ended early. */
   hideInterview(id: string, endedAt: string): Promise<void>;
+  /** Reverses a hide (the team's copy was never removed). */
+  restoreInterview(id: string): Promise<void>;
 
   /** Adds a turn to an interview in progress. False = it has ended, or that position is taken. */
   addTurn(t: Turn): Promise<boolean>;
@@ -288,6 +300,8 @@ export interface Repository {
    * window resets the count). False = the limit was already reached, nothing counted.
    */
   hit(key: string, limit: number, windowStart: string): Promise<boolean>;
+  /** Gives back one use counted by `hit` (e.g. a paid step that then failed). */
+  refund(key: string): Promise<void>;
   resetHits(key: string): Promise<void>;
 
   /** Deletes an account and everything it owns (interviews and all child rows) — self-serve erasure. */

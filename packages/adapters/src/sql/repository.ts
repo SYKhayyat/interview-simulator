@@ -131,12 +131,17 @@ export class SqlRepository implements Repository {
       [token, settings ? JSON.stringify(settings) : null],
     );
   }
-  async purgeExpired(nowIso: string, olderThanIso: string) {
+  async purgeExpired(nowIso: string, olderThanIso: string, retentionBeforeIso: string) {
     await this.db.batch([
       { sql: 'DELETE FROM sessions WHERE expires_at < ?', params: [nowIso] },
       { sql: 'DELETE FROM dev_sessions WHERE token NOT IN (SELECT token FROM sessions)' },
       { sql: "DELETE FROM rate_limits WHERE window_start != '' AND window_start < ?", params: [olderThanIso] },
       { sql: 'DELETE FROM claims WHERE at < ?', params: [olderThanIso] },
+      // Retention (AUDIT-REFRESH §2): old logs and events age out; the empty-window
+      // per-interview event counters go with the interview they belonged to.
+      { sql: 'DELETE FROM ai_calls WHERE created_at < ?', params: [retentionBeforeIso] },
+      { sql: 'DELETE FROM events WHERE at < ?', params: [retentionBeforeIso] },
+      { sql: "DELETE FROM rate_limits WHERE key LIKE 'events:%' AND substr(key, 8) NOT IN (SELECT id FROM interviews)" },
     ]);
   }
 
@@ -147,11 +152,13 @@ export class SqlRepository implements Repository {
     }
     // Count and insert in one statement, so parallel starts cannot all see room.
     // One in progress counts whole, however idle: it can still be resumed.
+    // Same window as questionsUsed (AUDIT-REFRESH §7): an idle in-progress interview
+    // counts only the questions it actually asked, so the UI's `remaining` matches.
     const { changes } = await this.db.run(
       `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(13)}
-       WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' THEN i.questions ELSE ${ASKED} END), 0)
+       WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN i.questions ELSE ${ASKED} END), 0)
               FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed') + ? <= ?`,
-      [...interviewValues(i), i.ownerId, cap.sinceIso, i.questions, cap.limit],
+      [...interviewValues(i), cap.activeSinceIso, i.ownerId, cap.sinceIso, i.questions, cap.limit],
     );
     return changes === 1;
   }
@@ -178,18 +185,32 @@ export class SqlRepository implements Repository {
       [endedAt, id],
     );
   }
+  async restoreInterview(id: string) {
+    await this.db.run('UPDATE interviews SET deleted_by_user = 0 WHERE id = ?', [id]);
+  }
   async getInterview(id: string) {
     const [r] = await this.db.all('SELECT * FROM interviews WHERE id = ?', [id]);
     return r ? toInterview(r) : null;
   }
-  async listInterviews(f: InterviewFilter) {
+  private interviewWhere(f: InterviewFilter): { where: string[]; params: SqlValue[] } {
     const where: string[] = [];
     const params: SqlValue[] = [];
     if (f.ownerId) { where.push('owner_id = ?'); params.push(f.ownerId); }
     if (!f.includeDeleted) where.push('deleted_by_user = 0');
-    const sql = `SELECT * FROM interviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY started_at DESC LIMIT ?`;
-    params.push(f.limit ?? 1000);
+    return { where, params };
+  }
+  async listInterviews(f: InterviewFilter) {
+    const { where, params } = this.interviewWhere(f);
+    // id breaks ties so paging by offset is stable when two rows share a timestamp.
+    const sql = `SELECT * FROM interviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`;
+    params.push(f.limit ?? 1000, f.offset ?? 0);
     return (await this.db.all(sql, params)).map(toInterview);
+  }
+  async countInterviews(f: InterviewFilter) {
+    const { where, params } = this.interviewWhere(f);
+    const sql = `SELECT COUNT(*) AS n FROM interviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
+    const [r] = await this.db.all(sql, params);
+    return Number(r?.n ?? 0);
   }
   async questionsUsed(ownerId: string, sinceIso: string, activeSinceIso: string) {
     const [r] = await this.db.all(
@@ -331,6 +352,9 @@ export class SqlRepository implements Repository {
       [key, windowStart, limit],
     );
     return changes === 1;
+  }
+  async refund(key: string) {
+    await this.db.run('UPDATE rate_limits SET count = count - 1 WHERE key = ? AND count > 0', [key]);
   }
   async resetHits(key: string) {
     await this.db.run('DELETE FROM rate_limits WHERE key = ?', [key]);

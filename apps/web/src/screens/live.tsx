@@ -76,6 +76,8 @@ export function Live(props: { id: string }) {
   const practice = s.interview.mode === 'practice';
   const timerOn = practice && showTimer;
   const remainingMs = me.config.maxAnswerMs - s.elapsedMs;
+  // The real gap between the warning and the limit, which dev mode can shorten (AUDIT-REFRESH U6).
+  const warnGapSec = Math.max(1, Math.round((me.config.maxAnswerMs - me.config.warnAtMs) / 1000));
   const speaker = s.phase === 'speaking' || s.repeating ? 'Interviewer is speaking' : s.paused ? 'Paused' : s.phase === 'listening' ? 'Your turn — answer out loud' : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
 
   if (needsResume) {
@@ -127,7 +129,7 @@ export function Live(props: { id: string }) {
 
         {s.warned && s.phase === 'listening' && (
           <div class="alert alert-warn" role="alert">
-            30 seconds left for this answer. It will be sent automatically at {duration(me.config.maxAnswerMs)}
+            {warnGapSec} seconds left for this answer. It will be sent automatically at {duration(me.config.maxAnswerMs)}
             {timerOn && remainingMs > 0 && ` (${Math.ceil(remainingMs / 1000)} s)`}.
           </div>
         )}

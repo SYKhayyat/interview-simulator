@@ -30,6 +30,7 @@ export function Notice() {
         <li>Removing an interview takes it out of your History, but <strong>the team keeps its copy</strong>.</li>
         <li>Recordings go only to the AI services that transcribe and review them, and are not used for anything else.</li>
       </ul>
+      <p class="small muted">Read the full <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</p>
       {error && <ErrorBox message={error} />}
       <div class="actions">
         <button class="btn btn-primary" disabled={busy} onClick={accept}>I accept</button>

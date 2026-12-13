@@ -243,7 +243,7 @@ export class Simulator {
       },
     };
     // The insert is the cap check (AUDIT 1.1): it counts and inserts in one statement.
-    const cap = exempt ? null : { sinceIso: day.start.toISOString(), limit: this.config.dailyQuestions };
+    const cap = exempt ? null : { sinceIso: day.start.toISOString(), activeSinceIso: this.staleBefore(), limit: this.config.dailyQuestions };
     if (!(await this.repo.createInterview(interview, cap))) {
       // An abandoned interview holds all its questions until its end is stored: store that, then try once more.
       const freed = await this.endAbandoned(account.id);
@@ -257,6 +257,17 @@ export class Simulator {
 
   private staleBefore(): string {
     return new Date(this.deps.clock.now().getTime() - this.config.staleAfterMs).toISOString();
+  }
+
+  /** Every interview matching the filter, paged so nothing past the first page is lost (AUDIT-REFRESH §1). */
+  private async allInterviews(includeDeleted: boolean): Promise<Interview[]> {
+    const page = 500;
+    const out: Interview[] = [];
+    for (let offset = 0; ; offset += page) {
+      const rows = await this.repo.listInterviews({ includeDeleted, limit: page, offset });
+      out.push(...rows);
+      if (rows.length < page) return out;
+    }
   }
 
   /** Stores the end of the account's idle interviews. True if there were any. */
@@ -600,6 +611,13 @@ export class Simulator {
     }
   }
 
+  /** Puts back an interview the owner just removed from their History (AUDIT-REFRESH U8). */
+  async restore(account: Account, id: string): Promise<void> {
+    const i = await this.repo.getInterview(id);
+    if (!i || i.ownerId !== account.id) throw new DomainError('not_found', 'Interview not found.');
+    await this.repo.restoreInterview(id);
+  }
+
   // ---- Reports ---------------------------------------------------------------
 
   /** Returns the current report, producing one if there is none (or `force`). */
@@ -619,8 +637,12 @@ export class Simulator {
       const latest = latestReport(reports);
       if (latest && latest.status === 'ready' && !opts.force) return latest;
       await this.checkBudget(account);
-      await this.limit(`report:${account.id}`, this.config.reportsPerDay, 'report generations');
-      return this.produceReport(interview, this.deps.analyzer, account, onToken);
+      const key = `report:${account.id}`;
+      await this.limit(key, this.config.reportsPerDay, 'report generations');
+      const report = await this.produceReport(interview, this.deps.analyzer, account, onToken);
+      // A failed run gave the user nothing, so it should not spend the allowance (AUDIT-REFRESH §8).
+      if (report.status === 'failed') await this.repo.refund(key);
+      return report;
     });
   }
 
@@ -670,8 +692,11 @@ export class Simulator {
 
   /** Turns a report into grades on the parts it judged: turns, spans, notes. */
   private async saveReportGrades(report: Report, quality: Record<string, number>, analyzerId: string): Promise<void> {
+    // Ids are deterministic per report, so saving one report twice (or two concurrent
+    // runs of it) updates its grades instead of piling duplicates (AUDIT-REFRESH §9).
+    let seq = 0;
     const g = (target: GradeTarget, source: Grade['source'], metric: string, score: number | null, label: string | null = null, comment: string | null = null): Grade => ({
-      id: this.deps.ids.next(), interviewId: report.interviewId, target, source, author: source === 'ai' ? report.model ?? analyzerId : analyzerId,
+      id: `g:${report.id}:${seq++}`, interviewId: report.interviewId, target, source, author: source === 'ai' ? report.model ?? analyzerId : analyzerId,
       metric, score, label, comment, reportId: report.id, createdAt: report.createdAt,
     });
     const grades: Grade[] = [];
@@ -753,7 +778,7 @@ export class Simulator {
     this.requireStaff(account);
     // Four queries whatever the number of interviews (AUDIT 2.1).
     const [interviews, accounts, costs, ratings] = await Promise.all([
-      this.repo.listInterviews({ includeDeleted: true }), this.repo.listAccounts(), this.repo.aiCostByInterview(), this.repo.latestRatings(),
+      this.allInterviews(true), this.repo.listAccounts(), this.repo.aiCostByInterview(), this.repo.latestRatings(),
     ]);
     const owners = new Map(accounts.map((a) => [a.id, a]));
     return interviews.map((i) => ({
@@ -790,7 +815,7 @@ export class Simulator {
   }
 
   private async *exportAll(): AsyncGenerator<string> {
-    const [interviews, accounts] = await Promise.all([this.repo.listInterviews({ includeDeleted: true }), this.repo.listAccounts()]);
+    const [interviews, accounts] = await Promise.all([this.allInterviews(true), this.repo.listAccounts()]);
     const owners = new Map(accounts.map((a) => [a.id, a]));
     for (let k = 0; k < interviews.length; k += 50) {
       const page = interviews.slice(k, k + 50);
@@ -819,6 +844,8 @@ export class Simulator {
     if (!interview) throw new DomainError('not_found', 'Interview not found.');
     const before = latestReport(await this.repo.listReports(id));
     if (opts.save) {
+      // A saved replay is a report run like any other, and spends the same allowance (AUDIT-REFRESH §3).
+      await this.limit(`report:${account.id}`, this.config.reportsPerDay, 'report generations');
       const after = await this.exclusive(`report:${id}`, this.reportStaleMs(interview), () => this.produceReport(interview, analyzer));
       return { before, after };
     }

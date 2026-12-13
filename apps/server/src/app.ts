@@ -41,6 +41,17 @@ export const CSP = [
   "media-src 'self' blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
 ].join('; ');
 
+/** Sent on every response, API and static alike (AUDIT-REFRESH §5). */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+  'permissions-policy': 'microphone=(self)',
+  'content-security-policy': CSP,
+};
+
+/** How long AI call logs and timeline events are kept, in days (AUDIT-REFRESH §2). */
+const RETENTION_DAYS = 90;
+
 /** Parses a JSON body; a malformed one is a 400, not a 500 (AUDIT 3.7). */
 async function jsonBody<T>(c: Context): Promise<T> {
   try {
@@ -67,10 +78,7 @@ export function createApp(d: AppDeps) {
 
   app.use('*', async (c, next) => {
     await next();
-    c.header('x-content-type-options', 'nosniff');
-    c.header('referrer-policy', 'same-origin');
-    c.header('permissions-policy', 'microphone=(self)');
-    c.header('content-security-policy', CSP);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.header(k, v);
   });
 
   async function startSession(c: Context, identity: Identity) {
@@ -78,8 +86,12 @@ export function createApp(d: AppDeps) {
     const token = randomToken();
     const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
     const now = Date.now();
-    // Housekeeping rides on sign-in: expired sessions, stale claims, old rate windows.
-    await d.repo.purgeExpired(new Date(now).toISOString(), new Date(now - 2 * 86_400_000).toISOString());
+    // Housekeeping rides on sign-in: expired sessions, stale claims, old rate windows, aged-out logs.
+    await d.repo.purgeExpired(
+      new Date(now).toISOString(),
+      new Date(now - 2 * 86_400_000).toISOString(),
+      new Date(now - RETENTION_DAYS * 86_400_000).toISOString(),
+    );
     await d.repo.createSession(token, account.id, expires.toISOString());
     setCookie(c, SESSION, token, { httpOnly: true, secure: secure(c), sameSite: 'Lax', path: '/', expires });
     return account;
@@ -198,8 +210,8 @@ export function createApp(d: AppDeps) {
       },
       counts: {
         accounts: (await d.repo.listAccounts()).length,
-        interviews: (await d.repo.listInterviews({ includeDeleted: true })).length,
-        mine: (await d.repo.listInterviews({ ownerId: a.id, includeDeleted: true })).length,
+        interviews: await d.repo.countInterviews({ includeDeleted: true }),
+        mine: await d.repo.countInterviews({ ownerId: a.id, includeDeleted: true }),
       },
     });
   });
@@ -269,6 +281,7 @@ export function createApp(d: AppDeps) {
   api.get('/history/summary', async (c) => c.json({ points: await d.sim.historySummary(me(c)) }));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
   api.delete('/interviews/:id', async (c) => { await d.sim.delete(me(c), c.req.param('id')); return c.json({ ok: true }); });
+  api.post('/interviews/:id/restore', async (c) => { await d.sim.restore(me(c), c.req.param('id')); return c.json({ ok: true }); });
 
   api.post('/interviews/:id/answer', async (c) => {
     const form = await c.req.formData().catch(() => { throw new DomainError('invalid', 'The request body is not a form.'); });

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "next_id": 2,
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Audit current code at HEAD",
+      "state": "done",
+      "branch": "main",
+      "location": {
+        "file": "docs/AUDIT.md"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-13T02:42:37.162197531Z",
+      "updated": "2026-12-13T02:43:56.174157001Z"
+    }
+  ]
+}

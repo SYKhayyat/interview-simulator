@@ -1,7 +1,7 @@
 // Cloudflare Workers entry: D1 + R2 + static assets.
 import { Simulator } from '@isim/core';
 import { D1Driver, type D1Like, R2BlobStore, type R2Like, SqlRepository, buildStrategies } from '@isim/adapters';
-import { CSP, createApp } from './app.ts';
+import { SECURITY_HEADERS, createApp } from './app.ts';
 import { configFromEnv } from './config.ts';
 
 interface Bindings {
@@ -33,8 +33,7 @@ export default {
     if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/') && url.pathname !== '/healthz') {
       const res = await env.ASSETS.fetch(req);
       const out = new Response(res.body, res);
-      out.headers.set('content-security-policy', CSP);
-      out.headers.set('x-content-type-options', 'nosniff');
+      for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
       return out;
     }
     // Built per request on purpose (AUDIT 1.6): every piece of state that two
