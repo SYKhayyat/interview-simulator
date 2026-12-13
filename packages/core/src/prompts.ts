@@ -3,7 +3,7 @@
 import type { Interview, Packet, Turn } from './types.ts';
 
 export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v3';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v4';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v5';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
@@ -88,6 +88,7 @@ export function analyzerSystem(listens = false): string {
     '- "improve" is one or two sentences with the single change that would help this answer most, as something to do next time. null only if the answer needs no change.',
     '- "say" shows that change: one to three sentences in the first person that they could say out loud, sounding like natural speech. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets], such as [how many people]. Never invent facts. null when "improve" is null.',
     '- quality is 1 (did not answer) to 5 (excellent, complete STAR with a measurable result).',
+    '- "star" scores the answer structure 0 to 3 for each part: situation (a specific real event with stakes), task (YOUR own responsibility, not the team\'s), action (concrete steps you personally took), result (a measured outcome tied to those actions). 0 = absent, 3 = clear and specific.',
     ...(listens ? ['- "delivery" is one or two sentences on how the answer sounded, from its recording: what worked and what to change. Point to a moment by quoting its words where you can.'] : []),
     '- Exactly 3 fixes, the most important first. Each fix is one or two sentences, concrete (what to do differently next time), and its "id" is the answer it comes from; do not write ids such as A1 in any text, the candidate never sees them.',
     '- "verdict" is two or three sentences with the overall judgement: would this interview have moved the candidate forward, and the biggest reason. Start with what they can be pleased with, if there is anything. If the answers were jokes, hostile, or otherwise not a serious attempt, say so plainly first.',
@@ -111,7 +112,7 @@ export function analyzerUser(packet: Packet, listens = false): string {
     ...(listens ? ['', `The recording of each answer is attached after this message, each labelled with its id (${ids.join(', ')}).`] : []),
     '',
     'Reply with exactly this shape:',
-    `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one sentence that sums up the answer", "good": "what worked", "improve": "the one change that helps most", "say": "how they could say it", "quote": "exact words from the transcript", "quality": 3, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}`,
+    `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one sentence that sums up the answer", "good": "what worked", "improve": "the one change that helps most", "say": "how they could say it", "quote": "exact words from the transcript", "quality": 3, "star": {"situation": 2, "task": 2, "action": 2, "result": 1}, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}`,
     `There must be one entry in "answers" for each of: ${ids.join(', ')}.`,
   ].join('\n');
 }

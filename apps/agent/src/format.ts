@@ -1,5 +1,5 @@
 // Plain-text / Markdown rendering shared by the CLI and the MCP server.
-import { formatMs, gradeWords, modeLabel, overallScore, questionCount, type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
+import { aggregate, formatMs, gradeWords, modeLabel, overallScore, questionCount, type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
 
 const secs = (ms: number | null) => (ms == null ? 'n/a' : formatMs(ms));
 
@@ -31,6 +31,17 @@ export function renderReport(turns: Turn[], report: Report): string {
   const overall = overallScore(report.answers);
   const how = [overall === null ? null : `**${grade(overall)}**`, report.verdict].filter(Boolean) as string[];
   const out: string[] = how.length ? ['## How you did', '', ...how, ''] : [];
+  const agg = aggregate(report.answers);
+  if (agg.answers > 0) {
+    out.push('## Across the interview', '');
+    out.push(`- fillers ${agg.fillerCount}${agg.fillerPerMinute != null ? ` (${agg.fillerPerMinute}/min)` : ''}`);
+    if (agg.medianAnswerLengthMs != null) out.push(`- typical length ${secs(agg.medianAnswerLengthMs)}`);
+    if (agg.medianWpm != null) out.push(`- pace ${agg.medianWpm} wpm`);
+    if (agg.pitchRangeST != null) out.push(`- pitch movement ${agg.pitchRangeST} semitones`);
+    if (agg.star) out.push(`- structure: S${agg.star.situation} T${agg.star.task} A${agg.star.action} R${agg.star.result} (of 3)`);
+    if (agg.delivery.length) { out.push('', 'How you sounded:'); for (const d of agg.delivery) out.push(`- ${d.label}. ${d.detail} ${d.drill}`); }
+    out.push('');
+  }
   out.push('## Work on these next', '');
   report.fixes.forEach((f, i) => out.push(`${i + 1}. [${labels.get(f.turnId) ?? '?'}] ${f.text}`));
   if (report.sample) {
@@ -47,6 +58,8 @@ export function renderReport(turns: Turn[], report: Report): string {
     if (a.improve) out.push('', `**What to change:** ${a.improve}`);
     if (a.say) out.push('', `**Try saying it like this:** "${a.say}"`);
     out.push('', measuresLine(a.measures));
+    if (a.star) out.push(`Structure: S${a.star.situation} T${a.star.task} A${a.star.action} R${a.star.result} /3${a.star.missing.length ? ` (missing ${a.star.missing.join(', ')})` : ''}`);
+    for (const d of a.signals ?? []) out.push(`Delivery: ${d.label} — ${d.detail}`);
     if (a.measures.rambling.flagged && a.measures.rambling.reason) out.push(`Rambling: ${a.measures.rambling.reason}`);
     if (t?.answer?.timedOut) out.push('(This answer hit the time limit and was submitted automatically.)');
   }

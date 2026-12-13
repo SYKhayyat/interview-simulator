@@ -11,6 +11,7 @@ import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
+import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
@@ -592,8 +593,9 @@ export class Simulator {
         (e) => this.deps.onRetry?.('report', e),
         [2000, 5000, 10_000],
       );
+      const { band, confidence } = verdictBand(draft.answers);
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
-        verdict: draft.verdict ?? null, sample: draft.sample ?? null, error: null };
+        verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence, error: null };
       await this.repo.saveReport(report);
       await this.saveReportGrades(report, draft.quality ?? {}, analyzer.id);
       return report;
@@ -635,6 +637,11 @@ export class Simulator {
       for (const f of m.fillers) grades.push(g({ kind: 'span', turnId: a.turnId, startMs: f.startMs, endMs: f.endMs, text: f.phrase }, 'rule', 'filler', 1, f.phrase));
       if (m.rambling.flagged && m.rambling.quote) grades.push(g({ kind: 'span', turnId: a.turnId, startMs: null, endMs: null, text: m.rambling.quote }, 'ai', 'rambling', 1, 'rambling', m.rambling.reason));
       if (quality[a.turnId] !== undefined) grades.push(g(turn, 'ai', 'quality', quality[a.turnId]!, null, a.note));
+      if (a.star) {
+        for (const el of ['situation', 'task', 'action', 'result'] as const) {
+          grades.push(g(turn, 'ai', `star_${el}`, a.star[el], a.star[el] <= 1 ? 'missing' : 'ok'));
+        }
+      }
     }
     await this.repo.saveGrades(grades);
   }

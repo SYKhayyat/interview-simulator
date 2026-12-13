@@ -1,8 +1,10 @@
+import { deliverySignals } from './delivery.ts';
 import { formatMs, measureAnswer, normalizeForQuote, quoteAppearsIn, THRESHOLDS } from './measures.ts';
+import { normalizeStar, starFromRules } from './star.ts';
 import { answerIds, buildPacket } from './packet.ts';
 import type { AnalyzerInput, AnalyzerStrategy, Attachment, ChatMessage, LlmStrategy, ReportDraft } from './ports.ts';
 import { ANALYZER_PROMPT_VERSION, analyzerSystem, analyzerUser, parseJsonObject } from './prompts.ts';
-import type { AnswerFeedback, Fix, Measures, Turn } from './types.ts';
+import type { AnswerFeedback, Fix, Measures, Star, Turn } from './types.ts';
 
 /** A real excerpt of the answer: its longest sentence, trimmed to ~15 words. */
 export function representativeQuote(transcript: string): string {
@@ -75,13 +77,18 @@ export class RuleAnalyzer implements AnalyzerStrategy {
       const note = issues.length === 0
         ? `A ${words}-word answer with no delivery flags. Check that it names your own actions and a concrete result.`
         : `A ${words}-word answer flagged for ${issues.join(', ').replace('tooShort', 'being short').replace('tooLong', 'running long').replace('slowStart', 'a slow start').replace('tooFast', 'fast speech').replace('tooSlow', 'slow speech').replace('longPause', 'a long pause').replace('repeats', 'repeated words')}.`;
-      return { turnId: t.id, note, quotes: [representativeQuote(t.answer!.transcript)], measures: m };
+      return {
+        turnId: t.id, note, quotes: [representativeQuote(t.answer!.transcript)], measures: m,
+        star: starFromRules(t.answer!.transcript),
+        signals: deliverySignals(m, t.answer!.prosody),
+        pitchRangeST: t.answer!.prosody?.pitchRange ?? null,
+      };
     });
     return { answers, fixes: ruleFixes(turns, measures), promptVersion: this.promptVersion, model: null };
   }
 }
 
-interface LlmAnswer { id: string; note: string; good: string | null; improve: string | null; say: string | null; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null }
+interface LlmAnswer { id: string; note: string; good: string | null; improve: string | null; say: string | null; quote: string; quality: number | null; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null; star: Star | null }
 
 /**
  * Rules for everything measurable, the LLM only for judgement (notes,
@@ -144,6 +151,9 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       return {
         turnId: t.id, note: a?.note || 'No note could be written for this answer.',
         score: a?.quality ? Math.round(a.quality) : null, good: a?.good ?? null, improve: a?.improve ?? null, say: a?.say ?? null, quotes: [quote], measures: m,
+        star: a?.star ?? starFromRules(transcript),
+        signals: deliverySignals(m, t.answer!.prosody),
+        pitchRangeST: t.answer!.prosody?.pitchRange ?? null,
         ...(this.listens ? { delivery: a?.delivery || null } : {}),
       };
     });
@@ -174,6 +184,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       rambling: a.rambling === true, ramblingQuote: typeof a.rambling_quote === 'string' ? a.rambling_quote : null,
       ramblingReason: typeof a.rambling_reason === 'string' ? a.rambling_reason : null,
       delivery: optionalText(a.delivery),
+      star: normalizeStar(a.star),
     }));
     const fixes = (Array.isArray(raw.fixes) ? raw.fixes : []).map((f: Record<string, unknown>) => ({ id: String(f.id ?? ''), fix: String(f.fix ?? '').trim() })).filter((f) => f.fix);
     const verdict = typeof raw.verdict === 'string' ? raw.verdict.trim() : '';

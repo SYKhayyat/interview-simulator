@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { AnswerFeedback, Measures } from '@isim/core';
+import { aggregate, rewriteDelta } from '@isim/core';
+import type { AnswerFeedback, DeliverySignal, Measures, Star } from '@isim/core';
 import { gradeWords, modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { api, ApiError, isStaff, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Tile } from '../components.tsx';
@@ -98,10 +99,16 @@ export function ReportScreen(props: { id: string }) {
           {(report.verdict || overall !== null) && (
             <section class="card verdict">
               <h2>How you did</h2>
+              {report.band && (
+                <p class="band"><strong>{report.band.label}.</strong> <span class="muted">{report.band.reason}</span></p>
+              )}
               {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
               {report.verdict && <p>{report.verdict}</p>}
+              {report.confidence && <p class="small muted">Confidence: {report.confidence.level}. {report.confidence.reason}</p>}
             </section>
           )}
+
+          <AggregatePanel answers={report.answers} />
 
           <section class="card fixes">
             <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
@@ -112,13 +119,29 @@ export function ReportScreen(props: { id: string }) {
             </ol>
           </section>
 
-          {report.sample && (
-            <section class="card sample">
-              <h2>Example of a strong answer to <a href={`#a-${report.sample.turnId}`} class="fix-ref">{labels.get(report.sample.turnId) ?? 'Answer'}</a></h2>
-              <blockquote>{report.sample.text}</blockquote>
-              <p class="small muted">Replace anything in [brackets] with your own real details.</p>
-            </section>
-          )}
+          {report.sample && (() => {
+            const sample = report.sample!;
+            const original = answered.find((t) => t.id === sample.turnId)?.answer?.transcript ?? '';
+            const d = original ? rewriteDelta(original, sample.text) : null;
+            const changes = d ? [d.switchesToI, d.addsNumber, d.addsPlaceholder].filter(Boolean).length : 0;
+            return (
+              <section class="card sample">
+                <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
+                <div class="diff">
+                  {original && <div class="diff-col"><h3>You said</h3><p class="transcript">{original}</p></div>}
+                  <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote></div>
+                </div>
+                {changes > 0 && d && (
+                  <ul class="small muted what-changed">
+                    {d.switchesToI && <li>Switches from “we” ({d.weCount}×) to “I” for your own actions.</li>}
+                    {d.addsNumber && <li>Adds a concrete number or result.</li>}
+                    {d.addsPlaceholder && <li>Marks a real detail to fill in, shown in [brackets].</li>}
+                  </ul>
+                )}
+                <p class="small muted">Replace anything in [brackets] with your own real details.</p>
+              </section>
+            );
+          })()}
 
           <h2 class="section-title">Your answers</h2>
           {answered.map((t, i) => {
@@ -168,6 +191,8 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
           )}
         </div>
       )}
+      {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
+      {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
       <details class="answer-details">
         <summary>Details: {a.audioKey ? 'recording, ' : ''}{m ? 'measurements, ' : ''}transcript</summary>
@@ -335,5 +360,65 @@ function TracePanel(props: { id: string }) {
         </ul>
       </details>
     </section>
+  );
+}
+
+/** Whole-interview measures (idea 2): habits across every answer, not nine flags each. */
+function AggregatePanel(props: { answers: AnswerFeedback[] }) {
+  const a = aggregate(props.answers);
+  if (a.answers === 0) return null;
+  const flag = (k: string) => (a.flagged[k] ?? 0) > 0;
+  return (
+    <section class="card aggregate">
+      <h2>Across the interview</h2>
+      <div class="tiles">
+        <Tile label="Filler words" flagged={flag('fillers')} value={a.fillerPerMinute != null ? `${a.fillerPerMinute}/min` : '—'} sub={`${a.fillerCount} in total`} />
+        <Tile label="Typical answer" flagged={flag('tooLong') || flag('tooShort')} value={duration(a.medianAnswerLengthMs)} sub="30 s – 2 min is the target" />
+        {a.medianWpm != null && <Tile label="Pace" flagged={flag('tooFast') || flag('tooSlow')} value={`${a.medianWpm} wpm`} sub={a.wpmRange ? `${a.wpmRange[0]}–${a.wpmRange[1]} across answers` : undefined} />}
+        {a.medianTimeToStartMs != null && <Tile label="Time to start" flagged={flag('slowStart')} value={seconds(a.medianTimeToStartMs)} sub="before your first word" />}
+        <Tile label="Pauses" flagged={flag('longPause')} value={a.pauses} sub={a.longestPauseMs ? `longest ${Math.round(a.longestPauseMs / 1000)} s` : 'none over 2 s'} />
+        {a.pitchRangeST != null && <Tile label="Pitch movement" flagged={a.pitchRangeST < 2} value={`${a.pitchRangeST} st`} sub="higher is more expressive" />}
+      </div>
+      {a.star && <StarRow star={a.star} label="Answer structure across the interview" />}
+      {a.delivery.length > 0 && (
+        <div class="delivery-read">
+          <h3>How you sounded</h3>
+          {a.delivery.map((s) => <Signal key={`${s.kind}-${s.label}`} s={s} />)}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const STAR_ELEMENTS: [string, 'situation' | 'task' | 'action' | 'result'][] = [
+  ['Situation', 'situation'], ['Task', 'task'], ['Action', 'action'], ['Result', 'result'],
+];
+
+/** S T A R shown as four scores out of 3, the missing ones called out. */
+function StarRow(props: { star: Star; label: string }) {
+  return (
+    <div class="star-row">
+      <span class="small muted">{props.label}</span>
+      <div class="star-items">
+        {STAR_ELEMENTS.map(([name, key]) => {
+          const v = props.star[key];
+          return (
+            <span class={`star-item ${v <= 1 ? 'star-missing' : ''}`} key={key} title={`${name}: ${v}/3`}>
+              <b>{name[0]}</b> {v}/3
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Signal(props: { s: DeliverySignal }) {
+  const { s } = props;
+  return (
+    <div class={`signal signal-${s.kind}`}>
+      <strong>{s.label}.</strong> <span class="muted">{s.detail}</span>
+      <p class="small">{s.drill}</p>
+    </div>
   );
 }

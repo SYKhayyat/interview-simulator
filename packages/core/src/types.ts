@@ -180,6 +180,46 @@ export interface Measures {
   };
 }
 
+export type StarElement = 'situation' | 'task' | 'action' | 'result';
+
+/** STAR structure of one answer, 0–3 per element (idea 3; rubric in docs/PLAN-REPORT-INTELLIGENCE.md). */
+export interface Star {
+  situation: number;
+  task: number;
+  action: number;
+  result: number;
+  /** Elements scored 0–1: the coaching hook. */
+  missing: StarElement[];
+}
+
+/** One delivery observation inferred from measured features (idea 11). Direct wording, no diagnosis. */
+export interface DeliverySignal {
+  kind: 'nervous' | 'rushed' | 'flat' | 'low_energy' | 'steady';
+  label: string;
+  detail: string;
+  drill: string;
+}
+
+/** Whole-interview measures over every answer (idea 2). */
+export interface InterviewAggregate {
+  answers: number;
+  fillerCount: number;
+  fillerPerMinute: number | null;
+  medianAnswerLengthMs: number | null;
+  medianWpm: number | null;
+  wpmRange: [number, number] | null;
+  medianTimeToStartMs: number | null;
+  pauses: number;
+  longestPauseMs: number | null;
+  repeats: number;
+  pitchRangeST: number | null;
+  /** How many answers were flagged for each measure, e.g. { fillers: 2, tooLong: 1 }. */
+  flagged: Record<string, number>;
+  star: Star | null;
+  /** The interview's dominant delivery signals. */
+  delivery: DeliverySignal[];
+}
+
 export interface AnswerFeedback {
   turnId: string;
   /** How well it answered the question, in a sentence. */
@@ -198,6 +238,12 @@ export interface AnswerFeedback {
   measures: Measures;
   /** How it sounded (tone, confidence, pace), from an analyzer that listened to the recording. */
   delivery?: string | null;
+  /** STAR structure, 0–3 per element. Missing from older reports. */
+  star?: Star | null;
+  /** Delivery signals derived from the measures (idea 11). Missing from older reports. */
+  signals?: DeliverySignal[] | null;
+  /** Median phrase pitch range in semitones, when a recording was measured. */
+  pitchRangeST?: number | null;
 }
 
 export interface Fix {
@@ -221,6 +267,9 @@ export interface Report {
   verdict?: string | null;
   /** A stronger way to answer the weakest question. */
   sample?: { turnId: string; text: string } | null;
+  /** Data-derived band and confidence beside the prose verdict (idea 4). */
+  band?: { label: string; reason: string } | null;
+  confidence?: { level: 'low' | 'medium' | 'high'; reason: string } | null;
   error: string | null;
 }
 

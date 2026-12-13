@@ -293,3 +293,23 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .eval-notes { display: block; margin: .8rem 0 .4rem; }
 .eval-notes textarea { display: block; width: 100%; margin-top: .3rem; }
 .eval-warnings { color: #92400e; }
+
+/* Report intelligence: band, aggregate, STAR, delivery signals, rewrite diff ---- */
+.band { margin: .3rem 0; font-size: 1.05rem; }
+.aggregate h3, .delivery-read h3 { font-size: 1rem; margin: .8rem 0 .4rem; }
+.star-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
+.star-items { display: flex; gap: .4rem; flex-wrap: wrap; }
+.star-item { display: inline-flex; gap: .25rem; align-items: baseline; padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.star-item b { color: var(--blue-d); }
+.star-missing { border-color: #fca5a5; background: #fef2f2; }
+.star-missing b { color: #b91c1c; }
+.signals { display: grid; gap: .4rem; margin: .5rem 0; }
+.signal { border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem; background: #fbfbfd; }
+.signal p { margin: .2rem 0 0; color: var(--ink-2); }
+.signal-nervous, .signal-rushed, .signal-flat, .signal-low_energy { border-left: 4px solid #f59e0b; }
+.signal-steady { border-left: 4px solid #10b981; }
+.diff { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
+.diff-col h3 { font-size: .95rem; margin: 0 0 .3rem; }
+.diff-col blockquote { margin: 0; }
+.what-changed { margin: .5rem 0; padding-left: 1.1rem; }
+@media (max-width: 640px) { .diff { grid-template-columns: 1fr; } }
