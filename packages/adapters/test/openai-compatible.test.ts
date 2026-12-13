@@ -32,6 +32,24 @@ describe('OpenAiCompatibleLlm on OpenRouter', () => {
     expect(r.costUsd).toBeCloseTo((10 * 0.045 + 5 * 0.25) / 1e6);
   });
 
+  it('streams content deltas and reports usage and cost', async () => {
+    const enc = new TextEncoder();
+    const chunk = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+    const sse = [
+      chunk({ choices: [{ delta: { content: '{"a":' } }] }),
+      chunk({ choices: [{ delta: { content: '1}' } }] }),
+      chunk({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 2, cost: 0.01 } }),
+      'data: [DONE]\n\n',
+    ];
+    const fetch = (async () => new Response(new ReadableStream({ start(c) { for (const s of sse) c.enqueue(enc.encode(s)); c.close(); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } })) as unknown as typeof globalThis.fetch;
+    const llm = new OpenAiCompatibleLlm({ apiKey: 'k', model: 'm', name: 'openrouter', fetch });
+    let streamed = '';
+    const r = await llm.completeStream!(req(), (t) => { streamed += t; });
+    expect(streamed).toBe('{"a":1}');
+    expect(r.text).toBe('{"a":1}');
+    expect(r.costUsd).toBe(0.01);
+  });
+
   it('other providers get reasoning_effort, and nothing when unset', async () => {
     const a = capture(), b = capture();
     await new OpenAiCompatibleLlm({ apiKey: 'k', model: 'm', name: 'deepseek', reasoning: 'low', fetch: a.fetch }).complete(req());

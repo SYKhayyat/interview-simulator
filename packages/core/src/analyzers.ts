@@ -124,12 +124,13 @@ export class HybridAnalyzer implements AnalyzerStrategy {
 
     const messages: ChatMessage[] = [{ role: 'user', content: analyzerUser(packet, this.listens), ...(attachments.length ? { attachments } : {}) }];
     let cost: number | null = 0;
-    const ask = async () => {
-      const r = await this.ask(messages, turns.length, interview.id, step, input.signal);
+    const ask = async (onDelta?: (t: string) => void) => {
+      const r = await this.ask(messages, turns.length, interview.id, step, input.signal, onDelta);
       cost = cost === null || r.costUsd === null ? null : cost + r.costUsd;
       return r;
     };
-    let parsed = await ask();
+    // Stream the first reply's tokens when the caller asked and the model can (idea 24); the repair is quiet.
+    let parsed = await ask(input.onToken);
     let problems = this.validate(parsed, byId);
     if (problems.length > 0) {
       messages.push({ role: 'assistant', content: JSON.stringify(parsed.raw) }, { role: 'user', content: `Fix these problems and reply with the full corrected JSON:\n- ${problems.join('\n- ')}` });
@@ -170,11 +171,14 @@ export class HybridAnalyzer implements AnalyzerStrategy {
     };
   }
 
-  private async ask(messages: ChatMessage[], count: number, interviewId: string, step: NonNullable<AnalyzerInput['step']>, signal?: AbortSignal) {
-    const res = await this.llm.complete({
+  private async ask(messages: ChatMessage[], count: number, interviewId: string, step: NonNullable<AnalyzerInput['step']>, signal?: AbortSignal, onDelta?: (t: string) => void) {
+    const req = {
       system: analyzerSystem(this.listens), messages, json: true, maxTokens: (this.listens ? 3000 : 2200) + 350 * count, temperature: 0.2, signal,
       meta: { step, interviewId, promptVersion: this.promptVersion },
-    });
+    };
+    const res = onDelta && this.llm.completeStream
+      ? await this.llm.completeStream(req, onDelta)
+      : await this.llm.complete(req);
     let raw: Record<string, unknown>;
     try { raw = parseJsonObject(res.text); } catch { raw = {}; }
     const answers: LlmAnswer[] = (Array.isArray(raw.answers) ? raw.answers : []).map((a: Record<string, unknown>) => ({

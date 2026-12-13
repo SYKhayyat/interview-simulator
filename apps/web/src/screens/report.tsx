@@ -12,18 +12,25 @@ type ReportLoad = { kind: 'none' } | { kind: 'generating'; since: number } | { k
 
 
 const REPORT_FAILED = 'The report could not be produced. Your interview is saved.';
+const PHASE_LABEL: Record<string, string> = { reading: 'Reading your answers…', analyzing: 'Writing the feedback…', saving: 'Saving…' };
+const phaseLabel = (p?: string) => PHASE_LABEL[p ?? ''] ?? 'Writing your report…';
 export function ReportScreen(props: { id: string }) {
   const { me } = useSession();
   const [view, setView] = useState<InterviewView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rl, setRl] = useState<ReportLoad>({ kind: 'none' });
+  const [progress, setProgress] = useState<{ phase: string; chars: number } | null>(null);
   const [, tick] = useState(0);
   const staff = isStaff(me.account);
 
   const generate = async (force: boolean) => {
     setRl({ kind: 'generating', since: Date.now() });
+    setProgress({ phase: 'reading', chars: 0 });
     try {
-      const { report } = await api.report(props.id, force);
+      const report = await api.reportStream(props.id, {
+        onPhase: (p) => setProgress((x) => ({ phase: p, chars: x?.chars ?? 0 })),
+        onToken: (t) => setProgress((x) => ({ phase: x?.phase ?? 'analyzing', chars: (x?.chars ?? 0) + t.length })),
+      }, force);
       setView((v) => (v ? { ...v, report } : v));
       setRl(report.status === 'failed'
         ? { kind: 'error', message: REPORT_FAILED, retry: true }
@@ -31,6 +38,8 @@ export function ReportScreen(props: { id: string }) {
     } catch (e) {
       const noAnswers = e instanceof ApiError && e.code === 'conflict';
       setRl({ kind: 'error', message: e instanceof ApiError ? e.message : 'The report could not be produced.', retry: !noAnswers });
+    } finally {
+      setProgress(null);
     }
   };
 
@@ -86,8 +95,10 @@ export function ReportScreen(props: { id: string }) {
 
       {rl.kind === 'generating' && (
         <div class="card center-block" role="status">
-          <Spinner /> Writing your report… {Math.round((Date.now() - rl.since) / 1000)} s
-          <p class="muted small">This usually takes under a minute, and longer after many questions.</p>
+          <Spinner /> {phaseLabel(progress?.phase)} {Math.round((Date.now() - rl.since) / 1000)} s
+          <p class="muted small">
+            {progress && progress.chars > 0 ? `${progress.chars.toLocaleString()} characters written. ` : ''}This usually takes under a minute, and longer after many questions.
+          </p>
         </div>
       )}
       {rl.kind === 'error' && (

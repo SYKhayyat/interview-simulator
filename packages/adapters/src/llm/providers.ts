@@ -99,11 +99,11 @@ export class OpenAiCompatibleLlm implements LlmStrategy {
   readonly provider: string;
   readonly model: string;
   constructor(private readonly o: ProviderOptions & { jsonMode?: boolean }) { this.provider = o.name ?? 'openai'; this.model = o.model; }
-  async complete(req: LlmRequest): Promise<LlmResponse> {
-    type R = {
-      choices: { message: { content: string | null }; finish_reason?: string }[];
-      usage?: { prompt_tokens: number; completion_tokens: number; cost?: number };
-    };
+  private url(): string { return `${this.o.baseUrl ?? 'https://api.openai.com/v1'}/chat/completions`; }
+  private headers(): Record<string, string> {
+    return { 'content-type': 'application/json', ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}) };
+  }
+  private payload(req: LlmRequest): Record<string, unknown> {
     // Recordings go as input_audio parts after their label; a model that cannot listen answers with an error.
     const content = (m: LlmRequest['messages'][number]) => !m.attachments?.length ? m.content : [
       { type: 'text', text: m.content },
@@ -126,8 +126,15 @@ export class OpenAiCompatibleLlm implements LlmStrategy {
     }
     // OpenRouter reports what the call cost, provider fallbacks included.
     if (this.provider === 'openrouter') body.usage = { include: true };
-    const headers: Record<string, string> = this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {};
-    const r = await postJson<R>(f(this.o), this.provider, `${this.o.baseUrl ?? 'https://api.openai.com/v1'}/chat/completions`, headers, body, req.signal);
+    return body;
+  }
+
+  async complete(req: LlmRequest): Promise<LlmResponse> {
+    type R = {
+      choices: { message: { content: string | null }; finish_reason?: string }[];
+      usage?: { prompt_tokens: number; completion_tokens: number; cost?: number };
+    };
+    const r = await postJson<R>(f(this.o), this.provider, this.url(), this.headers(), this.payload(req), req.signal);
     const text = r.choices[0]?.message.content ?? '';
     // A thinking model can spend the whole budget before answering; say so rather than return nothing.
     if (!text.trim() && r.choices[0]?.finish_reason === 'length') {
@@ -135,6 +142,43 @@ export class OpenAiCompatibleLlm implements LlmStrategy {
     }
     const i = r.usage?.prompt_tokens ?? null, o = r.usage?.completion_tokens ?? null;
     return { text, inputTokens: i, outputTokens: o, costUsd: r.usage?.cost ?? priceFor(this.model, i, o, this.o.price) };
+  }
+
+  /** Server-sent events: relay each content delta to `onDelta`, keep the whole reply (idea 24). */
+  async completeStream(req: LlmRequest, onDelta: (text: string) => void): Promise<LlmResponse> {
+    const body = { ...this.payload(req), stream: true, stream_options: { include_usage: true } };
+    const res = await f(this.o)(this.url(), { method: 'POST', headers: this.headers(), body: JSON.stringify(body), signal: req.signal });
+    if (!res.ok) throw new ProviderError(this.provider, res.status, await res.text());
+    if (!res.body) return this.complete(req);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', text = '';
+    let inputTokens: number | null = null, outputTokens: number | null = null, costUsd: number | null = null;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try {
+          const j = JSON.parse(data) as { choices?: { delta?: { content?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
+          const d = j.choices?.[0]?.delta?.content;
+          if (typeof d === 'string' && d) { text += d; onDelta(d); }
+          if (j.usage) {
+            inputTokens = j.usage.prompt_tokens ?? inputTokens;
+            outputTokens = j.usage.completion_tokens ?? outputTokens;
+            if (typeof j.usage.cost === 'number') costUsd = j.usage.cost;
+          }
+        } catch { /* a partial or keepalive line */ }
+      }
+    }
+    if (!text.trim()) throw new ProviderError(this.provider, 200, 'the streamed reply was empty');
+    return { text, inputTokens, outputTokens, costUsd: costUsd ?? priceFor(this.model, inputTokens, outputTokens, this.o.price) };
   }
 }
 

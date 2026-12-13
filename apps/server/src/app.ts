@@ -298,6 +298,31 @@ export function createApp(d: AppDeps) {
     const body = await c.req.json<{ force?: boolean }>().catch(() => ({ force: false }));
     return c.json({ report: await d.sim.report(me(c), c.req.param('id'), { force: !!body.force }) });
   });
+  // Streamed report (idea 24): phases now, model tokens as they arrive, then the report.
+  api.post('/interviews/:id/report/stream', async (c) => {
+    const account = me(c);
+    const id = c.req.param('id');
+    const body = await c.req.json<{ force?: boolean }>().catch(() => ({ force: false }));
+    const enc = new TextEncoder();
+    const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: string, data: unknown) => { try { controller.enqueue(frame(event, data)); } catch { /* client left */ } };
+        try {
+          send('phase', { phase: 'reading' });
+          send('phase', { phase: 'analyzing' });
+          const report = await d.sim.report(account, id, { force: !!body.force }, (t) => send('token', { t }));
+          send('phase', { phase: 'saving' });
+          send('report', report);
+        } catch (e) {
+          send('error', { code: isDomainError(e) ? e.code : 'internal', message: isDomainError(e) ? e.message : 'The report could not be produced.' });
+        } finally {
+          try { controller.close(); } catch { /* already closed */ }
+        }
+      },
+    });
+    return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+  });
   api.post('/interviews/:id/rating', async (c) => {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });

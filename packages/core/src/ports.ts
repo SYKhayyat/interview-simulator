@@ -51,6 +51,11 @@ export interface LlmStrategy {
   readonly provider: string;
   readonly model: string;
   complete(req: LlmRequest): Promise<LlmResponse>;
+  /**
+   * Optional token streaming: calls `onDelta` with each text fragment as it arrives.
+   * Providers without it simply do not stream; callers fall back to `complete` (idea 24).
+   */
+  completeStream?(req: LlmRequest, onDelta: (text: string) => void): Promise<LlmResponse>;
 }
 
 export interface AudioInput {
@@ -130,6 +135,8 @@ export interface AnalyzerInput {
   /** What its AI calls are logged as; 'report' unless an eval runs it. */
   step?: AiStep;
   signal?: AbortSignal;
+  /** When set (and the LLM can stream), the analyzer streams its reply through this (idea 24). */
+  onToken?: (text: string) => void;
 }
 
 export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'promptVersion' | 'model'> & {

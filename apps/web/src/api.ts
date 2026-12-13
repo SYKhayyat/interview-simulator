@@ -86,6 +86,45 @@ export const api = {
   },
   end: (id: string) => request<{ interview: Interview }>('POST', `/api/interviews/${encodeURIComponent(id)}/end`),
   report: (id: string, force = false) => request<{ report: Report }>('POST', `/api/interviews/${encodeURIComponent(id)}/report`, { force }, TIMEOUT_MS.report),
+  /** Streamed report (idea 24): phases, live token counts, then the report. */
+  reportStream: async (
+    id: string, handlers: { onToken?: (t: string) => void; onPhase?: (p: string) => void } = {}, force = false, signal?: AbortSignal,
+  ): Promise<Report> => {
+    const res = await fetch(`/api/interviews/${encodeURIComponent(id)}/report/stream`, {
+      method: 'POST', credentials: 'same-origin', signal,
+      headers: { 'x-requested-with': 'isim', 'content-type': 'application/json' }, body: JSON.stringify({ force }),
+    });
+    if (!res.ok || !res.body) {
+      const data = await res.json().catch(() => null);
+      throw new ApiError(res.status, data?.error?.code ?? 'http', data?.error?.message ?? `The server answered ${res.status}.`);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let report: Report | null = null;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        let event = 'message', data = '';
+        for (const line of chunk.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) data += line.slice(5).trim();
+        }
+        if (!data) continue;
+        const parsed = JSON.parse(data) as { t?: string; phase?: string; code?: string; message?: string } & Report;
+        if (event === 'token') handlers.onToken?.(parsed.t ?? '');
+        else if (event === 'phase') handlers.onPhase?.(parsed.phase ?? '');
+        else if (event === 'report') report = parsed as Report;
+        else if (event === 'error') throw new ApiError(0, parsed.code ?? 'http', parsed.message ?? 'The report could not be produced.');
+      }
+    }
+    if (!report) throw new ApiError(0, 'network', 'The report stream ended without a report.');
+    return report;
+  },
   rate: (id: string, score: number, comment: string) =>
     request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
   audioUrl: (id: string, turnId: string) => `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/audio`,

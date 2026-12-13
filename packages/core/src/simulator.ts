@@ -603,7 +603,7 @@ export class Simulator {
   // ---- Reports ---------------------------------------------------------------
 
   /** Returns the current report, producing one if there is none (or `force`). */
-  async report(account: Account, id: string, opts: { force?: boolean } = {}): Promise<Report> {
+  async report(account: Account, id: string, opts: { force?: boolean } = {}, onToken?: (t: string) => void): Promise<Report> {
     const interview = await this.persistSettled(await this.visibleRow(account, id));
     if (interview.status === 'in_progress') throw new DomainError('conflict', 'The interview is still in progress.');
     const before = await this.repo.listReports(id);
@@ -620,7 +620,7 @@ export class Simulator {
       if (latest && latest.status === 'ready' && !opts.force) return latest;
       await this.checkBudget(account);
       await this.limit(`report:${account.id}`, this.config.reportsPerDay, 'report generations');
-      return this.produceReport(interview, this.deps.analyzer, account);
+      return this.produceReport(interview, this.deps.analyzer, account, onToken);
     });
   }
 
@@ -629,7 +629,7 @@ export class Simulator {
     return 2 * reportTimeout(this.config.reportTimeoutMs, i.questions * 3) + 10_000;
   }
 
-  private async produceReport(interview: Interview, analyzer: AnalyzerStrategy, account?: Account): Promise<Report> {
+  private async produceReport(interview: Interview, analyzer: AnalyzerStrategy, account?: Account, onToken?: (t: string) => void): Promise<Report> {
     const turns = (await this.repo.listTurns(interview.id)).filter((t) => t.answer);
     const base = { id: this.deps.ids.next(), interviewId: interview.id, createdAt: this.now(), analyzer: analyzer.id };
     if (turns.length === 0) {
@@ -641,7 +641,7 @@ export class Simulator {
       const draft = await retry(
         async () => {
           simulateFailure(account, 'report');
-          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio }), (analyzer.listens ? 3 : 1) * reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
+          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio, onToken }), (analyzer.listens ? 3 : 1) * reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
         },
         (e) => this.deps.onRetry?.('report', e),
         [2000, 5000, 10_000],
