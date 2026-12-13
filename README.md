@@ -113,6 +113,8 @@ npm run typecheck
 npm run check       # both, plus the web build
 ```
 
+Every push to `main` runs the check and, if it passes, deploys (`.github/workflows/deploy.yml`; needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets). A push with a new migration does not deploy until `npm run db:migrate` has been run.
+
 Tests use the mock strategies, a fixed clock and in-memory SQLite. They make no network calls.
 
 **Dev mode** (manual testing on a live server): sign in, type the `DEV_PASSWORD` value in **Target role** and press Enter (or Start). The `/dev` page then lets this session skip the daily cap and the mic check, see the app as a team member or a student, shorten the answer limit (e.g. 20 s, to see the warning and the timeout quickly), set the number of main questions, make the interviewer, transcription or report fail on purpose, show the recording notice again, and read the server's strategies and settings. The password is checked on the server and never sent to the browser. After 10 wrong guesses in a day an account can't unlock dev mode any more. The password is also checked when you press Start, so a target role that is not the password counts as one of those guesses.
