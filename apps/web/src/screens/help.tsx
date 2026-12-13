@@ -3,8 +3,8 @@ export function Help() {
     <div class="card prose">
       <h1>How it works</h1>
       <ol>
-        <li><strong>Set up.</strong> Optionally type the role you're preparing for, choose a mode and how many questions you want (1 to 10), and test your microphone.</li>
-        <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. There is no time limit on an answer.</li>
+        <li><strong>Set up.</strong> Optionally type the role you're preparing for, choose a mode and a length (Short is 3 questions, Standard is 5, Custom is 1 to 10), and test your microphone if you like.</li>
+        <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. An answer stops at 10 minutes.</li>
         <li><strong>Follow-ups.</strong> After each answer the interviewer asks one or two follow-ups about something you actually said.</li>
         <li><strong>Report.</strong> When the interview ends you get an overall score, the top 3 things to work on, and for each answer: what went well, what to change, and a way to say it. Open <em>Details</em> under an answer for the measurements and the recording.</li>
       </ol>
@@ -45,7 +45,7 @@ export function Help() {
       </ul>
 
       <h2>Your data</h2>
-      <p>Your voice and transcripts are saved so you can review them in History, and so the product team and instructor can improve the product. Removing an interview hides it from your History; the team keeps its copy. Recordings go only to the AI services that transcribe and review them.</p>
+      <p>Your voice and transcripts are saved so you can review them in History, and so the product team and instructor can improve the product. In History you can hide an interview (the team keeps its copy) or delete it permanently (erased for you and the team). Recordings go only to the AI services that transcribe and review them.</p>
 
       <h2>Browsers</h2>
       <p>Works in current Chrome, Edge, Safari and Firefox on laptops and phones. The live transcript preview needs Chrome, Edge or Safari on a laptop; without it your answer is still recorded and transcribed.</p>

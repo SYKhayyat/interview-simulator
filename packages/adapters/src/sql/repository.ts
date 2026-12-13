@@ -70,6 +70,9 @@ const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, s
 const interviewValues = (i: Interview): SqlValue[] => [
   i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
 ];
+/** A day's total carried over from interviews deleted for good (see deleteInterview). Params: key, day start. */
+const CARRIED = 'COALESCE((SELECT count FROM rate_limits WHERE key = ? AND window_start >= ?), 0)';
+
 /** Main questions interview `i` got to. */
 const ASKED = "(SELECT COUNT(*) FROM turns t WHERE t.interview_id = i.id AND t.kind = 'question')";
 const gradeStatement = (g: Grade): SqlStatement => ({
@@ -157,8 +160,9 @@ export class SqlRepository implements Repository {
     const { changes } = await this.db.run(
       `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(13)}
        WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN i.questions ELSE ${ASKED} END), 0)
-              FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed') + ? <= ?`,
-      [...interviewValues(i), cap.activeSinceIso, i.ownerId, cap.sinceIso, i.questions, cap.limit],
+              FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed')
+             + ${CARRIED} + ? <= ?`,
+      [...interviewValues(i), cap.activeSinceIso, i.ownerId, cap.sinceIso, `deleted:${i.ownerId}`, cap.sinceIso, i.questions, cap.limit],
     );
     return changes === 1;
   }
@@ -219,7 +223,8 @@ export class SqlRepository implements Repository {
        FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed'`,
       [activeSinceIso, ownerId, sinceIso],
     );
-    return { used: Number(r?.used ?? 0), held: Number(r?.held ?? 0) };
+    const [c] = await this.db.all(`SELECT ${CARRIED} AS n`, [`deleted:${ownerId}`, sinceIso]);
+    return { used: Number(r?.used ?? 0) + Number(c?.n ?? 0), held: Number(r?.held ?? 0) };
   }
 
   async addTurn(t: Turn) {
@@ -295,7 +300,7 @@ export class SqlRepository implements Repository {
   }
   async aiCostByInterview() {
     // Eval reruns are the team's spending, not the interview's.
-    const rows = await this.db.all("SELECT interview_id, SUM(COALESCE(cost_usd, 0)) AS cost FROM ai_calls WHERE interview_id IS NOT NULL AND step != 'eval' GROUP BY interview_id");
+    const rows = await this.db.all("SELECT interview_id, SUM(cost_usd) AS cost FROM ai_calls WHERE interview_id IS NOT NULL AND step != 'eval' AND cost_usd IS NOT NULL GROUP BY interview_id");
     return new Map(rows.map((r) => [String(r.interview_id), Number(r.cost)]));
   }
 
@@ -360,6 +365,28 @@ export class SqlRepository implements Repository {
     await this.db.run('DELETE FROM rate_limits WHERE key = ?', [key]);
   }
 
+  async deleteInterview(id: string, daySinceIso: string) {
+    // The daily limits are counted from the rows about to go, so today's share is
+    // carried over first; otherwise delete-and-restart would reset them.
+    const carry = (prefix: string, amount: string, where: string, params: SqlValue[]) => ({
+      sql: `INSERT INTO rate_limits (key, window_start, count)
+            SELECT '${prefix}:' || owner_id, ?, ${amount} FROM interviews WHERE id = ?${where}
+            ON CONFLICT(key) DO UPDATE SET
+              count = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.count + excluded.count ELSE excluded.count END,
+              window_start = excluded.window_start`,
+      params,
+    });
+    await this.db.batch([
+      carry('deleted', "(SELECT COUNT(*) FROM turns WHERE interview_id = ? AND kind = 'question')",
+        " AND started_at >= ? AND status != 'failed'", [daySinceIso, id, id, daySinceIso]),
+      carry('spent', "(SELECT CAST(ROUND(COALESCE(SUM(cost_usd), 0) * 1000000) AS INTEGER) FROM ai_calls WHERE interview_id = ? AND created_at >= ? AND step != 'eval')",
+        '', [daySinceIso, id, daySinceIso, id]),
+      ...['turns', 'reports', 'grades', 'ai_calls', 'events', 'eval_runs'].map((t) => ({ sql: `DELETE FROM ${t} WHERE interview_id = ?`, params: [id] })),
+      { sql: 'DELETE FROM rate_limits WHERE key = ?', params: [`events:${id}`] },
+      { sql: 'DELETE FROM interviews WHERE id = ?', params: [id] },
+    ]);
+  }
+
   async purgeOwner(ownerId: string) {
     await this.db.batch([
       { sql: 'DELETE FROM turns WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
@@ -370,6 +397,7 @@ export class SqlRepository implements Repository {
       { sql: 'DELETE FROM eval_runs WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       // Event counters are keyed 'events:<interviewId>'; clear them before the interviews are gone.
       { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
+      { sql: 'DELETE FROM rate_limits WHERE key IN (?, ?)', params: [`deleted:${ownerId}`, `spent:${ownerId}`] },
       { sql: 'DELETE FROM interviews WHERE owner_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM sessions WHERE account_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM dev_sessions WHERE token NOT IN (SELECT token FROM sessions)' },
@@ -382,7 +410,9 @@ export class SqlRepository implements Repository {
        WHERE i.owner_id = ? AND a.created_at >= ? AND a.step != 'eval'`,
       [ownerId, sinceIso],
     );
-    return Number(r?.cost ?? 0);
+    // 'spent:' holds, in millionths of a dollar, today's cost of interviews since deleted for good.
+    const [c] = await this.db.all(`SELECT ${CARRIED} AS n`, [`spent:${ownerId}`, sinceIso]);
+    return Number(r?.cost ?? 0) + Number(c?.n ?? 0) / 1e6;
   }
 
   async saveEvalRun(r: EvalRun) {

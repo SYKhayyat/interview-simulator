@@ -58,6 +58,8 @@ export interface EvalBoard {
   runs: EvalRun[];
   /** What a rerun would use now. */
   setup: { build: BuildInfo; transcript: string | null; audio: string | null; judge: string | null; stt: string | null };
+  /** Where the next (older) page of interviews starts; null = there are no more. */
+  nextOffset: number | null;
 }
 
 export type RerunKind = Exclude<EvalKind, 'original'>;
@@ -78,12 +80,13 @@ export class Evals {
     if (!isAdmin(account)) throw new DomainError('forbidden', 'The eval screen is for admin accounts only.');
   }
 
-  /** The latest interviews, students' included, with every run of each. */
-  async board(account: Account, opts: { limit?: number } = {}): Promise<EvalBoard> {
+  /** A page of interviews, newest first, students' included, with every run of each. */
+  async board(account: Account, opts: { limit?: number; offset?: number } = {}): Promise<EvalBoard> {
     this.require(account);
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
     const accounts = new Map((await this.d.repo.listAccounts()).map((a) => [a.id, a]));
-    const picked = await this.d.repo.listInterviews({ includeDeleted: true, limit });
+    const offset = Math.max(Math.floor(opts.offset ?? 0), 0);
+    const picked = await this.d.repo.listInterviews({ includeDeleted: true, limit, offset });
     const ids = picked.map((i) => i.id);
     const [parts, stored] = await Promise.all([this.d.repo.turnsAndReports(ids), this.d.repo.listEvalRuns(ids)]);
     const storedIds = new Set(stored.map((r) => r.id));
@@ -105,7 +108,7 @@ export class Evals {
     }
     runs.push(...stored);
     runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return { interviews, runs, setup: this.setup() };
+    return { interviews, runs, setup: this.setup(), nextOffset: picked.length === limit ? offset + limit : null };
   }
 
   private setup(): EvalBoard['setup'] {
@@ -345,8 +348,37 @@ export interface QualityStats {
   /** Share of report quotes that really occur in their transcript. */
   groundingPct: number | null;
   byAnalyzer: { analyzer: string; runs: number; judgeAvg: number | null; humanAvg: number | null }[];
-  /** The analyzer with the best human (then judge) score — the routing recommendation (idea 27). */
-  recommended: string | null;
+  /** The analyzer to route to (idea 27), or null when the runs cannot yet tell them apart. */
+  recommended: { analyzer: string; by: 'human' | 'judge'; interviews: number } | null;
+}
+
+/** Fewest interviews, all scored for every analyzer compared, that a recommendation rests on. */
+const MIN_SHARED = 3;
+
+/**
+ * Compares analyzers only on the same interviews, so an easy set cannot win it
+ * for one of them. Human scores decide; the judge's only when there are too few.
+ */
+function recommend(runs: EvalRun[]): QualityStats['recommended'] {
+  for (const by of ['human', 'judge'] as const) {
+    const scores = new Map<string, Map<string, number[]>>();
+    for (const r of runs) {
+      const s = scoresOf(r, by);
+      if (r.status !== 'ready' || typeof s !== 'number') continue;
+      const mine = scores.get(r.analyzer) ?? new Map<string, number[]>();
+      mine.set(r.interviewId, [...(mine.get(r.interviewId) ?? []), s]);
+      scores.set(r.analyzer, mine);
+    }
+    const candidates = [...scores].filter(([, m]) => m.size >= MIN_SHARED);
+    if (candidates.length < 2) continue;
+    const shared = [...candidates[0]![1].keys()].filter((id) => candidates.every(([, m]) => m.has(id)));
+    if (shared.length < MIN_SHARED) continue;
+    const [first, second] = candidates
+      .map(([analyzer, m]) => ({ analyzer, mean: avgOf(shared.map((id) => avgOf(m.get(id)!)!))! }))
+      .sort((a, b) => b.mean - a.mean);
+    return first!.mean - second!.mean < 1e-9 ? null : { analyzer: first!.analyzer, by, interviews: shared.length };
+  }
+  return null;
 }
 
 const avgOf = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -385,7 +417,6 @@ export function boardQuality(board: EvalBoard): QualityStats {
     humanAvg: round2(avgOf(rs.map((r) => scoresOf(r, 'human')).filter((x): x is number => typeof x === 'number'))),
   }));
 
-  const ranked = [...byAnalyzer].sort((a, b) => (b.humanAvg ?? b.judgeAvg ?? 0) - (a.humanAvg ?? a.judgeAvg ?? 0));
   return {
     runs: runs.length,
     judgeAvg: round2(avgOf(judges)),
@@ -393,6 +424,6 @@ export function boardQuality(board: EvalBoard): QualityStats {
     agreementPct: pairs ? Math.round((agree / pairs) * 100) : null,
     groundingPct: gTotal ? Math.round((gOk / gTotal) * 100) : null,
     byAnalyzer,
-    recommended: ranked.length ? ranked[0]!.analyzer : null,
+    recommended: recommend(runs),
   };
 }

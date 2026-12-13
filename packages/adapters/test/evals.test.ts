@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { type Account, DomainError, packPitch, type PitchFrame } from '@isim/core';
+import { describe, expect, it, vi } from 'vitest';
+import { type Account, boardQuality, DomainError, packPitch, type PitchFrame } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 
 const ANSWER = 'So, um, last spring our team missed a deadline on the Robotics app. I, like, set up daily check-ins and split the backlog. We shipped two days later and the client renewed the contract for 20,000 dollars.';
@@ -107,11 +107,38 @@ describe('Evals', () => {
     expect(await code(sim.evals.update(admin, orig.id, { review: { overall: 3, answers: { nope: 3 } } }))).toBe('invalid');
   });
 
+  it('recommends an analyzer only from the same 3 or more interviews, and pages the board', async () => {
+    const { sim } = setup();
+    const admin = await user(sim, 'admin@example.edu');
+    const ids: string[] = [];
+    for (let k = 0; k < 3; k++) ids.push((await interview(sim, admin)).id);
+    const rate = async (id: string) => {
+      for (const r of await sim.evals.rerun(admin, id, ['transcript', 'audio'])) {
+        await sim.evals.update(admin, r.id, { review: { overall: r.kind === 'audio' ? 5 : 2, answers: {} } });
+      }
+    };
+    await rate(ids[0]!);
+    await rate(ids[1]!);
+    const pick = async () => boardQuality(await sim.evals.board(admin)).recommended;
+    expect(await pick()).toBeNull();
+    await rate(ids[2]!);
+    expect(await pick()).toEqual({ analyzer: expect.any(String), by: 'human', interviews: 3 });
+
+    const first = await sim.evals.board(admin, { limit: 2 });
+    expect(first).toMatchObject({ nextOffset: 2 });
+    const rest = await sim.evals.board(admin, { limit: 2, offset: first.nextOffset! });
+    expect(rest.nextOffset).toBeNull();
+    expect([...first.interviews, ...rest.interviews].map((i) => i.interview.id).sort()).toEqual([...ids].sort());
+  });
+
   it('says so when no audio analyzer is set up', async () => {
+    // The Anthropic settings make vocabulary extraction call out; keep the test offline.
+    vi.stubGlobal('fetch', async () => new Response('offline', { status: 401 }));
     const { sim } = setup({ LLM_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'x', INTERVIEWER: 'scripted', ANALYZER: 'rules' });
     const admin = await user(sim, 'admin@example.edu');
     const i = await interview(sim, admin);
     expect(await code(sim.evals.rerun(admin, i.id, ['audio']))).toBe('invalid');
+    vi.unstubAllGlobals();
   });
 
   it("lists students' interviews too", async () => {

@@ -27,7 +27,13 @@ const MODES: { id: InterviewMode; title: string; tagline: string; points: string
 
 /** Most main questions in one interview (MAX_QUESTIONS in the core). */
 const MAX_QUESTIONS = 10;
-const DEFAULT_QUESTIONS = 3;
+/** The spec's two lengths (MAIN_QUESTIONS in the core), plus a number of your own. */
+const LENGTHS = [
+  { id: 'short', title: 'Short', questions: 3 },
+  { id: 'standard', title: 'Standard', questions: 5 },
+  { id: 'custom', title: 'Custom', questions: null },
+] as const;
+const DEFAULT_CUSTOM = 3;
 /** A main question with its follow-ups takes about 3 to 7 minutes. */
 const minutes = (questions: number) => `about ${questions * 3}–${questions * 7} min`;
 
@@ -38,7 +44,8 @@ export function Setup() {
   const sup = support();
   const [role, setRole] = useState('');
   const [mode, setMode] = useState<InterviewMode>('practice');
-  const [wanted, setWanted] = useState(DEFAULT_QUESTIONS);
+  const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
+  const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -69,7 +76,10 @@ export function Setup() {
   const cap = me.cap;
   const capped = !cap.exempt && cap.remaining <= 0;
   const most = cap.exempt ? MAX_QUESTIONS : Math.max(1, Math.min(MAX_QUESTIONS, cap.remaining));
-  const questions = Math.min(wanted, most);
+  const preset = LENGTHS.find((l) => l.id === length)!.questions;
+  // A preset longer than what is left today falls back to Custom.
+  const chosen = preset !== null && preset <= most ? length : 'custom';
+  const questions = chosen === 'custom' ? Math.min(wanted, most) : preset!;
   const micOk = mic.kind === 'listening' && mic.heard;
   const dev = me.account.dev;
   // A tested mic is offered, not required: permission is asked when the first answer records,
@@ -148,17 +158,35 @@ export function Setup() {
           <p class="muted small">Both modes ask the same kind of questions and give you the same report.</p>
         </fieldset>
 
-        <div class="field" role="group" aria-labelledby="questions-label">
-          <span class="field-label" id="questions-label">Number of questions</span>
+        <fieldset class="field">
+          <legend class="field-label">Length</legend>
           {dev?.mainQuestions ? <p>{questionCount(dev.mainQuestions)} (set in dev mode)</p> : (
-            <div class="stepper">
-              <button class="btn" aria-label="One question fewer" disabled={questions <= 1} onClick={() => setWanted(questions - 1)}>−</button>
-              <output aria-live="polite">{questions}</output>
-              <button class="btn" aria-label="One question more" disabled={questions >= most} onClick={() => setWanted(questions + 1)}>+</button>
-              <span class="muted small">{minutes(questions)}. Each question also gets 1–2 follow-ups, which don't count.</span>
-            </div>
+            <>
+              <div class="choice-row">
+                {LENGTHS.map((l) => (
+                  <label key={l.id} class={`choice ${chosen === l.id ? 'choice-on' : ''}`}>
+                    <input type="radio" name="length" value={l.id} checked={chosen === l.id}
+                      disabled={l.questions !== null && l.questions > most} onChange={() => setLength(l.id)} />
+                    <strong>{l.title}</strong>
+                    <span>{l.questions === null ? `1 to ${MAX_QUESTIONS} questions` : questionCount(l.questions)}</span>
+                  </label>
+                ))}
+              </div>
+              {chosen === 'custom' && (
+                <div class="stepper">
+                  <button type="button" class="btn" aria-label="One question fewer" disabled={questions <= 1}
+                    onClick={() => { setLength('custom'); setWanted(questions - 1); }}>−</button>
+                  <output aria-live="polite">{questions}</output>
+                  <button type="button" class="btn" aria-label="One question more" disabled={questions >= most}
+                    onClick={() => { setLength('custom'); setWanted(questions + 1); }}>+</button>
+                </div>
+              )}
+              <p class="muted small">
+                {questionCount(questions)}, {minutes(questions)}. Each question also gets 1–2 follow-ups, which don't count. An answer can run up to 10 minutes.
+              </p>
+            </>
           )}
-        </div>
+        </fieldset>
 
         <div class="field">
           <span class="field-label">Microphone check</span>
@@ -209,7 +237,7 @@ function MicHelp(props: { problem: MicProblem; message: string; onRetry: () => v
   const firefox = /Firefox/.test(ua);
   return (
     <div class="alert alert-error" role="alert">
-      <p><strong>{props.message}</strong> The interview can't start without a working microphone.</p>
+      <p><strong>{props.message}</strong> Answers are spoken, so you'll need a working microphone.</p>
       {props.problem === 'blocked' && (
         <ol class="small">
           {safari ? <li>Open <strong>Safari → Settings for This Website</strong> (or the <strong>aA</strong> menu on iPhone) and set Microphone to <strong>Allow</strong>.</li>

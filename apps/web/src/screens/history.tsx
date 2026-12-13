@@ -8,7 +8,7 @@ export function History() {
   const [list, setList] = useState<Interview[] | null>(null);
   const [points, setPoints] = useState<TrendPoint[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; action: 'hide' | 'delete' } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   /** The interview just removed, offered back with Undo (AUDIT-REFRESH U8). */
   const [undo, setUndo] = useState<{ id: string } | null>(null);
@@ -17,15 +17,17 @@ export function History() {
   useEffect(() => { void load(); }, []);
   useEffect(() => { api.historySummary().then((r) => setPoints(r.points)).catch(() => {}); }, []);
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, action: 'hide' | 'delete') => {
     setRemoving(id);
     try {
-      await api.remove(id);
+      await (action === 'hide' ? api.remove(id) : api.deletePermanently(id));
       setList((l) => l?.filter((i) => i.id !== id) ?? null);
       setConfirming(null);
-      setUndo({ id });
+      // Only a hidden interview can come back.
+      setUndo(action === 'hide' ? { id } : null);
+      if (action === 'delete') api.historySummary().then((r) => setPoints(r.points)).catch(() => {});
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not remove it.');
+      setError(e instanceof ApiError ? e.message : action === 'hide' ? 'Could not hide it.' : 'Could not delete it.');
     } finally {
       setRemoving(null);
     }
@@ -55,7 +57,7 @@ export function History() {
       {points && <Trends points={points} />}
       {undo && (
         <div class="alert" role="status">
-          Removed from your History.{' '}
+          Hidden from your History. The team keeps its copy.{' '}
           <button class="btn-link" onClick={() => void undoRemove()}>Undo</button>{' '}
           <button class="btn-link" onClick={() => setUndo(null)}>Dismiss</button>
         </div>
@@ -74,10 +76,17 @@ export function History() {
                   <td data-label="Type">{modeLabel(i.mode)}, {questionCount(i.questions)}</td>
                   <td data-label="Status"><span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span></td>
                   <td class="row-actions">
-                    {confirming === i.id ? (
+                    {confirming?.id === i.id ? (
                       <span class="confirm">
-                        <span class="small">Remove from your History? The team keeps its copy.</span>
-                        <button class="btn btn-danger btn-sm" disabled={removing === i.id} onClick={() => void remove(i.id)}>Remove</button>
+                        <span class="small">
+                          {confirming.action === 'hide'
+                            ? 'Hide it from your History? Nothing is erased: the team keeps its copy.'
+                            : "Delete the recording, transcript and report for you and the team? This can't be undone, and its questions still count toward today's limit."}
+                        </span>
+                        <button class={`btn btn-sm ${confirming.action === 'delete' ? 'btn-danger' : ''}`} disabled={removing === i.id}
+                          onClick={() => void remove(i.id, confirming.action)}>
+                          {confirming.action === 'hide' ? 'Hide it' : 'Delete forever'}
+                        </button>
                         <button class="btn btn-sm" onClick={() => setConfirming(null)}>Cancel</button>
                       </span>
                     ) : (
@@ -85,7 +94,8 @@ export function History() {
                         <Link to={i.status === 'in_progress' ? `/interviews/${i.id}/live` : `/interviews/${i.id}`} class="btn btn-sm">
                           {i.status === 'in_progress' ? 'Continue' : 'Open'}
                         </Link>
-                        <button class="btn btn-sm btn-quiet" onClick={() => setConfirming(i.id)}>Remove from history</button>
+                        <button class="btn btn-sm btn-quiet" onClick={() => setConfirming({ id: i.id, action: 'hide' })}>Hide from my history</button>
+                        <button class="btn btn-sm btn-danger" onClick={() => setConfirming({ id: i.id, action: 'delete' })}>Delete permanently</button>
                       </>
                     )}
                   </td>

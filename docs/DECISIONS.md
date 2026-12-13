@@ -1,0 +1,47 @@
+# Product decisions, and where we differ from the v1 spec
+
+Each row is a choice we made on purpose. IDs are the spec's own. "Check n" is an
+acceptance check. [SPEC-ISSUES.md](SPEC-ISSUES.md) is the companion list of
+problems in the spec itself.
+
+## Differences from the spec
+
+| # | Spec says | We do | Why |
+|---|---|---|---|
+| 1 | At most 3 interviews a day (A3, check 9) | At most 10 main questions a day (`DAILY_QUESTIONS`). Follow-ups are free, ending early costs only the questions asked, and an unfinished interview holds its questions | Interviews differ in length, so counting interviews charges a 1-question practice the same as a 10-question one. **Check 9 as written fails**: a fourth interview can start if questions are left |
+| 2 | Short (3) or Standard (5) (S3) | Short (3), Standard (5), and Custom (1 to 10) | Keeps the spec's two presets and lets people practise one question or a long run |
+| 3 | An answer runs 3:00, with a warning at 2:30 (I6) | It runs 10:00, with a warning at 9:30 | See "The answer limit" below |
+| 4 | Answer length flagged under 30 s or over 2 min (Measures) | The analyzer says how long each question calls for, and short or long is flagged against that | A good answer to a broad question is longer than one to a narrow follow-up. One fixed window flags good answers |
+| 5 | The screen shows the question as text and a live transcript (I1, I5) | Practice mode does. Interview mode shows neither, and has no pause, skip, timer or question count; each question can be heard once more | Interview mode is meant to be like a real interview, where nothing is written down in front of you and the text is a distraction |
+| 6 | The interview cannot start without a working microphone (S4, Failure cases, check 12) | The mic test is offered, not required. The browser asks for permission when the first answer records | A returning user shouldn't have to retest on every visit. **Check 12 as written fails**: with the mic blocked, Start still creates the interview and the problem shows at the first answer |
+| 7 | Delete removes it from your History; nothing is erased (H3, A4) | Two buttons: **Hide from my history** (the spec's delete) and **Delete permanently** | A button that erases nothing shouldn't be the only "delete", and people should be able to remove recordings of their own voice. Check 13 passes with the hide button. The team loses anything a user deletes permanently |
+| 8 | Everything in the table is saved (D1) | It is, except that AI call logs and timeline events are purged after 90 days | These logs hold copies of transcripts and grow fastest; interviews, audio and reports stay |
+| 9 | Not required: feedback on vocal tone and delivery | We report pitch and speed against the words | An addition. It doesn't replace anything the spec asks for |
+
+Self-serve **Delete all my data** (account, interviews and audio) is also an addition.
+
+### The answer limit
+
+The spec contradicts itself here. I2 and the Screens section say a turn ends
+*only* when the user clicks Done answering; I6 says it also ends at 3:00. We
+keep a hard stop, so I6's idea, but put it where it only catches what has gone
+wrong:
+
+- 3 minutes cuts off good long answers. Length is coaching, so the report
+  says when an answer ran long (row 4) and the interview doesn't interrupt it.
+- A stop is still needed: it ends a forgotten recording and bounds what one
+  answer costs to transcribe and how big the upload is (the server takes 20 MB).
+
+At 10:00 the browser submits what was recorded and marks the answer `timedOut`.
+The limit is enforced in the browser; the server enforces the upload size.
+
+## Choices that follow the spec but are worth stating
+
+- **Voice only (I2).** The web app has no typed answer. The plugin surfaces (CLI,
+  MCP, REST API) accept text, since they have no microphone.
+- **Permanent delete and the daily limits.** Questions asked and AI money spent
+  today still count after a permanent delete, so deleting cannot buy more.
+  "Delete all my data" removes the account and its counts with it.
+- **A hidden interview** can't be permanently deleted once the Undo message is
+  gone, because it no longer appears for its owner. "Delete all my data" still
+  removes it.

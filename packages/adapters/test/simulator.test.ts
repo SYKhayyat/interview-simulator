@@ -210,6 +210,27 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect((await sim.view(ta, interview.id)).interview.id).toBe(interview.id);
   });
 
+  it('permanent delete erases it for everyone but still counts toward today', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const b = await user(sim, 'other@example.edu');
+    const ta = await user(sim, 'ta@example.edu');
+    const { interview } = await runInterview(sim, a);
+    await sim.report(a, interview.id);
+    const before = await sim.capStatus(a);
+    const spent = await repo.costTodayByOwner(a.id, '2026-12-10T05:00:00.000Z');
+    expect(await code(sim.deletePermanently(b, interview.id))).toBe('not_found');
+    await sim.deletePermanently(a, interview.id);
+    expect(await sim.history(a)).toHaveLength(0);
+    expect(await sim.teamList(ta)).toHaveLength(0);
+    for (const rows of [repo.listTurns(interview.id), repo.listGrades(interview.id), repo.listAiCalls(interview.id)]) expect(await rows).toEqual([]);
+    expect(await sim.capStatus(a)).toMatchObject({ used: before.used, remaining: before.remaining });
+    expect(await repo.costTodayByOwner(a.id, '2026-12-10T05:00:00.000Z')).toBeCloseTo(spent);
+    expect(await code(sim.start(a, { questions: before.remaining + 1 }))).toBe('daily_cap');
+    clock.advance(24 * 3600_000);
+    expect((await sim.capStatus(a)).used).toBe(0);
+  });
+
   it('ending early keeps answers and still gives a report from them', async () => {
     const { sim } = setup();
     const a = await user(sim);

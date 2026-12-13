@@ -4,17 +4,17 @@ A spoken mock job interview. You talk, an AI interviewer asks questions and foll
 
 **Live:** https://interview.siachshai.online · works on a phone and a laptop.
 
-Built for MCON 368. [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) lists the places where the v1 spec contradicts itself or reads like AI output, and the choice made for each one.
+Built for MCON 368. [docs/DECISIONS.md](docs/DECISIONS.md) lists where the app differs from the spec and why. [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) lists the places where the v1 spec contradicts itself or reads like AI output, and the choice made for each one.
 
 ## Features
 
-- **Voice interview.** The interviewer speaks (browser speech by default, or a Deepgram Aura or OpenAI voice; if that fails, the browser voice takes over). You answer by voice, with a live mic level and a time limit per answer that warns you before it runs out. If the mic fails, you can type instead.
-- **Real follow-ups.** You pick 1 to 10 main questions, and each one can get a follow-up based on what you actually said.
+- **Voice interview.** The interviewer speaks (browser speech by default, or a Deepgram Aura or OpenAI voice; if that fails, the browser voice takes over). You answer by voice, with a live mic level. An answer stops at 10 minutes, with a warning first.
+- **Real follow-ups.** You pick Short (3 main questions), Standard (5) or your own number up to 10, and each one can get a follow-up based on what you actually said.
 - **Two modes.** *Practice* shows each question and lets you skip the reading, pause your answer, and hide the timer or the live transcript. *Interview* is like real life: you only hear the question (and can ask to hear it once more), with no pause, skip, timer or transcript.
 - **Grounded report.** Every quote in the report is checked against the transcript. Measures such as word count, filler rate and rambling come from rules, so they stay the same from one run to the next. The LLM writes the coaching.
-- **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and delete an interview.
+- **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and either hide an interview from your history or delete it permanently.
 - **Daily cap.** Each person gets a limited number of main questions per day (10 by default), counted in a fixed time zone. Follow-ups are free, ending early only costs the questions that were asked, and an unfinished interview holds its questions.
-- **Team view.** Team members see every interview, a trace of each one (turns, events, AI calls with tokens, cost and time), and can add grades to an interview, a turn, a report or a fix. They can also export everything as JSONL.
+- **Team view.** Team members see every interview, a trace of each one (turns, events, AI calls with tokens, cost and time), and can grade each answer (rambling, quality) and the whole interview. They can also export everything as JSONL.
 - **Pick your models.** Gemini, Claude, OpenAI, DeepSeek, Qwen, Kimi, GLM, Groq, OpenRouter, Ollama or LM Studio for the LLM; Deepgram, OpenAI Whisper, Groq or a local Whisper server for speech-to-text. Everything falls back to a mock with no keys, so the app runs offline.
 - **Plugin.** The same core runs as a CLI, an MCP server (for opencode, Claude Code and similar tools) and a REST API. See [docs/PLUGIN.md](docs/PLUGIN.md).
 

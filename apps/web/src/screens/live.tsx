@@ -105,7 +105,7 @@ export function Live(props: { id: string }) {
         {practice && (
           <span class="timer-row">
             {timerOn && s.phase === 'listening' && (
-              <span class={`timer ${s.warned ? 'timer-warn' : ''}`} aria-live="off">{duration(s.elapsedMs)}{me.config.answerCapped && ` / ${duration(me.config.maxAnswerMs)}`}</span>
+              <span class={`timer ${s.warned ? 'timer-warn' : ''}`} aria-live="off">{duration(s.elapsedMs)} / {duration(me.config.maxAnswerMs)}</span>
             )}
             <button class="btn-link small" onClick={() => {
               setShowTimer(!showTimer);

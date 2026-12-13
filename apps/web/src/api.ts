@@ -16,7 +16,7 @@ export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, Tra
 
 /** Main questions today: `held` are still to come in an unfinished interview. */
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
-export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; answerCapped: boolean; [k: string]: unknown }
+export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
 export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
@@ -75,6 +75,7 @@ export const api = {
   historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),
   remove: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}`),
+  deletePermanently: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}/permanently`),
   restore: (id: string) => request<{ ok: true }>('POST', `/api/interviews/${encodeURIComponent(id)}/restore`),
 
   answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean }) => {
@@ -147,6 +148,8 @@ export const api = {
   devExit: () => request<{ ok: true }>('POST', '/api/dev/exit'),
 
   teamRows: () => request<{ rows: TeamRow[] }>('GET', '/api/team/interviews'),
+  grade: (id: string, body: { target: Grade['target']; metric: string; score?: number; comment?: string }) =>
+    request<{ grade: Grade }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/grades`, body),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
   exportUrl: '/api/team/export',
 
@@ -155,7 +158,7 @@ export const api = {
     request('POST', `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/pitch`, { pitch }).catch(() => {});
   },
 
-  evalBoard: () => request<EvalBoard>('GET', '/api/eval'),
+  evalBoard: (offset = 0) => request<EvalBoard>('GET', `/api/eval?offset=${offset}`),
   evalRerun: (interviewId: string, kinds: RerunKind[]) =>
     request<{ runs: EvalRun[] }>('POST', `/api/eval/interviews/${encodeURIComponent(interviewId)}/rerun`, { kinds }, TIMEOUT_MS.eval),
   evalJudge: (runId: string) => request<{ run: EvalRun }>('POST', `/api/eval/runs/${encodeURIComponent(runId)}/judge`, {}, TIMEOUT_MS.eval),

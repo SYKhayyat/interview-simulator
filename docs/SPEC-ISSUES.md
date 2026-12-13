@@ -3,7 +3,8 @@
 The assignment asks us to list the parts of the spec that don't make sense:
 places where it contradicts itself, leaves something undefined, or reads like
 text an AI generated without anyone checking it. Each item quotes the spec,
-explains the problem, and says what this app does about it.
+explains the problem, and says what this app does about it. Where the app
+chooses to differ from the spec is listed in [DECISIONS.md](DECISIONS.md).
 
 Item IDs (A3, I6, ...) are the spec's own.
 
@@ -18,7 +19,7 @@ Item IDs (A3, I6, ...) are the spec's own.
 
 Both can't be true. The word "only" is wrong because I6 adds a second way to end a turn.
 
-**What we do:** I6 wins. At 3:00 the answer is submitted automatically and marked `timedOut`, so the report can say so. A pause still never ends a turn.
+**What we do:** there is a hard stop, so I6 wins in principle, but at 10:00 rather than 3:00 ([why](DECISIONS.md#the-answer-limit)). The answer is submitted automatically and marked `timedOut`. A pause still never ends a turn.
 
 ### 1.2 The answer is flagged as too long before the user is warned
 - **Measures:** answer length is flagged when it runs "over 2 minutes".
@@ -26,7 +27,7 @@ Both can't be true. The word "only" is wrong because I6 adds a second way to end
 
 An answer gets flagged as too long 30 seconds before the user hears anything about it. The warning should come before the flag threshold, or the threshold should be 3:00.
 
-**What we do:** both numbers follow the spec. The interview screen also shows a running timer, so the user can see 2:00 coming.
+**What we do:** neither number is used. The analyzer judges the length each question calls for, and the only warning is 30 seconds before the 10:00 stop.
 
 ### 1.3 Delivery feedback is the problem being solved, and also out of scope
 - **Problem:** today's AI voice modes "say nothing about your delivery."
@@ -34,7 +35,7 @@ An answer gets flagged as too long 30 seconds before the user hears anything abo
 
 Three of the four measures (fillers, answer length, time to start) are delivery feedback, so this line contradicts the report section.
 
-**What we do:** we read "delivery" in the out-of-scope list as tone of voice and prosody only. Those aren't analyzed. Fillers and timing are.
+**What we do:** fillers and timing are reported as the spec's measures ask. We also added pitch and speed feedback, which the out-of-scope line says v1 does not require.
 
 ### 1.4 Two failure rules overlap for the report
 - **AI service error:** "retry once. If it fails again, save the interview as failed."
@@ -58,7 +59,7 @@ Leaving out Firefox and phones looks like a leftover from a design that used the
 
 A button named Delete that erases nothing is a dark pattern. It is also a real problem under privacy laws that give a right to erasure (GDPR, CCPA). The spec does disclose it in the notice, which helps, but the button label still misleads.
 
-**What we do:** the button says **Remove from history**, and the confirmation repeats the notice's wording.
+**What we do:** there are two buttons. **Hide from my history** is the spec's delete, and **Delete permanently** erases the interview for everyone.
 
 ### 1.7 A saved interview is not enough to reproduce the old report
 - **D2:** "A saved interview is enough to rerun the analyzer offline with a new prompt and compare the new report with the old one."
@@ -78,7 +79,7 @@ The cap resets "per calendar day" and the UI must show "when it resets", but no 
 **What we do:** the zone is set with `CAP_TIME_ZONE` (default `America/New_York`). The reset time is shown in the user's local time, and the day boundaries handle DST.
 
 ### 2.2 What "length" means once follow-ups exist (S3 + I3)
-Short means "3 questions", and every answer gets "1 or 2 follow-ups". So a Short interview has 6–9 answers and can run 27 minutes at 3 minutes per answer. "When the questions run out" (I7) doesn't say whether follow-ups count.
+Short means "3 questions", and every answer gets "1 or 2 follow-ups". So a Short interview has 6–9 answers and can run 27 minutes at the spec's 3 minutes per answer. "When the questions run out" (I7) doesn't say whether follow-ups count.
 
 **What we do:** length counts main questions. Follow-ups are extra and are capped at 1–2 per question as the spec says. The setup card shows the realistic time range.
 
@@ -189,7 +190,7 @@ The problem statement complains that AI voice modes "cut you off when you pause 
 
 | Issue | Decision |
 |---|---|
-| 3:00 stop vs "only Done answering" | auto-submit at 3:00, marked `timedOut` |
+| 3:00 stop vs "only Done answering" | auto-submit at 10:00, marked `timedOut` |
 | Cap time zone | `CAP_TIME_ZONE`, DST-safe |
 | Report AI failure | interview keeps its status; unlimited Retry |
 | Phones / Firefox | supported (server-side STT) |
@@ -197,7 +198,7 @@ The problem statement complains that AI voice modes "cut you off when you pause 
 | Rambling | flag only with a verified quote |
 | Fillers | Deepgram with fillers kept; "unavailable" rather than 0 |
 | Fake quotes | verified against the transcript |
-| Delete | "Remove from history"; data kept as disclosed |
+| Delete | two buttons: hide (team keeps it) and delete permanently |
 | Other users' interviews | 404, not 403 |
 | Team vs Instructor | same access, role kept for display; neither is defined anywhere (2.6, 2.10) |
 | Primary vs secondary users | no difference is built, because there is none to build (2.11) |

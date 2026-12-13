@@ -304,6 +304,11 @@ export interface Repository {
   refund(key: string): Promise<void>;
   resetHits(key: string): Promise<void>;
 
+  /**
+   * Erases one interview and all its child rows. Questions asked and AI money
+   * spent since `daySinceIso` still count against the owner's daily limits.
+   */
+  deleteInterview(id: string, daySinceIso: string): Promise<void>;
   /** Deletes an account and everything it owns (interviews and all child rows) — self-serve erasure. */
   purgeOwner(ownerId: string): Promise<void>;
   /** Sum of AI call cost for this owner's interviews since `sinceIso` (excludes eval reruns). */

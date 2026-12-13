@@ -4,7 +4,8 @@ export interface TeamRow {
   interview: Interview;
   owner: Pick<Account, 'id' | 'email' | 'name'>;
   rating: number | null;
-  costUsd: number;
+  /** null = no AI call of this interview has a logged cost. */
+  costUsd: number | null;
 }
 
 export interface TeamSummary {
@@ -29,8 +30,8 @@ export function summarizeTeam(rows: TeamRow[]): TeamSummary {
     failed: count('failed'),
     endedEarly: count('ended_early'),
     averageRating: avg(rows.flatMap((r) => (r.rating === null ? [] : [r.rating]))),
-    averageCostUsd: avg(rows.map((r) => r.costUsd)),
+    averageCostUsd: avg(rows.flatMap((r) => (r.costUsd === null ? [] : [r.costUsd]))),
     rated: rows.filter((r) => r.rating !== null).length,
-    costed: rows.length,
+    costed: rows.filter((r) => r.costUsd !== null).length,
   };
 }

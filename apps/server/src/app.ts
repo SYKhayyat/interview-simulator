@@ -189,7 +189,7 @@ export function createApp(d: AppDeps) {
   };
   const answerLimit = (a: Account) => {
     const max = a.dev?.maxAnswerSec ? a.dev.maxAnswerSec * 1000 : d.sim.config.maxAnswerMs;
-    return { maxAnswerMs: max, warnAtMs: max - Math.min(30_000, max / 2), answerCapped: !!a.dev?.maxAnswerSec };
+    return { maxAnswerMs: max, warnAtMs: max - Math.min(30_000, max / 2) };
   };
 
   api.post('/dev/unlock', async (c) => {
@@ -281,6 +281,7 @@ export function createApp(d: AppDeps) {
   api.get('/history/summary', async (c) => c.json({ points: await d.sim.historySummary(me(c)) }));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
   api.delete('/interviews/:id', async (c) => { await d.sim.delete(me(c), c.req.param('id')); return c.json({ ok: true }); });
+  api.delete('/interviews/:id/permanently', async (c) => { await d.sim.deletePermanently(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.post('/interviews/:id/restore', async (c) => { await d.sim.restore(me(c), c.req.param('id')); return c.json({ ok: true }); });
 
   api.post('/interviews/:id/answer', async (c) => {
@@ -402,7 +403,8 @@ export function createApp(d: AppDeps) {
 
   api.get('/eval', async (c) => {
     const limit = Number(c.req.query('limit')) || undefined;
-    return c.json(await d.sim.evals.board(me(c), { limit }));
+    const offset = Number(c.req.query('offset')) || undefined;
+    return c.json(await d.sim.evals.board(me(c), { limit, offset }));
   });
   api.post('/eval/interviews/:id/rerun', async (c) => {
     const body = await jsonBody<{ kinds?: unknown }>(c);

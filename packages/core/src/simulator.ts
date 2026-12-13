@@ -46,9 +46,9 @@ export const DEFAULT_CONFIG: SimulatorConfig = {
   staleAfterMs: 15 * 60_000,
   aiTimeoutMs: 20_000,
   reportTimeoutMs: 50_000,
-  // Answers are not capped. This only sends a forgotten recording before it
-  // outgrows the 20 MB upload limit (40 min is about 15 MB).
-  maxAnswerMs: 40 * 60_000,
+  // A hard stop at ten minutes: it ends a forgotten recording and bounds its
+    // cost and upload size. How long an answer should be is judged per question.
+    maxAnswerMs: 10 * 60_000,
   reportsPerDay: 20,
   dailyCostUsd: 2,
   eventsPerInterview: 1000,
@@ -590,6 +590,17 @@ export class Simulator {
   }
 
   /**
+   * Erases one interview for the owner and the team alike: recordings,
+   * transcript, report and logs. Irreversible. It still counts toward today's limits.
+   */
+  async deletePermanently(account: Account, id: string): Promise<void> {
+    await this.ownInterview(account, id);
+    await this.deps.blobs.removePrefix(`audio/${id}/`);
+    const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
+    await this.repo.deleteInterview(id, day.start.toISOString());
+  }
+
+  /**
    * Self-serve erasure (idea 26): removes the account, its interviews and their recordings.
    * Irreversible. The user asks for it explicitly; nothing here is a normal run.
    */
@@ -784,7 +795,7 @@ export class Simulator {
     ]);
     const owners = new Map(accounts.map((a) => [a.id, a]));
     return interviews.map((i) => ({
-      interview: this.settle(i), owner: ownerOf(owners, i.ownerId), rating: ratings.get(i.id) ?? null, costUsd: costs.get(i.id) ?? 0,
+      interview: this.settle(i), owner: ownerOf(owners, i.ownerId), rating: ratings.get(i.id) ?? null, costUsd: costs.get(i.id) ?? null,
     }));
   }
 

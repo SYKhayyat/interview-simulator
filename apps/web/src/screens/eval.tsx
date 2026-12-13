@@ -22,6 +22,8 @@ export function EvalScreen() {
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState<GroupBy>('interview');
   const [open, setOpen] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
 
   useEffect(() => {
     api.evalBoard().then(setBoard).catch((e) => setError(errorText(e, 'Could not load evals.')));
@@ -49,6 +51,29 @@ export function EvalScreen() {
     }
     return { ...b, runs };
   });
+
+  const loadOlder = async (offset: number) => {
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const page = await api.evalBoard(offset);
+      setBoard((b) => {
+        if (!b) return page;
+        // A new interview since the first page shifts the offsets, so drop repeats.
+        const seen = new Set([...b.interviews.map((i) => i.interview.id), ...b.runs.map((r) => r.id)]);
+        return {
+          ...b,
+          interviews: [...b.interviews, ...page.interviews.filter((i) => !seen.has(i.interview.id))],
+          runs: [...b.runs, ...page.runs.filter((r) => !seen.has(r.id))],
+          nextOffset: page.nextOffset,
+        };
+      });
+    } catch (e) {
+      setMoreError(errorText(e, 'Could not load older interviews.'));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   if (error) return <ErrorBox message={error} />;
   if (!board) return <Loading />;
@@ -108,6 +133,12 @@ export function EvalScreen() {
           </table>
         </section>
       ))}
+      {moreError && <p class="eval-fail" role="alert">{moreError}</p>}
+      {board.nextOffset !== null && (
+        <button class="btn" disabled={loadingMore} onClick={() => void loadOlder(board.nextOffset!)}>
+          {loadingMore ? 'Loading…' : 'Load older interviews'}
+        </button>
+      )}
     </div>
   );
 }
@@ -273,6 +304,7 @@ function QualityHeader(props: { board: EvalBoard }) {
   return (
     <section class="card quality">
       <h2>Report quality</h2>
+      {props.board.nextOffset !== null && <p class="small muted">Over the interviews loaded so far.</p>}
       <div class="quality-grid">
         <div class="stat"><span class="muted small">Runs</span><b>{q.runs}</b></div>
         <div class="stat"><span class="muted small">Judge avg</span><b>{q.judgeAvg ?? '—'}/5</b></div>
@@ -280,9 +312,13 @@ function QualityHeader(props: { board: EvalBoard }) {
         <div class="stat"><span class="muted small">Judge↔human within 1</span><b>{pct(q.agreementPct)}</b></div>
         <div class="stat"><span class="muted small">Quotes grounded</span><b>{pct(q.groundingPct)}</b></div>
       </div>
-      {q.recommended && q.byAnalyzer.length > 1 && (
-        <p class="small muted">Recommended by these runs: <code>{q.recommended}</code> (best human/judge score). Set it as ANALYZER/REPORT_MODEL.</p>
-      )}
+      {q.byAnalyzer.length > 1 && (q.recommended ? (
+        <p class="small muted">
+          Recommended: <code>{q.recommended.analyzer}</code>, best {q.recommended.by} score on the same {q.recommended.interviews} interviews. Set it as ANALYZER/REPORT_MODEL.
+        </p>
+      ) : (
+        <p class="small muted">No recommendation yet: it takes two analyzers scored on the same 3 or more interviews, with one ahead.</p>
+      ))}
       {q.byAnalyzer.length > 1 && (
         <table class="table small">
           <thead><tr><th>Analyzer</th><th>Runs</th><th>Judge</th><th>Human</th></tr></thead>
