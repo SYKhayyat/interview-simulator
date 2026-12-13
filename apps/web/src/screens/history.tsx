@@ -9,6 +9,8 @@ export function History() {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  /** The interview just removed, offered back with Undo (AUDIT-REFRESH U8). */
+  const [undo, setUndo] = useState<{ id: string } | null>(null);
 
   const load = () => api.history().then((r) => setList(r.interviews)).catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load History.'));
   useEffect(() => { void load(); }, []);
@@ -19,10 +21,23 @@ export function History() {
       await api.remove(id);
       setList((l) => l?.filter((i) => i.id !== id) ?? null);
       setConfirming(null);
+      setUndo({ id });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not remove it.');
     } finally {
       setRemoving(null);
+    }
+  };
+
+  const undoRemove = async () => {
+    if (!undo) return;
+    const { id } = undo;
+    setUndo(null);
+    try {
+      await api.restore(id);
+      void load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not bring it back.');
     }
   };
 
@@ -35,6 +50,13 @@ export function History() {
         <h1>History</h1>
         <Link to="/" class="btn btn-primary">New interview</Link>
       </div>
+      {undo && (
+        <div class="alert" role="status">
+          Removed from your History.{' '}
+          <button class="btn-link" onClick={() => void undoRemove()}>Undo</button>{' '}
+          <button class="btn-link" onClick={() => setUndo(null)}>Dismiss</button>
+        </div>
+      )}
       {list.length === 0 ? (
         <div class="card center-block"><p>No interviews yet.</p><Link to="/" class="btn btn-primary">Start your first one</Link></div>
       ) : (

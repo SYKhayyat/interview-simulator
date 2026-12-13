@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Account, DomainError, HybridAnalyzer, LlmInterviewer, loggedLlm } from '@isim/core';
+import { type Account, DEV_DEFAULTS, DomainError, HybridAnalyzer, LlmInterviewer, loggedLlm } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 import { MockLlm, aiSinkFor } from '../src/index.ts';
 
@@ -319,5 +319,55 @@ describe('Simulator under parallel requests', () => {
     await answering;
     expect((await repo.getInterview(interview.id))!.status).toBe('ended_early');
     expect(await repo.listTurns(interview.id)).toHaveLength(1); // no question added after the end
+  });
+});
+
+// AUDIT-REFRESH: regressions for the refreshed findings.
+describe('Audit-refresh regressions', () => {
+  it('pages interviews so nothing past the first page is lost (§1)', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    for (let i = 0; i < 3; i++) await sim.start(a, { questions: 3 });
+    const first = await repo.listInterviews({ ownerId: a.id, limit: 2 });
+    const second = await repo.listInterviews({ ownerId: a.id, limit: 2, offset: 2 });
+    expect(first).toHaveLength(2);
+    expect(second).toHaveLength(1);
+    expect(new Set([...first, ...second].map((i) => i.id)).size).toBe(3);
+    expect(await repo.countInterviews({ ownerId: a.id })).toBe(3);
+  });
+
+  it('brings back an interview removed from history (U8)', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    await sim.delete(a, interview.id);
+    expect((await sim.history(a)).some((i) => i.id === interview.id)).toBe(false);
+    await sim.restore(a, interview.id);
+    expect((await sim.history(a)).some((i) => i.id === interview.id)).toBe(true);
+  });
+
+  it('a failed report gives its daily allowance back (§8)', async () => {
+    const { repo, clock } = setup();
+    const sim = createNodeSimulator({
+      env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' }, clock,
+      overrides: { repo, config: { reportsPerDay: 1 } },
+    }).sim;
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    const failing = { ...a, dev: { ...DEV_DEFAULTS, fail: 'report' as const } };
+    expect((await sim.report(failing, interview.id)).status).toBe('failed');
+    // With the failed run refunded, the one generation for the day is still available.
+    expect((await sim.report(a, interview.id)).status).toBe('ready');
+  });
+
+  it('ages out timeline events past the retention window (§2)', async () => {
+    const { sim, repo, clock } = setup();
+    const a = await user(sim);
+    const { interview } = await sim.start(a, { questions: 1 });
+    await sim.event(a, interview.id, { type: 'question_shown' });
+    expect(await repo.listEvents(interview.id)).toHaveLength(1);
+    const day = 86_400_000;
+    await repo.purgeExpired(clock.t.toISOString(), new Date(clock.t.getTime() - 2 * day).toISOString(), new Date(clock.t.getTime() + day).toISOString());
+    expect(await repo.listEvents(interview.id)).toHaveLength(0);
   });
 });

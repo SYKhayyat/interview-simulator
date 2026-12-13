@@ -70,6 +70,7 @@ export function EvalScreen() {
             <option value="commit">Commit (snapshot)</option>
           </select>
         </label>
+        <span class="muted small">Per answer: <strong>J</strong> = judge score, <strong>H</strong> = your score (1–5). Select a row for detail.</span>
       </div>
 
       {groups.length === 0 && <div class="card"><p>No finished interviews to evaluate yet.</p></div>}
@@ -133,7 +134,9 @@ function Row(props: { run: EvalRun; iv: EvalInterview; width: number; showInterv
   const notes = new Map(r.report?.answers.map((a) => [a.turnId, a]) ?? []);
   const judged = new Map(r.judge?.answers.map((a) => [a.turnId, a]) ?? []);
   return (
-    <tr class={`eval-row${props.open ? ' is-open' : ''}${r.status === 'failed' ? ' is-failed' : ''}`} onClick={props.onToggle}>
+    <tr class={`eval-row${props.open ? ' is-open' : ''}${r.status === 'failed' ? ' is-failed' : ''}`}
+      tabIndex={0} aria-expanded={props.open} onClick={props.onToggle}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); props.onToggle(); } }}>
       {props.showInterview && <td>{props.iv.interview.targetRole || '—'} <span class="muted">{props.iv.owner.name}</span></td>}
       <td><span class={`eval-kind eval-kind-${r.kind}`}>{r.kind}</span>{r.warnings.length > 0 && <span title={r.warnings.join('\n')}> ⚠</span>}</td>
       <td>{dateTime(r.createdAt)}</td>

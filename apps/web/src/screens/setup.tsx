@@ -72,7 +72,9 @@ export function Setup() {
   const questions = Math.min(wanted, most);
   const micOk = mic.kind === 'listening' && mic.heard;
   const dev = me.account.dev;
-  const canStart = sup.record && (micOk || !!dev?.skipMicCheck) && !capped && !busy;
+  // A tested mic is offered, not required: permission is asked when the first answer records,
+  // so a returning user does not have to retest on every visit (AUDIT-REFRESH U1).
+  const canStart = sup.record && !capped && !busy;
 
   /** Enter in Target role: if it is the dev password, open dev mode; otherwise nothing happens. */
   const tryDev = async () => {
@@ -123,12 +125,12 @@ export function Setup() {
           <span class="field-label">Target role <span class="muted">(optional)</span></span>
           <input type="text" maxLength={120} placeholder="e.g. Software intern" value={role}
             onInput={(e) => setRole((e.target as HTMLInputElement).value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void tryDev(); }} />
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (canStart) void start(); else void tryDev(); } }} />
         </label>
 
         <div class="field">
           <span class="field-label">Interview type</span>
-          <div class="pill">Behavioral</div>
+          <p class="muted">Behavioral. Every interview uses behavioral questions.</p>
         </div>
 
         <fieldset class="field">
@@ -167,7 +169,7 @@ export function Setup() {
               <>
                 <Wave level={level} bars={28} />
                 <p class={mic.heard ? 'ok' : 'muted'} role="status">
-                  {mic.heard ? '✓ We can hear you.' : 'Say something, like "testing, one two three"…'}
+                  {mic.heard ? '✓ We can hear you.' : 'Say something, like "testing one two three". If nothing happens, speak a little louder or check the right microphone is selected.'}
                 </p>
               </>
             )}
@@ -190,7 +192,7 @@ export function Setup() {
         <button class="btn btn-primary btn-lg" disabled={!canStart} onClick={start}>
           {busy ? <><Spinner /> Starting…</> : capped ? `Resets ${time(cap.resetsAt)}` : 'Start interview'}
         </button>
-        {!micOk && !dev?.skipMicCheck && !capped && sup.record && <p class="muted small">Run the microphone check to enable Start.</p>}
+        {!micOk && !dev?.skipMicCheck && !capped && sup.record && <p class="muted small">You can start now; testing the microphone first is recommended.</p>}
       </div>
     </div>
   );
