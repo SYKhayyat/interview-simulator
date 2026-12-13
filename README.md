@@ -78,6 +78,8 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `INTERVIEWER` | `llm` | `llm` or `scripted` |
 | `ANALYZER` | `hybrid` | `hybrid` (rules + LLM coaching) or `rules` (no LLM) |
 | `DAILY_QUESTIONS` | `10` | main questions per person per day |
+| `DAILY_COST_USD` | `2` | rough cap on AI spend per person per day; team and dev sessions are exempt |
+| `LLM_FALLBACKS` | — | comma-separated providers to try when the primary is overloaded (429/5xx), e.g. `openrouter,gemini` |
 | `CAP_TIME_ZONE` | `America/New_York` | the time zone that defines "a day" |
 | `AI_TIMEOUT_MS`, `REPORT_TIMEOUT_MS` | `20000`, `50000` | per-call limits; on timeout the user gets a retry option |
 | `TEAM_EMAILS`, `INSTRUCTOR_EMAILS` | — | comma-separated; these accounts see the team view |
