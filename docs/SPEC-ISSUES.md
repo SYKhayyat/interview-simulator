@@ -186,7 +186,192 @@ The problem statement complains that AI voice modes "cut you off when you pause 
 
 ---
 
-## 5. Summary of decisions
+## 5. Spec items that do not belong in v1
+
+The sections above are about lines that are wrong. This one is about lines that
+are right and still don't belong in this version: work whose only reader is a
+product that does not exist yet.
+
+The test applied to each item is the spec's own. v1 is defined as "done when
+every check below passes", so an item that appears in no acceptance check and
+that no user in v1 acts on is scope from a later version. Where an item *is*
+graded, it is named as such, because then cutting it would fail the assignment
+rather than simplify the product.
+
+The larger problem is not the individual items. Several of them are not basic
+functionality in any sense: they are the dashboards, the metrics and the
+evaluation harness a team builds *around* a product that already has users. The
+spec puts them in the same numbered list, at the same weight, as the user
+speaking an answer aloud, and never says which is which (5.9).
+
+### 5.1 The report rating (F5)
+The spec asks the user to rate the report 1–5 with a comment. No acceptance
+check reads the rating, and section 2.12 shows nothing in the spec acts on it:
+no one is told to read the comments, no threshold triggers anything (see 2.12).
+A rating's value is the population it averages over, and in v1 that population
+is two to five interviews taken by the builders and the graders (2.13). The
+feature exists so the Team view has something to average.
+
+**What we do:** it is built (`grades`, `metric='usefulness'`, tied to the report
+version) because it costs one small form and check 11's Team view reads better
+with it. It is the clearest case in the spec of a feature shipped before the
+thing that makes it meaningful.
+
+### 5.2 T3's averages, and the AI cost per interview
+The summary tile asks for the average report rating and the average AI cost per
+interview. Both are product-operations metrics. Cost per interview matters when
+you are deciding whether to charge for the product or switch providers; in v1
+the total is a few dollars and the model list is already configurable. Neither
+average is in any acceptance check. The spec's own sample numbers (42 started,
+rating 4.1, $0.38) are months of use, not a submission.
+
+**What we do:** built, as plain tiles, each showing the number of interviews and
+ratings behind it, and the full row list underneath (2.13). The cost figure is
+right, because the AI call log already records price per call (2.9), so the tile
+is free once the log exists.
+
+### 5.3 D2: rerun the analyzer with a new prompt and compare reports
+This is prompt engineering infrastructure, not a user feature. To use it you
+need a corpus of real interviews, the prompt text of each past version, and the
+settings each run used — which is why 1.7 finds two holes in the sentence. No
+acceptance check touches it, and in v1 the corpus is a handful of test
+interviews whose old reports no one needs to re-read.
+
+**What we do:** built narrowly, as `eval_runs` plus an admin-only Eval screen
+and `npm run cli -- replay <id>` (1.7). It is the one item here we would have
+deferred if the app were ours to scope: the interviewer and analyzer prompts
+will be rewritten more than once, so the ability to compare two runs earns its
+keep during development, but it is a builder's tool that happens to live inside
+the product.
+
+### 5.4 Instructor and Team as two roles (A5, A6)
+Two named roles with identical permissions and no check that distinguishes
+them (2.6), and no definition of who either is (2.10). The notice tells the user
+"the team and the instructor can read and hear them" — that sentence needs both
+words; the product needs one staff role. A second role is a second list, a
+second branch on the role check, and a second thing to explain in the help page,
+for one extra word on the notice.
+
+**What we do:** both lists are read (`TEAM_EMAILS`, `INSTRUCTOR_EMAILS`) and the
+role is stored for display; access is one check (`isStaff`). We keep the two
+names because the notice and the setup copy use them, and we build nothing
+behind the difference.
+
+### 5.5 The live transcript (I5)
+I5 wants a live transcript the user can hide. The report, History, Team view and
+every measure use the *server's* transcript. The live one is the browser's own
+speech recognition, a second transcriber producing a second version of the same
+answer — the cause of 2.7, and the only piece of the product that does not work
+in Firefox (1.5). No acceptance check reads it. It is a comfort feature that
+duplicates the record.
+
+**What we do:** kept, because watching your words appear is reassurance while
+speaking, and it is free (the browser does it). It is labelled a preview wherever
+it can differ from the record, and Practice mode shows it while Interview mode
+keeps it off by default (DECISIONS 5).
+If v1 had to lose one screen element, this is the one to lose.
+
+### 5.6 I4's "starts speaking within 5 seconds"
+An unmeasurable promise. Nothing in the spec says how it is verified, no
+acceptance check tests it, and it is a latency floor on a language model call
+followed by a text-to-speech call. Cancelling a turn late, retrying a provider,
+or a cold start on a serverless worker all break it, and none of those are under
+the app's control. A requirement the builder cannot meet on a bad day is worse
+than no requirement: it is unfalsifiable in the report and false in practice.
+
+**What we do:** the app streams the question as soon as the model's first
+tokens land and speaks it as audio arrives, so it is as fast as the provider
+allows. We do not claim the 5 seconds anywhere.
+
+### 5.7 Per-answer audio files and per-answer playback (D1, H2, P2)
+Check 8 asks that audio playback is "there and unchanged" after signing back in.
+It does not ask for one file per answer. Per-answer audio means one stored
+object per turn, one access rule per object, one expiry or purge rule per object,
+and one row per turn carrying a key — three times the storage and a much larger
+surface for P2's "not publicly reachable" to be wrong on. The transcript already
+identifies each answer, and one recording per interview satisfies check 8.
+
+**What we do:** per-answer audio, because the report highlights a span of an
+answer (a filler cluster, a slow start) and playback that starts at that moment
+is what makes the measure checkable by the user. Recorded as a choice we would
+revisit: it is the most expensive part of the data model for the least-graded
+feature.
+
+### 5.8 What the items above cost, taken together
+The spec's evaluation half — ratings (F5), averages (T3), AI cost accounting,
+the AI call log (D1), export (T2), the second role (A5/A6) and the rerun rig
+(D2) — is a product-metrics surface bolted onto a practice tool. Its data in v1
+is a few test interviews. It is also the source of problems that are not scope
+problems: the soft delete that pretends to delete, because the team keeps a copy
+(1.6); the averages that read like a trend out of two numbers (2.13); the notice
+that names a party with no definition (2.10); and the two holes in D2 (1.7).
+
+**What we do:** keep the parts a check grades — Team view, the AI call log, the
+export (check 11) and the soft delete (check 13) — and say plainly in the app
+what the rest is: sample sizes on every average, "deleted by user" shown in
+Team view, and the comment box described as a note to the team.
+
+And the spec's own out-of-scope list is wrong in both directions. It excludes
+"feedback on vocal tone and delivery" while three of its four measures are
+delivery (1.3), and "technical or role-specific interviews" while S2 lets the
+user type a role the questions must fit. It includes none of 5.1–5.7.
+
+### 5.9 Most of the list is not basic functionality, and the spec never says which parts are
+
+The requirements arrive in one flat numbered list, so every line looks like
+every other line. Split by what the software is actually for, there are three
+kinds:
+
+**The core loop.** What the user does: sign in, accept the notice, set up,
+answer by voice, read the report, reopen the interview from History. Remove any
+one and there is no product. This is what "basic functionality" means, and it is
+six of the spec's own user-flow steps.
+
+**Guardrails.** A3's daily cap, A4's notice, P1–P5, and the six failure cases.
+Not features, and not optional either: they exist because real recordings and
+real money are involved, and the thing each one guards against happens on the
+first day — a transcript at a guessable URL (P1), a recording that never stops
+(I6), a bill from a retry loop. Guardrails are the part of a spec that must not
+be deferred with the features.
+
+**Everything else.** The second staff role (A5, A6), the report rating (F5), Team
+view with its averages and export (T1–T3), the prompt-rerun rig (D2), and the AI
+call log's token, cost and latency columns (D1). These are internal tools: a
+dashboard, an analytics table, an evaluation harness. No one practising an
+interview touches any of them, and none of them makes the interview or the
+report better in this version.
+
+Counted against the spec's own numbering, the third kind is 7 of its 35 numbered
+requirements — A5, A6, D2, F5, T1, T2, T3 — one line in five. Of the 14
+acceptance checks, exactly one (check 11) covers that half, and it is where the
+whole Team view comes in.
+
+The style hides the split. Every line is one declarative sentence in the same
+table, so "Answers are by voice only" (I2) and "the average AI cost per
+interview" (T3) carry identical weight, and the same rhythm makes a metrics
+tile read like a product requirement. The one place the spec tries to mark what
+is optional is its "Not required in v1" list, and 5.8 shows that list flags the
+wrong things in both directions.
+
+Two consequences worth acting on:
+
+- **"Later version" and "not the product" are different destinations.** The
+  rating (5.1) is genuinely v2: it means something the day there are users. The
+  cost accounting (5.2) and the prompt reruns (5.3) are not v2 either — they are
+  developer tooling, which belongs in the repository and the terminal and has no
+  reason to appear on a requirement list next to the interview screen.
+- **The spec mixes the two inside its own user flow.** The fifth of its six steps
+  reads "Read the report, then rate how useful it was": a practice step with a
+  metrics call welded onto the end of it. That single clause is how a product
+  acquires a dashboard it never needed.
+
+Drawn honestly, v1 is: sign in, the notice, setup, the voice interview with
+follow-ups, the report, and History — plus the cap, the privacy rules and the
+failure cases. That is five of the six screens. Team view stays because
+check 11 grades it, but it is the one screen the spec could have left out and
+lost nothing a user of the product would notice.
+
+## 6. Summary of decisions
 
 | Issue | Decision |
 |---|---|
@@ -205,3 +390,11 @@ The problem statement complains that AI voice modes "cut you off when you pause 
 | Report rating | tied to the report version, optional, replaces on re-rate, triggers nothing (2.12) |
 | T3 averages / check 11 | averages show their sample size; second account for check 11 (2.13) |
 | Rerun the analyzer (D2) | `eval_runs` stores prompt version + model + commit SHA; CLI `replay` for "offline" (1.7) |
+| Report rating (F5) | not v1 work; ungraded, nothing acts on it (5.1) |
+| T3 averages and AI cost | not v1 work; shown with sample sizes (5.2) |
+| Rerun and compare runs (D2) | not v1 work; built narrowly as builder tooling (5.3) |
+| Team + Instructor roles | not v1 work; one `isStaff` check, two names (5.4) |
+| Live transcript (I5) | not v1 work; kept as a free preview, first thing to cut (5.5) |
+| "Speaks within 5 seconds" (I4) | unmeasurable, ungraded, never claimed (5.6) |
+| Per-answer audio | more than check 8 needs; kept for span-level playback (5.7) |
+| Scope overall | 7 of 35 requirements are internal tools, not basic functionality; guardrails are not optional (5.9) |
