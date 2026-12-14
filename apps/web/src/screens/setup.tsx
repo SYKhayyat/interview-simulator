@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { InterviewMode } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
 import { api, ApiError } from '../api.ts';
-import { ErrorBox, Link, Spinner, Wave } from '../components.tsx';
+import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
 import { time } from '../lib/format.ts';
 import { levelMeter, microphone, MicError, type MicProblem, support } from '../lib/media.ts';
 import { navigate } from '../router.ts';
@@ -124,9 +124,14 @@ export function Setup() {
     }
   };
 
+  const firstName = me.account.name?.split(/\s+/)[0];
+  const used = cap.exempt ? 0 : Math.max(0, cap.limit - cap.remaining);
+
   return (
     <div class="setup">
-      <h1>Set up your interview</h1>
+      <Steps at={1} />
+      <h1>{firstName ? `Ready when you are, ${firstName}.` : 'Set up your interview'}</h1>
+      <p class="lead">Pick how you want to practice. The defaults are a good first run, so you can just press Start.</p>
       {!sup.record && (
         <div class="alert alert-error" role="alert">
           <p><strong>This browser can't record audio.</strong> Please use a current version of Chrome, Edge, Safari or Firefox.</p>
@@ -138,25 +143,22 @@ export function Setup() {
 
       <div class="card">
         <label class="field">
-          <span class="field-label">Target role <span class="muted">(optional)</span></span>
-          <input type="text" maxLength={120} placeholder="e.g. Software intern" value={role}
+          <span class="field-label"><span class="section-n">1</span>What role are you preparing for? <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></span>
+          <input type="text" maxLength={120} placeholder="e.g. Software intern, Product manager, Nurse" value={role}
             onInput={(e) => setRole((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (canStart) void start(); else void tryDev(); } }} />
+          <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Behavioral questions, tuned to the role if you give one.</span>
         </label>
 
-        <div class="field">
-          <span class="field-label">Interview type</span>
-          <p class="muted">Behavioral. Every interview uses behavioral questions.</p>
-        </div>
-
         <fieldset class="field">
-          <legend class="field-label">Mode</legend>
+          <legend class="field-label"><span class="section-n">2</span>Mode</legend>
           <div class="choice-row">
             {MODES.map((m) => (
               <label key={m.id} class={`choice ${mode === m.id ? 'choice-on' : ''}`}>
                 <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} />
-                <strong>{m.title}</strong>
-                <span>{m.tagline}</span>
+                <span class="choice-icon" aria-hidden="true">{m.id === 'practice' ? '🌱' : '🎯'}</span>
+                <span class="choice-title">{m.title}</span>
+                <span class="choice-sub">{m.tagline}</span>
                 <ul class="choice-points small">{m.points.map((p) => <li key={p}>{p}</li>)}</ul>
               </label>
             ))}
@@ -165,16 +167,16 @@ export function Setup() {
         </fieldset>
 
         <fieldset class="field">
-          <legend class="field-label">Length</legend>
+          <legend class="field-label"><span class="section-n">3</span>Length</legend>
           {dev?.mainQuestions ? <p>{questionCount(dev.mainQuestions)} (set in dev mode)</p> : (
             <>
-              <div class="choice-row">
+              <div class="choice-row choice-row-3">
                 {LENGTHS.map((l) => (
                   <label key={l.id} class={`choice ${chosen === l.id ? 'choice-on' : ''}`}>
                     <input type="radio" name="length" value={l.id} checked={chosen === l.id}
                       disabled={l.questions !== null && l.questions > most} onChange={() => setLength(l.id)} />
-                    <strong>{l.title}</strong>
-                    <span>{l.questions === null ? `1 to ${MAX_QUESTIONS} questions` : questionCount(l.questions)}</span>
+                    <span class="choice-title">{l.title}</span>
+                    <span class="choice-sub">{l.questions === null ? `1 to ${MAX_QUESTIONS} questions` : questionCount(l.questions)}</span>
                   </label>
                 ))}
               </div>
@@ -195,9 +197,14 @@ export function Setup() {
         </fieldset>
 
         <div class="field">
-          <span class="field-label">Microphone check</span>
-          <div class="mic-check">
-            {mic.kind === 'idle' && <button class="btn" onClick={checkMic} disabled={!sup.record}>Test my microphone</button>}
+          <span class="field-label"><span class="section-n">4</span>Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
+          <div class={`mic-check ${micOk ? 'mic-ok' : ''}`}>
+            {mic.kind === 'idle' && (
+              <>
+                <button class="btn" onClick={checkMic} disabled={!sup.record}>🎤 Test my microphone</button>
+                <span class="muted small">Takes 5 seconds. Your browser will ask for permission.</span>
+              </>
+            )}
             {mic.kind === 'asking' && <span><Spinner /> Waiting for permission… allow the microphone in your browser's prompt.</span>}
             {mic.kind === 'listening' && (
               <>
@@ -216,24 +223,40 @@ export function Setup() {
 
       {error && <ErrorBox message={error} />}
 
-      <div class="start-row">
-        <p class={`muted ${capped ? 'cap-out' : ''}`}>
-          {cap.exempt ? (dev ? 'Dev mode: no daily limit.' : 'Team account: no daily limit.')
-            : capped ? `You have no questions left today (${cap.limit} a day). You get ${cap.limit} more ${time(cap.resetsAt)}.`
-            : `${cap.remaining} of ${questionCount(cap.limit)} left today.`}
-        </p>
-        {!cap.exempt && cap.held > 0 && (
-          <p class="muted small">{questionCount(cap.held)} {cap.held === 1 ? 'is' : 'are'} kept for an interview you haven't finished. <Link to="/history">Continue or end it</Link></p>
-        )}
-        <button class="btn btn-primary btn-lg" disabled={!canStart} onClick={() => void start()}>
-          {busy ? <><Spinner /> Starting…</> : capped ? `Resets ${time(cap.resetsAt)}` : 'Start interview'}
-        </button>
-        {!capped && (
-          <button class="btn btn-lg" disabled={!canStart} onClick={() => void start(1)} title="One question, about 90 seconds">
-            Quick practice (1 question)
+      {!cap.exempt && cap.held > 0 && (
+        <div class="alert">{questionCount(cap.held)} {cap.held === 1 ? 'is' : 'are'} kept for an interview you haven't finished. <Link to="/history">Continue or end it</Link></div>
+      )}
+
+      <div class="start-bar">
+        <div class="start-summary">
+          {capped ? (
+            <p class="cap-out">You've used today's {cap.limit} questions. You get {cap.limit} more {time(cap.resetsAt)}.</p>
+          ) : (
+            <>
+              <strong>{mode === 'practice' ? 'Practice' : 'Interview'} · {questionCount(questions)}</strong>
+              <span class="muted small">
+                {minutes(questions)}
+                {' · '}
+                {cap.exempt ? (dev ? 'Dev mode: no daily limit' : 'Team account: no daily limit') : (
+                  <span class="quota" title={`${cap.remaining} of ${cap.limit} questions left today`}>
+                    {cap.remaining} of {cap.limit} left today
+                    <span class="quota-bar" aria-hidden="true"><span style={{ width: `${100 * (cap.limit - used) / Math.max(1, cap.limit)}%` }} /></span>
+                  </span>
+                )}
+              </span>
+            </>
+          )}
+        </div>
+        <div class="start-buttons">
+          {!capped && (
+            <button class="btn btn-lg" disabled={!canStart} onClick={() => void start(1)} title="One question, about 90 seconds">
+              Quick: 1 question
+            </button>
+          )}
+          <button class="btn btn-primary btn-lg" disabled={!canStart} onClick={() => void start()}>
+            {busy ? <><Spinner /> Starting…</> : capped ? `Resets ${time(cap.resetsAt)}` : 'Start interview →'}
           </button>
-        )}
-        {!micOk && !dev?.skipMicCheck && !capped && sup.record && <p class="muted small">You can start now; testing the microphone first is recommended.</p>}
+        </div>
       </div>
     </div>
   );

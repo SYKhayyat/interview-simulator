@@ -51,7 +51,10 @@ export function History() {
   return (
     <div>
       <div class="page-head">
-        <h1>History</h1>
+        <div>
+          <h1>History</h1>
+          <p class="lead">Every interview you've done, with its report.</p>
+        </div>
         <Link to="/" class="btn btn-primary">New interview</Link>
       </div>
       {points && <Trends points={points} />}
@@ -63,52 +66,62 @@ export function History() {
         </div>
       )}
       {list.length === 0 ? (
-        <div class="card center-block"><p>No interviews yet.</p><Link to="/" class="btn btn-primary">Start your first one</Link></div>
-      ) : (
-        <div class="card table-wrap">
-          <table class="table table-stack">
-            <thead><tr><th>Date</th><th>Target role</th><th>Type</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
-            <tbody>
-              {list.map((i) => (
-                <tr key={i.id}>
-                  <td data-label="Date">{dateTime(i.startedAt)}</td>
-                  <td data-label="Role">{i.targetRole ?? <span class="muted">—</span>}</td>
-                  <td data-label="Type">{modeLabel(i.mode)}, {questionCount(i.questions)}</td>
-                  <td data-label="Status"><span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span></td>
-                  <td class="row-actions">
-                    {confirming?.id === i.id ? (
-                      <span class="confirm">
-                        <span class="small">
-                          {confirming.action === 'hide'
-                            ? 'Hide it from your History? Nothing is erased: the team keeps its copy.'
-                            : "Delete the recording, transcript and report for you and the team? This can't be undone, and its questions still count toward today's limit."}
-                        </span>
-                        <button class={`btn btn-sm ${confirming.action === 'delete' ? 'btn-danger' : ''}`} disabled={removing === i.id}
-                          onClick={() => void remove(i.id, confirming.action)}>
-                          {confirming.action === 'hide' ? 'Hide it' : 'Delete forever'}
-                        </button>
-                        <button class="btn btn-sm" onClick={() => setConfirming(null)}>Cancel</button>
-                      </span>
-                    ) : (
-                      <>
-                        <Link to={i.status === 'in_progress' ? `/interviews/${i.id}/live` : `/interviews/${i.id}`} class="btn btn-sm">
-                          {i.status === 'in_progress' ? 'Continue' : 'Open'}
-                        </Link>
-                        <button class="btn btn-sm btn-quiet" onClick={() => setConfirming({ id: i.id, action: 'hide' })}>Hide from my history</button>
-                        <button class="btn btn-sm btn-danger" onClick={() => setConfirming({ id: i.id, action: 'delete' })}>Delete permanently</button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div class="card empty">
+          <div class="empty-icon" aria-hidden="true">🎙️</div>
+          <h2>No interviews yet</h2>
+          <p class="muted">Your interviews and their reports will show up here. A first round takes about 10 minutes.</p>
+          <Link to="/" class="btn btn-primary btn-lg">Start your first one</Link>
         </div>
+      ) : (
+        <ul class="hist-list" aria-label="Your interviews">
+          {list.map((i) => (
+            <li key={i.id} class="card hist-item">
+              <span class="hist-icon" aria-hidden="true">{i.status === 'in_progress' ? '⏸️' : i.mode === 'practice' ? '🌱' : '🎯'}</span>
+              <div class="hist-main">
+                <p class="hist-title">{i.targetRole ?? 'Behavioral interview'}</p>
+                <p class="hist-meta">
+                  {dateTime(i.startedAt)} · {modeLabel(i.mode)}, {questionCount(i.questions)} ·{' '}
+                  <span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span>
+                </p>
+              </div>
+              <div class="hist-actions">
+                <Link to={i.status === 'in_progress' ? `/interviews/${i.id}/live` : `/interviews/${i.id}`}
+                  class={`btn btn-sm ${i.status === 'in_progress' ? 'btn-primary' : ''}`}>
+                  {i.status === 'in_progress' ? 'Continue' : 'Open report'}
+                </Link>
+                <details class="more">
+                  <summary class="btn btn-sm btn-quiet" aria-label="More actions">•••</summary>
+                  <div class="more-menu">
+                    <button onClick={(e) => { closeMenu(e); setConfirming({ id: i.id, action: 'hide' }); }}>Hide from my history</button>
+                    <button class="danger" onClick={(e) => { closeMenu(e); setConfirming({ id: i.id, action: 'delete' }); }}>Delete permanently</button>
+                  </div>
+                </details>
+              </div>
+              {confirming?.id === i.id && (
+                <div class="hist-confirm" role="alert">
+                  <span class="small">
+                    {confirming.action === 'hide'
+                      ? 'Hide it from your History? Nothing is erased: the team keeps its copy.'
+                      : "Delete the recording, transcript and report for you and the team? This can't be undone, and its questions still count toward today's limit."}
+                  </span>
+                  <button class={`btn btn-sm ${confirming.action === 'delete' ? 'btn-danger' : ''}`} disabled={removing === i.id}
+                    onClick={() => void remove(i.id, confirming.action)}>
+                    {confirming.action === 'hide' ? 'Hide it' : 'Delete forever'}
+                  </button>
+                  <button class="btn btn-sm" onClick={() => setConfirming(null)}>Cancel</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
       <EraseData />
     </div>
   );
 }
+
+/** Closes the "More" menu a button sits in. */
+const closeMenu = (e: Event) => (e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
 
 /** Progress over time (idea 14): a small sparkline per measure, newest value first. */
 function Trends(props: { points: TrendPoint[] }) {

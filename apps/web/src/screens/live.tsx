@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError } from '../api.ts';
-import { ErrorBox, Link, Loading, Spinner, Wave } from '../components.tsx';
+import { ErrorBox, Link, Loading, Spinner, Steps, Wave } from '../components.tsx';
 import { InterviewController, type InterviewState } from '../interview/controller.ts';
 import { duration } from '../lib/format.ts';
 import { navigate } from '../router.ts';
@@ -95,10 +95,18 @@ export function Live(props: { id: string }) {
 
   return (
     <div class="live">
+      <Steps at={2} />
       <div class="live-head">
         <span class="muted">
           <strong>{practice ? 'Practice' : 'Interview'}</strong>
           {practice && ` · Question ${Math.min(s.turn.mainIndex + 1, total)} of ${total}`}
+          {practice && total > 1 && total <= 12 && (
+            <span class="progress-dots" aria-hidden="true">
+              {Array.from({ length: total }, (_, k) => (
+                <i key={k} class={k < s.turn.mainIndex ? 'pd-done' : k === s.turn.mainIndex ? 'pd-now' : ''} />
+              ))}
+            </span>
+          )}
           {practice && s.turn.kind === 'follow_up' && ' · follow-up'}
           {s.interview.targetRole && ` · ${s.interview.targetRole}`}
         </span>

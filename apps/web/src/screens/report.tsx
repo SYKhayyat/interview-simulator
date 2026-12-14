@@ -6,7 +6,7 @@ import { gradeWords, modeLabel, overallScore, questionCount, turnLabels } from '
 import { playable } from '../lib/media.ts';
 import { lostMs } from '@isim/core/lost-audio';
 import { api, ApiError, isStaff, type Grade, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
-import { ErrorBox, Link, Loading, Spinner, Tile } from '../components.tsx';
+import { ErrorBox, Link, Loading, Spinner, Steps, Tile, Wave } from '../components.tsx';
 import { PitchAndSpeed } from './prosody.tsx';
 import { dateTime, duration, seconds, STATUS_LABEL, usd } from '../lib/format.ts';
 import { useSession } from '../session.ts';
@@ -74,6 +74,7 @@ export function ReportScreen(props: { id: string }) {
 
   return (
     <div class="report">
+      {owner && <Steps at={3} />}
       <div class="report-head">
         <div>
           <h1>Interview report</h1>
@@ -97,8 +98,16 @@ export function ReportScreen(props: { id: string }) {
       )}
 
       {rl.kind === 'generating' && (
-        <div class="card center-block" role="status">
-          <Spinner /> {phaseLabel(progress?.phase)} {Math.round((Date.now() - rl.since) / 1000)} s
+        <div class="card center-block gen-card" role="status">
+          <h2>Writing your report</h2>
+          <Wave active bars={20} />
+          <p><strong>{phaseLabel(progress?.phase)}</strong> <span class="muted">{Math.round((Date.now() - rl.since) / 1000)} s</span></p>
+          <ol class="gen-steps" aria-hidden="true">
+            {GEN_STEPS.map(([key, name], k) => {
+              const at = GEN_STEPS.findIndex(([x]) => x === (progress?.phase ?? 'reading'));
+              return <li key={key} class={k < at ? 'gen-done' : k === at ? 'gen-on' : ''}>{k < at ? '✓ ' : ''}{name}</li>;
+            })}
+          </ol>
           <p class="muted small">
             {progress && progress.chars > 0 ? `${progress.chars.toLocaleString()} characters written. ` : ''}This usually takes under a minute, and longer after many questions.
           </p>
@@ -111,20 +120,30 @@ export function ReportScreen(props: { id: string }) {
       {report?.status === 'ready' && rl.kind !== 'generating' && (
         <>
           {(report.verdict || overall !== null) && (
-            <section class="card verdict">
-              <h2>How you did</h2>
-              {report.band && (
-                <p class="band"><strong>{report.band.label}.</strong> <span class="muted">{report.band.reason}</span></p>
-              )}
-              {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
-              {report.verdict && <p>{report.verdict}</p>}
-              {report.confidence && <p class="small muted">Confidence: {report.confidence.level}. {report.confidence.reason}</p>}
+            <section class={`card verdict ${overall !== null ? 'report-hero' : ''}`}>
+              {overall !== null && <ScoreRing score={overall} />}
+              <div>
+                <h2>How you did</h2>
+                {report.band && (
+                  <p class="band"><strong>{report.band.label}.</strong> <span class="muted">{report.band.reason}</span></p>
+                )}
+                {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
+                {report.verdict && <p class="verdict-text">{report.verdict}</p>}
+                {report.confidence && <p class="small muted">Confidence: {report.confidence.level}. {report.confidence.reason}</p>}
+              </div>
             </section>
           )}
 
+          <nav class="jump" aria-label="Jump to">
+            {report.fixes.length > 0 && <a href="#fixes">What to work on</a>}
+            {report.sample && <a href="#sample">A stronger answer</a>}
+            <a href="#answers">Your answers</a>
+            {owner && <a href="#next">Practice again</a>}
+          </nav>
+
           <AggregatePanel answers={report.answers} />
 
-          <section class="card fixes">
+          <section class="card fixes" id="fixes">
             <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
             <ol>
               {report.fixes.map((f, n) => (
@@ -139,7 +158,7 @@ export function ReportScreen(props: { id: string }) {
             const d = original ? rewriteDelta(original, sample.text) : null;
             const changes = d ? [d.switchesToI, d.addsNumber, d.addsPlaceholder].filter(Boolean).length : 0;
             return (
-              <section class="card sample">
+              <section class="card sample" id="sample">
                 <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
                 <div class="diff">
                   {original && <div class="diff-col"><h3>You said</h3><p class="transcript">{original}</p></div>}
@@ -157,13 +176,24 @@ export function ReportScreen(props: { id: string }) {
             );
           })()}
 
-          <h2 class="section-title">Your answers</h2>
+          <h2 class="section-title" id="answers">Your answers</h2>
           {answered.map((t, i) => {
             const fb = report.answers.find((a) => a.turnId === t.id);
             return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} open={i === 0} keepsFillers={me.config.sttKeepsFillers} />;
           })}
 
           {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
+
+          {owner && (
+            <section class="card next-card" id="next">
+              <h2>Ready for another round?</h2>
+              <p class="muted">Pick one thing from “Work on these next” and try it on a fresh question.</p>
+              <div class="actions">
+                <Link to="/" class="btn btn-primary btn-lg">Practice again</Link>
+                <Link to="/history" class="btn btn-lg">See my history</Link>
+              </div>
+            </section>
+          )}
         </>
       )}
 
@@ -240,6 +270,24 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
 }
 
 /** "Almost there · 3 / 5". The words carry the meaning, so color is only an extra. */
+const GEN_STEPS = [['reading', 'Reading answers'], ['analyzing', 'Writing feedback'], ['saving', 'Saving']] as const;
+
+/** The overall score out of 5 as a ring, coloured by its grade. */
+function ScoreRing(props: { score: number }) {
+  const g = gradeWords(props.score);
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  return (
+    <div class={`ring ring-${g.level}`} role="img" aria-label={`${props.score} out of 5, ${g.label}`}>
+      <svg viewBox="0 0 132 132" aria-hidden="true">
+        <circle class="ring-track" cx="66" cy="66" r={r} />
+        <circle class="ring-val" cx="66" cy="66" r={r} stroke-dasharray={c} stroke-dashoffset={c * (1 - Math.max(0, Math.min(5, props.score)) / 5)} />
+      </svg>
+      <div class="ring-text" aria-hidden="true"><b>{props.score}</b><span>out of 5</span></div>
+    </div>
+  );
+}
+
 function Grade(props: { score: number }) {
   const g = gradeWords(props.score);
   return <span class={`grade grade-${g.level}`}>{g.label} <span class="grade-score">{props.score} / 5</span></span>;

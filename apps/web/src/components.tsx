@@ -43,6 +43,24 @@ export function Wave(props: { level?: number; active?: boolean; bars?: number })
   );
 }
 
+/** Where you are in Set up → Interview → Report. */
+export function Steps(props: { at: 1 | 2 | 3 }) {
+  const names = ['Set up', 'Interview', 'Report'];
+  return (
+    <ol class="steps" aria-label="Progress">
+      {names.map((n, i) => {
+        const k = i + 1;
+        const cls = k === props.at ? 'step-on' : k < props.at ? 'step-done' : '';
+        return (
+          <li key={n} class={cls} aria-current={k === props.at ? 'step' : undefined}>
+            <span class="step-n" aria-hidden="true">{k < props.at ? '✓' : k}</span>{n}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function Tile(props: { label: string; value: ComponentChildren; sub?: ComponentChildren; flagged?: boolean }) {
   return (
     <div class={`tile ${props.flagged ? 'tile-flagged' : ''}`}>

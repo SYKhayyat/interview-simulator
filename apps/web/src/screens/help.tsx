@@ -2,7 +2,7 @@ export function Help() {
   return (
     <div class="card prose">
       <h1>How it works</h1>
-      <ol>
+      <ol class="help-steps">
         <li><strong>Set up.</strong> Optionally type the role you're preparing for, choose a mode and a length (Short is 3 questions, Standard is 5, Custom is 1 to 10), and test your microphone if you like.</li>
         <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. An answer stops at 10 minutes.</li>
         <li><strong>Follow-ups.</strong> After each answer the interviewer asks one or two follow-ups about something you actually said.</li>

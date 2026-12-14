@@ -79,22 +79,28 @@ function Shell(props: { me?: Me; onSignOut?: () => void; children: preact.Compon
         </Link>
         {me && (
           <nav class="nav" aria-label="Main">
-            {ready && <Link to="/" aria-current={cur('/')}>New interview</Link>}
             {ready && <Link to="/history" aria-current={cur('/history')}>History</Link>}
             {ready && isStaff(me.account) && <Link to="/team" aria-current={cur('/team')}>Team view</Link>}
             {ready && isAdmin(me.account) && <Link to="/eval" aria-current={cur('/eval')}>Evals</Link>}
             <Link to="/help" aria-current={cur('/help')}>Help</Link>
             {ready && me.account.dev && <Link to="/dev" aria-current={cur('/dev')}><span class="dev-badge">DEV</span></Link>}
-            <span class="nav-user" title={me.account.email}>{me.account.name}</span>
+            {ready && path !== '/' && path !== '/setup' && <Link to="/" class="nav-cta">New interview</Link>}
+            <span class="nav-user" title={me.account.email}>
+              <span class="avatar" aria-hidden="true">{initials(me.account.name || me.account.email)}</span>
+              {me.account.name}
+            </span>
             <button class="btn-link" onClick={props.onSignOut}>Sign out</button>
           </nav>
         )}
-        {!me && path === '/help' && <nav class="nav"><Link to="/">Sign in</Link></nav>}
+        {!me && path === '/help' && <nav class="nav"><Link to="/" class="nav-cta">Sign in</Link></nav>}
       </header>
       <main class="main">{props.children}</main>
     </>
   );
 }
+
+const initials = (name: string) =>
+  name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 
 function NotFound() {
   return (
