@@ -2,6 +2,7 @@
 // transcript. Each piece degrades on its own: no live transcript still
 // records, no speech voice still shows the question.
 import { packPitch, trackPitch } from '@isim/core/prosody';
+import { encodeWav } from '@isim/core/wav';
 import type { PitchTrack } from '@isim/core';
 
 export interface Support {
@@ -271,6 +272,19 @@ export class LiveTranscript {
     try { this.sr?.abort(); } catch { /* ignore */ }
     this.sr = null;
   }
+}
+
+/**
+ * A recording as a WAV the browser can play properly. What MediaRecorder writes
+ * has no duration and no seek index, so the player shows no length and cannot
+ * jump to a moment, and some browsers will not play it at all.
+ */
+export async function playable(url: string): Promise<Blob> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`audio ${res.status}`);
+  // 24 kHz keeps speech clear at about 3 MB a minute.
+  const audio = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(await res.arrayBuffer());
+  return new Blob([encodeWav(audio.getChannelData(0), audio.sampleRate)], { type: 'audio/wav' });
 }
 
 /**

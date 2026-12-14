@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { RefObject } from 'preact';
 import { aggregate, pitchWords, rewriteDelta } from '@isim/core';
 import type { AnswerFeedback, DeliverySignal, Measures, Star } from '@isim/core';
 import { gradeWords, modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
+import { playable } from '../lib/media.ts';
 import { api, ApiError, isStaff, type Grade, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Tile } from '../components.tsx';
 import { PitchAndSpeed } from './prosody.tsx';
@@ -177,13 +179,31 @@ export function ReportScreen(props: { id: string }) {
 }
 
 
+function Player(props: { url: string; audio: RefObject<HTMLAudioElement | null> }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let made: string | null = null;
+    let gone = false;
+    playable(props.url).then(
+      (blob) => { if (!gone) setSrc((made = URL.createObjectURL(blob))); },
+      // A browser that cannot decode it gets the file as it was recorded.
+      () => { if (!gone) setSrc(props.url); },
+    );
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [props.url]);
+  if (!src) return <p class="small muted" role="status"><Spinner /> Loading your recording…</p>;
+  return <audio ref={props.audio} controls src={src} class="audio" />;
+}
+
 function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; open: boolean; keepsFillers: boolean }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
   const audio = useRef<HTMLAudioElement>(null);
+  // The recording is fetched and converted only for a card that has been opened.
+  const [seen, setSeen] = useState(props.open);
   return (
-    <details class="card answer" id={`a-${turn.id}`} open={props.open}>
+    <details class="card answer" id={`a-${turn.id}`} open={props.open} onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
       <summary>
         <span class="answer-label">{props.label}</span>
         <span class="answer-q">{turn.prompt}</span>
@@ -207,12 +227,12 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
       {m && <Flags m={m} />}
       {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
-      {a.audioKey && <audio ref={audio} controls preload="none" src={api.audioUrl(props.interviewId, turn.id)} class="audio" />}
+      {a.audioKey && seen && <Player url={api.audioUrl(props.interviewId, turn.id)} audio={audio} />}
       {a.audioKey && a.words.length > 0 && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
-      <details class="transcript-details">
-        <summary>Transcript</summary>
+      <div class="transcript-details">
+        <h3>Transcript</h3>
         <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
-      </details>
+      </div>
     </details>
   );
 }

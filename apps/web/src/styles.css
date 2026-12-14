@@ -213,7 +213,8 @@ blockquote { margin: .5rem 0; padding: .4rem .9rem; border-left: 3px solid var(-
 .tile-flagged { border-color: #fbbf24; background: var(--amber-l); }
 .flag { color: var(--amber); }
 .audio { width: 100%; margin: .5rem 0; }
-.transcript-details summary { cursor: pointer; color: var(--blue); font-size: .9rem; }
+.transcript-details h3 { font-size: .9rem; margin: .75rem 0 0; }
+.transcript-details .transcript { max-height: none; }
 mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .stars { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
 .star { width: 44px; height: 44px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-weight: 700; }
