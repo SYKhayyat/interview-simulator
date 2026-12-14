@@ -38,11 +38,12 @@ LLM_REASONING = "none"
 REPORT_PROVIDER = "openrouter"
 REPORT_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 REPORT_REASONING = "low"
-# /eval: the judge is another family than the analyzer it grades. The audio analyzer
+# /eval: the judge is another family than the analyzer it grades. GLM 5.3 replaced qwen4-max
+# (2026-12-14): it caught the same invented facts at a fraction of the cost. The audio analyzer
 # is about as strong as the report model, so audio-vs-transcript compares listening,
 # not models; Gemini listens best (WebM recordings are repackaged as Ogg).
 JUDGE_PROVIDER = "openrouter"
-JUDGE_MODEL = "qwen/qwen4-max"
+JUDGE_MODEL = "z-ai/glm-5.3"
 JUDGE_REASONING = "low"
 EVAL_AUDIO_PROVIDER = "openrouter"
 EVAL_AUDIO_MODEL = "google/gemini-3.8-flash"

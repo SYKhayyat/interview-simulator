@@ -31,6 +31,7 @@ export const PRICES: Record<string, [number, number]> = {
   'xiaomi/mimo-v2.6-flash': [0.14, 0.28],
   'google/gemini-3.8-flash': [0.825, 4.125],
   'z-ai/glm-5.4': [1.4, 4.4],
+  'z-ai/glm-5.3': [0.07, 1.4],
   'claude-haiku-5-5': [1, 5],
   'claude-sonnet-5-5': [3, 15],
   'claude-opus-5-5': [5, 25],
