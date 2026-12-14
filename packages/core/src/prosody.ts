@@ -146,6 +146,14 @@ export function analyzeProsody(frames: PitchFrame[], words: Word[]): Prosody | n
   };
 }
 
+/** Pitch movement in plain words: the semitone figure means nothing to most people. */
+export function pitchWords(semitones: number): string {
+  if (semitones < 2) return 'Flat';
+  if (semitones < 4) return 'Some variety';
+  if (semitones < 8) return 'Lively';
+  return 'Very lively';
+}
+
 /** The part of a Prosody worth storing with the answer: no frame-by-frame contour. */
 export function summarizeProsody(p: Prosody): ProsodySummary {
   const r1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 10);

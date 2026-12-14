@@ -224,7 +224,8 @@ export class LiveTranscript {
   private interim = '';
   private running = false;
 
-  constructor(private readonly onText: (text: string) => void) {}
+  /** `onFail` is called when the browser has the API but cannot recognize anything. */
+  constructor(private readonly onText: (text: string) => void, private readonly onFail: () => void) {}
 
   /** `keepText` carries on from what was heard before a pause. */
   start(keepText = false): boolean {
@@ -248,7 +249,13 @@ export class LiveTranscript {
       this.interim = interim;
       this.onText((this.finalText + interim).trim());
     };
-    sr.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.running = false; };
+    // Silence and our own abort() are normal. Anything else (no speech service behind
+    // the API, as in some Chromium-based browsers) would only restart and fail again.
+    sr.onerror = (e) => {
+      if (e.error === 'no-speech' || e.error === 'aborted' || !this.running) return;
+      this.running = false;
+      this.onFail();
+    };
     sr.onend = () => { if (this.running) { try { sr.start(); } catch { /* already started */ } } };
     this.sr = sr;
     try { sr.start(); } catch { return false; }

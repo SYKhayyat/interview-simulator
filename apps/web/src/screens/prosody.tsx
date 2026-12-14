@@ -2,7 +2,7 @@
 // the saved recording the first time it is opened.
 import { useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
-import { analyzeProsody, formatMs, type Phrase, type Prosody, trackPitch, type Word } from '@isim/core';
+import { analyzeProsody, formatMs, type Phrase, pitchWords, type Prosody, trackPitch, type Word } from '@isim/core';
 import { Spinner } from '../components.tsx';
 
 const SAMPLE_RATE = 8000;
@@ -86,7 +86,7 @@ function Charts(props: { data: Prosody; audio: RefObject<HTMLAudioElement | null
     <div>
       <Highlights data={props.data} play={play} />
 
-      <h4 class="plot-title">Pitch <span class="muted">higher or lower than your usual; a flat stretch sounds monotone</span></h4>
+      <h4 class="plot-title">Pitch <span class="muted">the line rises when your voice goes higher and falls when it goes lower; a flat line sounds monotone</span></h4>
       <svg {...plot} role="img" aria-label="Your pitch over the course of the answer">
         <line class="plot-grid" x1={0} x2={W} y1={H / 2} y2={H / 2} />
         <path class="plot-line" d={line} />
@@ -110,14 +110,14 @@ function Charts(props: { data: Prosody; audio: RefObject<HTMLAudioElement | null
       <details class="transcript-details">
         <summary>As a table</summary>
         <table class="plot-table small">
-          <thead><tr><th>Time</th><th>What you said</th><th>Words/min</th><th>Pitch movement</th></tr></thead>
+          <thead><tr><th>Time</th><th>What you said</th><th>Words/min</th><th>Voice variety</th></tr></thead>
           <tbody>
             {phrases.map((p) => (
               <tr key={p.startMs}>
                 <td><button type="button" class="linkish" onClick={() => play(p.startMs)}>{formatMs(p.startMs)}</button></td>
                 <td>{p.text}</td>
                 <td>{p.wpm ?? '—'}</td>
-                <td>{p.pitchRange === null ? '—' : `${p.pitchRange} semitones`}</td>
+                <td>{p.pitchRange === null ? '—' : pitchWords(p.pitchRange)}</td>
               </tr>
             ))}
           </tbody>
@@ -128,7 +128,7 @@ function Charts(props: { data: Prosody; audio: RefObject<HTMLAudioElement | null
 }
 
 function describe(p: Phrase): string {
-  return [p.wpm !== null && `${p.wpm} words/min`, p.pitchRange !== null && `pitch moved ${p.pitchRange} semitones`].filter(Boolean).join(' · ');
+  return [p.wpm !== null && `${p.wpm} words/min`, p.pitchRange !== null && `voice: ${pitchWords(p.pitchRange).toLowerCase()}`].filter(Boolean).join(' · ');
 }
 
 /** The stretches that differ most from the rest of this answer. */
@@ -148,7 +148,7 @@ function Highlights(props: { data: Prosody; play: (ms: number) => void }) {
   return (
     <ul class="plot-highlights small">
       {fastest && wpm !== null && fastest.wpm! > wpm * 1.25 && item('Fastest', fastest, `${fastest.wpm} words/min, your average here is ${wpm}`)}
-      {flattest && pitchRange !== null && flattest.pitchRange! < pitchRange * 0.7 && item('Flattest', flattest, `pitch moved ${flattest.pitchRange} semitones, usually ${pitchRange}`)}
+      {flattest && pitchRange !== null && flattest.pitchRange! < pitchRange * 0.7 && item('Flattest', flattest, 'your voice rose and fell much less here than usual')}
     </ul>
   );
 }

@@ -159,7 +159,7 @@ export function Live(props: { id: string }) {
             </div>
             {s.liveAvailable
               ? showLive && <p class="transcript">{s.live || <span class="muted">{s.paused ? 'Paused.' : 'Listening… take your time. Silences are fine.'}</span>}</p>
-              : <p class="muted small">Recording. Your answer is transcribed when you press Done answering. Pauses are fine.</p>}
+              : <p class="muted small">{s.liveFailed ? "This browser can't show a live transcript (Chrome or Edge can). " : ''}Recording. Your answer is transcribed when you press Done answering. Pauses are fine.</p>}
           </div>
         )}
 

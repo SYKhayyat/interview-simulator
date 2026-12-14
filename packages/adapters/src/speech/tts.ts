@@ -26,7 +26,7 @@ export class OpenAiTts implements TtsStrategy {
     return { bytes: new Uint8Array(await res.arrayBuffer()), mime: 'audio/mpeg', costUsd: (text.length * 15) / 1_000_000 };
   }
   async stream(text: string, signal?: AbortSignal): Promise<SpeechStream> {
-    return streamOf(await this.request(text, signal));
+    return streamOf(await this.request(text, signal), (text.length * 15) / 1_000_000);
   }
 }
 
@@ -56,13 +56,13 @@ export class DeepgramTts implements TtsStrategy {
   }
   /** Deepgram sends audio as it is made: the first bytes come long before the last. */
   async stream(text: string, signal?: AbortSignal): Promise<SpeechStream> {
-    return streamOf(await this.request(text, signal));
+    return streamOf(await this.request(text, signal), (text.length * 30) / 1_000_000);
   }
 }
 
-function streamOf(res: Response): SpeechStream {
+function streamOf(res: Response, costUsd: number): SpeechStream {
   if (!res.body) throw new Error('speech reply had no body');
-  return { body: res.body, mime: res.headers.get('content-type') || 'audio/mpeg' };
+  return { body: res.body, mime: res.headers.get('content-type') || 'audio/mpeg', costUsd };
 }
 
 export class MockTts implements TtsStrategy {

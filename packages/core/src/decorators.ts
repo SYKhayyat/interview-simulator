@@ -93,7 +93,7 @@ export function loggedStt(inner: SttStrategy, sink: AiCallSink): SttStrategy {
 }
 
 export function loggedTts(inner: TtsStrategy, sink: AiCallSink): TtsStrategy {
-  return {
+  const out: TtsStrategy = {
     provider: inner.provider, model: inner.model,
     async synthesize(text: string, meta?: CallMeta, signal?: AbortSignal): Promise<SpeechAudio> {
       const r = await timed(() => inner.synthesize(text, meta, signal));
@@ -106,6 +106,22 @@ export function loggedTts(inner: TtsStrategy, sink: AiCallSink): TtsStrategy {
       return r.value!;
     },
   };
+  // Pass streaming through: without it the server builds the whole clip before sending any of it.
+  if (inner.stream) {
+    const stream = inner.stream.bind(inner);
+    out.stream = async (text, signal) => {
+      const r = await timed(() => stream(text, signal));
+      log(sink, {
+        interviewId: null, step: 'speech', provider: inner.provider, model: inner.model,
+        promptVersion: null, input: clip(text), output: r.value ? `${r.value.mime}, streamed` : '',
+        // `ms` is the wait for the reply to start, which is what the listener feels.
+        ms: r.ms, costUsd: r.value?.costUsd ?? null, error: r.error === undefined ? null : errorMessage(r.error),
+      });
+      if (r.error !== undefined) throw r.error;
+      return r.value!;
+    };
+  }
+  return out;
 }
 
 /** Provider replies worth waiting out: rate limits and overloads ("model is experiencing high demand"). */

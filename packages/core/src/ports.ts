@@ -97,6 +97,7 @@ export interface TtsStrategy {
 export interface SpeechStream {
   body: ReadableStream<Uint8Array>;
   mime: string;
+  costUsd?: number | null;
 }
 
 // ---- Interview behaviour ---------------------------------------------------

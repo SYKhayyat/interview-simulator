@@ -41,7 +41,7 @@ export function deliverySignals(m: Measures, prosody?: ProsodySummary | null): D
     out.push({ kind: 'rushed', label: 'Rushed', detail: `You spoke at ${wpm} words a minute.`, drill: 'Take a breath at each comma; about 150 words a minute is the sweet spot.' });
   }
   if (pr !== null && pr < DELIVERY.flatSt) {
-    out.push({ kind: 'flat', label: 'Sounds flat', detail: `Your pitch moved only ${r1(pr)} semitones; a lively voice moves about 5.`, drill: 'Let your voice rise on the key word and fall at the end of the thought.' });
+    out.push({ kind: 'flat', label: 'Sounds flat', detail: 'Your voice stayed on nearly the same note, with little rise and fall.', drill: 'Let your voice rise on the key word and fall at the end of the thought.' });
   } else if (pr !== null && wpm !== null && wpm < DELIVERY.lowEnergyWpm && pr < DELIVERY.lowEnergySt) {
     out.push({ kind: 'low_energy', label: 'Low energy', detail: `Slow (${wpm} wpm) with a steady pitch.`, drill: 'Add energy: a little faster, and more pitch movement.' });
   }

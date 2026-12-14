@@ -26,6 +26,8 @@ export interface InterviewState {
   warned: boolean;
   live: string;
   liveAvailable: boolean;
+  /** The browser's speech recognition was tried and did not work. */
+  liveFailed: boolean;
   /** Plain-words message shown above the controls (not an error by itself). */
   notice: string | null;
   error: string | null;
@@ -67,10 +69,10 @@ export class InterviewController {
   constructor(interview: Interview, turn: Turn, answered: number, private readonly deps: ControllerDeps) {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
-      liveAvailable: false, notice: null, error: null, confirmingEnd: false,
+      liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice',
     };
-    this.live = new LiveTranscript((text) => this.set({ live: text }));
+    this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
   }
 
   subscribe(fn: Listener): () => void {
@@ -175,7 +177,7 @@ export class InterviewController {
     this.recorder.start(s);
     this.nextPingMs = PAUSE_PING_MS;
     const liveOn = this.practice && this.deps.liveTranscript && this.live.start();
-    this.set({ phase: 'listening', liveAvailable: liveOn, live: '' });
+    this.set({ phase: 'listening', liveAvailable: liveOn, liveFailed: false, live: '' });
     this.event('recording_started');
     this.timer = setInterval(() => this.tick(), 200);
   }
@@ -225,17 +227,20 @@ export class InterviewController {
   private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number): Promise<void> {
     const { interview, turn } = this.state;
     try {
-      // The pitch track is worked out while the answer uploads, and sent after it is accepted.
-      const pitch = pitchOf(blob);
       const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
-      void pitch.then((p) => { if (p) api.pitch(interview.id, turn.id, p); });
-      if (this.ending || this.disposed) return;
+      // Working out the pitch track is heavy on the page, so it starts only after
+      // the next question is already on its way: it must not delay the voice.
+      const sendPitch = () => void pitchOf(blob).then((p) => { if (p) api.pitch(interview.id, turn.id, p); });
+      if (this.ending || this.disposed) return sendPitch();
       if (!r.next) {
+        sendPitch();
         this.set({ phase: 'finished', interview: r.interview, answered: this.state.answered + 1, notice: null });
         return;
       }
       this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null });
-      await this.ask();
+      const asked = this.ask();
+      sendPitch();
+      await asked;
     } catch (e) {
       if (this.ending || this.disposed) return;
       // Already answered (a retry after a lost reply, or another tab): pick up from the server's state.

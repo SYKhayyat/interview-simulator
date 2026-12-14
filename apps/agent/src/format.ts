@@ -1,5 +1,5 @@
 // Plain-text / Markdown rendering shared by the CLI and the MCP server.
-import { aggregate, formatMs, gradeWords, modeLabel, overallScore, questionCount, type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
+import { aggregate, formatMs, gradeWords, modeLabel, overallScore, pitchWords, questionCount, type Interview, type Measures, type Report, type Turn, turnLabels } from '@isim/core';
 
 const secs = (ms: number | null) => (ms == null ? 'n/a' : formatMs(ms));
 
@@ -37,7 +37,7 @@ export function renderReport(turns: Turn[], report: Report): string {
     out.push(`- fillers ${agg.fillerCount}${agg.fillerPerMinute != null ? ` (${agg.fillerPerMinute}/min)` : ''}`);
     if (agg.medianAnswerLengthMs != null) out.push(`- typical length ${secs(agg.medianAnswerLengthMs)}`);
     if (agg.medianWpm != null) out.push(`- pace ${agg.medianWpm} wpm`);
-    if (agg.pitchRangeST != null) out.push(`- pitch movement ${agg.pitchRangeST} semitones`);
+    if (agg.pitchRangeST != null) out.push(`- voice variety: ${pitchWords(agg.pitchRangeST).toLowerCase()}`);
     if (agg.star) out.push(`- structure: S${agg.star.situation} T${agg.star.task} A${agg.star.action} R${agg.star.result} (of 3)`);
     if (agg.delivery.length) { out.push('', 'How you sounded:'); for (const d of agg.delivery) out.push(`- ${d.label}. ${d.detail} ${d.drill}`); }
     out.push('');

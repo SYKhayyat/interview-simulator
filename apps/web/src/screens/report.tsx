@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { aggregate, rewriteDelta } from '@isim/core';
+import { aggregate, pitchWords, rewriteDelta } from '@isim/core';
 import type { AnswerFeedback, DeliverySignal, Measures, Star } from '@isim/core';
 import { gradeWords, modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { api, ApiError, isStaff, type Grade, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
@@ -482,7 +482,7 @@ function AggregatePanel(props: { answers: AnswerFeedback[] }) {
         {a.medianWpm != null && <Tile label="Pace" flagged={flag('tooFast') || flag('tooSlow')} value={`${a.medianWpm} wpm`} sub={a.wpmRange ? `${a.wpmRange[0]}–${a.wpmRange[1]} across answers` : undefined} />}
         {a.medianTimeToStartMs != null && <Tile label="Time to start" flagged={flag('slowStart')} value={seconds(a.medianTimeToStartMs)} sub="before your first word" />}
         <Tile label="Pauses" flagged={flag('longPause')} value={a.pauses} sub={a.longestPauseMs ? `longest ${Math.round(a.longestPauseMs / 1000)} s` : 'none over 2 s'} />
-        {a.pitchRangeST != null && <Tile label="Pitch movement" flagged={a.pitchRangeST < 2} value={`${a.pitchRangeST} st`} sub="higher is more expressive" />}
+        {a.pitchRangeST != null && <Tile label="Voice variety" flagged={a.pitchRangeST < 2} value={pitchWords(a.pitchRangeST)} sub="how much your voice rose and fell" />}
       </div>
       {a.star && <StarRow star={a.star} label="Answer structure across the interview" />}
       {a.delivery.length > 0 && (

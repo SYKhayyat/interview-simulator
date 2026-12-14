@@ -341,7 +341,9 @@ export class Simulator {
       if (!this.stt) throw new DomainError('invalid', 'Voice answers are not enabled on this server.');
       const ext = input.audio.mime.includes('mp4') ? 'm4a' : input.audio.mime.includes('ogg') ? 'ogg' : input.audio.mime.includes('wav') ? 'wav' : 'webm';
       audioKey = `audio/${interviewId}/${turn.id}-${Date.now()}.${ext}`;
-      await this.deps.blobs.put(audioKey, input.audio.bytes, input.audio.mime);
+      // Stored while it is being transcribed: the candidate is waiting for the next question.
+      const stored = this.deps.blobs.put(audioKey, input.audio.bytes, input.audio.mime);
+      stored.catch(() => {}); // awaited below, on every path
       const stt = this.stt;
       const audio = { ...input.audio, keyterms: interview.strategies.keyterms };
       let result;
@@ -354,9 +356,11 @@ export class Simulator {
           (e) => this.deps.onRetry?.('transcription', e),
         );
       } catch (e) {
+        await stored;
         await this.fail(interview, `Transcription failed: ${errorMessage(e)}`);
         throw new DomainError('ai_unavailable', 'We could not transcribe your answer, even after retrying. The interview was saved as failed with what was captured, and it does not count toward your daily limit.');
       }
+      await stored;
       transcript = result.transcript.trim();
       words = result.words;
       durationMs = durationMs ?? result.durationMs;
