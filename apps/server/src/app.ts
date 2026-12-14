@@ -294,11 +294,13 @@ export function createApp(d: AppDeps) {
     if (audio && audio.bytes.length > 20 * 1024 * 1024) return c.json({ error: { code: 'invalid', message: 'Recording too large.' } }, 413);
     const recordingMs = Number(form.get('recordingMs'));
     const pitch = form.get('pitch');
+    const lostAudio = form.get('lostAudio');
     const r = await d.sim.answer(me(c), c.req.param('id'), {
       turnId: String(form.get('turnId') ?? ''), audio, text: typeof text === 'string' ? text : undefined,
       recordingMs: Number.isFinite(recordingMs) && recordingMs > 0 ? recordingMs : null,
       timedOut: form.get('timedOut') === 'true',
       pitch: typeof pitch === 'string' && pitch ? parseJson(pitch) : undefined,
+      lostAudio: typeof lostAudio === 'string' && lostAudio ? parseJson(lostAudio) : undefined,
     });
     return c.json(r);
   });

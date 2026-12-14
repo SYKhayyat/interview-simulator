@@ -24,3 +24,4 @@ export * from './verdict.ts';
 export * from './rewrite.ts';
 export * from './fallback.ts';
 export * from './wav.ts';
+export * from './lost-audio.ts';

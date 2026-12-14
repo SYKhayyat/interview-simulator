@@ -78,11 +78,12 @@ export const api = {
   deletePermanently: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}/permanently`),
   restore: (id: string) => request<{ ok: true }>('POST', `/api/interviews/${encodeURIComponent(id)}/restore`),
 
-  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean }) => {
+  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean; lostAudio?: { startMs: number; endMs: number }[] | null }) => {
     const f = new FormData();
     f.set('turnId', a.turnId);
     f.set('recordingMs', String(Math.round(a.recordingMs)));
     f.set('timedOut', String(a.timedOut));
+    if (a.lostAudio) f.set('lostAudio', JSON.stringify(a.lostAudio));
     f.set('audio', a.audio, `answer.${a.audio.type.includes('mp4') ? 'mp4' : a.audio.type.includes('ogg') ? 'ogg' : 'webm'}`);
     return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f, TIMEOUT_MS.upload);
   },

@@ -113,6 +113,11 @@ export interface Answer {
    * Kept so prosody can be worked out again from new word timings.
    */
   pitch?: PitchTrack | null;
+  /**
+   * Stretches of the recording where the microphone sent nothing (ms from the
+   * start): the voice was lost, not silent. Absent when the browser could not check.
+   */
+  lostAudio?: { startMs: number; endMs: number }[] | null;
   /** Pitch and pace per phrase, from `pitch` and the word timings. Absent on older answers. */
   prosody?: ProsodySummary | null;
 }
@@ -169,6 +174,8 @@ export interface Measures {
   pauses?: { ms: number; after: string }[] | null;
   /** Words or two-word phrases said twice in a row ("I I", "we had we had"). */
   repeats?: string[];
+  /** How much of the recording was lost (see Answer.lostAudio); absent when none or unknown. */
+  lostAudioMs?: number;
   flags: {
     fillers: boolean;
     tooShort: boolean;
@@ -384,6 +391,8 @@ export interface PacketAnswer {
   transcript: string;
   timedOut: boolean;
   timing: { timeToStartMs: number | null; answerLengthMs: number | null; durationMs: number | null };
+  /** Where the recording lost the voice (ms from the start); the transcript has gaps there. */
+  lostAudio?: { startMs: number; endMs: number }[];
   measured: {
     fillerCount: number;
     fillersPerMinute: number | null;

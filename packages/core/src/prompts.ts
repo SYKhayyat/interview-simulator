@@ -3,7 +3,7 @@
 import type { Interview, Packet, Turn } from './types.ts';
 
 export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v3';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v6';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v7';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
@@ -79,7 +79,7 @@ export function analyzerSystem(listens = false): string {
       ? 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results) and, from the attached recordings, delivery: confidence, energy, clarity, pace and whether the voice sounds flat or engaged. Never judge accent.'
       : 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
     'You get the whole interview as one JSON packet. Each answer has an id (A1, A2…), the question asked, the transcript, and figures measured by software from word timings and the audio: they are accurate, use them instead of guessing.',
-    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; kind is "question" (a main question) or "follow_up"; timedOut means a time limit cut the answer off; timing is in milliseconds; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
+    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; kind is "question" (a main question) or "follow_up"; timedOut means a time limit cut the answer off; timing is in milliseconds; lostAudio lists stretches where the recording lost their voice (a microphone or browser fault, not them): the transcript has gaps there, so never say they stopped mid-sentence, trailed off, paused or were slow to start because of words missing there, and judge the answer by what was captured; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
     'Rules:',
     '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
     '- "expected_length" is how long a good answer to this question should take when spoken, in seconds. Decide it from the question and the substance of the answer together.',

@@ -7,6 +7,7 @@ import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
 import { aggregate } from './aggregate.ts';
 import { timingFromWords } from './measures.ts';
+import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
@@ -115,6 +116,8 @@ export interface AnswerInput {
   timedOut?: boolean;
   /** The recording's pitch track (checked here), when the client could work it out before sending. */
   pitch?: unknown;
+  /** Where the microphone sent nothing (checked here), when the client could tell. */
+  lostAudio?: unknown;
 }
 
 export interface AnswerResult {
@@ -376,6 +379,7 @@ export class Simulator {
 
     const timing = timingFromWords(words, durationMs);
     const pitch = input.audio ? parsePitchTrack(input.pitch) : null;
+    const lostAudio = input.audio ? parseLostAudio(input.lostAudio) : null;
     const answered: Turn = {
       ...turn,
       answer: {
@@ -383,6 +387,7 @@ export class Simulator {
         timeToStartMs: timing.timeToStartMs, answerLengthMs: timing.answerLengthMs,
         durationMs, submittedAt: this.now(), timedOut: !!input.timedOut,
         ...(pitch ? { pitch, prosody: prosodyOf(pitch, words) } : {}),
+        ...(lostAudio ? { lostAudio } : {}),
       },
     };
     // The write is the check: only a turn still unanswered takes the answer.

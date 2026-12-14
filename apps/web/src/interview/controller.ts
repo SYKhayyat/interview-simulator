@@ -12,7 +12,8 @@
 // the recording, so neither the wait nor the repeated question is in the answer.
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
 import { duration } from '../lib/format.ts';
-import { LiveTranscript, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
+import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
+import { lostMs, type Span } from '@isim/core/lost-audio';
 
 export type Phase = 'speaking' | 'listening' | 'uploading' | 'finished' | 'failed';
 
@@ -39,6 +40,14 @@ export interface InterviewState {
   repeatUsed: boolean;
   /** Whether the question's text is on screen. */
   showQuestion: boolean;
+}
+
+/** Said when the microphone went silent for a second or more of the last answer. */
+function lostNotice(lost: Span[] | null): string | null {
+  const ms = lostMs(lost);
+  if (ms < 1000) return null;
+  return `About ${Math.round(ms / 1000)} seconds of your last answer did not record: your microphone sent no sound at all. `
+    + 'Your report will not count those gaps against you. If this happens again, check that the microphone is not muted and that its input volume is up in your system settings.';
 }
 
 /** While paused, tell the server we are still here (it reads 15 idle minutes as ended), for up to an hour. */
@@ -223,23 +232,31 @@ export class InterviewController {
     if (this.ending) return;
     if (!timedOut) this.event('answer_done', { ms: Math.round(rec.ms) });
     this.set({ elapsedMs: rec.ms });
-    await this.upload(rec.blob, rec.ms, timedOut, 0);
+    // Decoding takes a moment; past two seconds the answer goes without the check.
+    const audio = await Promise.race([decodeRecording(rec.blob), new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+    if (this.ending) return;
+    const lost = audio ? lostAudioOf(audio) : null;
+    if (lost?.length) this.event('audio_lost', { ms: lostMs(lost), spans: lost });
+    await this.upload(rec.blob, rec.ms, timedOut, 0, audio, lost);
   }
 
-  private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number): Promise<void> {
+  private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number, audio: AudioBuffer | null, lost: Span[] | null): Promise<void> {
     const { interview, turn } = this.state;
     try {
-      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
+      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut, lostAudio: lost });
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
-      const sendPitch = () => void pitchOf(blob).then((p) => { if (p) api.pitch(interview.id, turn.id, p); });
+      const sendPitch = () => {
+        if (!audio) return;
+        setTimeout(() => { try { api.pitch(interview.id, turn.id, pitchOf(audio)); } catch { /* only costs the pitch measures */ } }, 0);
+      };
       if (this.ending || this.disposed) return sendPitch();
       if (!r.next) {
         sendPitch();
         this.set({ phase: 'finished', interview: r.interview, answered: this.state.answered + 1, notice: null });
         return;
       }
-      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null });
+      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: lostNotice(lost) });
       const asked = this.ask();
       sendPitch();
       await asked;
@@ -255,7 +272,7 @@ export class InterviewController {
       if (e instanceof ApiError && (e.code === 'network' || e.code === 'timeout') && attempt === 0) {
         this.set({ notice: 'Connection trouble. Trying again…' });
         await new Promise((r) => setTimeout(r, 1500));
-        return this.upload(blob, ms, timedOut, 1);
+        return this.upload(blob, ms, timedOut, 1, audio, lost);
       }
       const msg = e instanceof ApiError ? e.message : 'Something went wrong while saving your answer.';
       this.event('upload_error', { message: msg });

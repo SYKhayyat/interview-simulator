@@ -4,6 +4,7 @@ import { aggregate, pitchWords, rewriteDelta } from '@isim/core';
 import type { AnswerFeedback, DeliverySignal, Measures, Star } from '@isim/core';
 import { gradeWords, modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { playable } from '../lib/media.ts';
+import { lostMs } from '@isim/core/lost-audio';
 import { api, ApiError, isStaff, type Grade, type InterviewView, type Report, type Trace, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Tile } from '../components.tsx';
 import { PitchAndSpeed } from './prosody.tsx';
@@ -225,6 +226,7 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
       {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
+      {lostMs(a.lostAudio) >= 1000 && <p class="small muted">About {Math.round(lostMs(a.lostAudio) / 1000)} seconds of this recording were lost: the microphone sent no sound at all. Gaps in the transcript there are not yours, and they are not counted against you.</p>}
       {m && <Flags m={m} />}
       {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
       {a.audioKey && seen && <Player url={api.audioUrl(props.interviewId, turn.id)} audio={audio} />}

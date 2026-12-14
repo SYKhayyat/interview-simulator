@@ -37,7 +37,7 @@ const DEFAULT_CUSTOM = 3;
 /** A main question with its follow-ups takes about 3 to 7 minutes. */
 const minutes = (questions: number) => `about ${questions * 3}–${questions * 7} min`;
 
-type Mic = { kind: 'idle' } | { kind: 'asking' } | { kind: 'listening'; heard: boolean } | { kind: 'error'; problem: MicProblem; message: string };
+type Mic = { kind: 'idle' } | { kind: 'asking' } | { kind: 'listening'; heard: boolean; quiet?: boolean } | { kind: 'error'; problem: MicProblem; message: string };
 
 export function Setup() {
   const { me, refresh } = useSession();
@@ -62,10 +62,16 @@ export function Setup() {
       stopMeter.current?.();
       loud.current = 0;
       setMic({ kind: 'listening', heard: false });
+      let peak = 0;
+      let readings = 0;
       stopMeter.current = levelMeter(s, (l) => {
         setLevel(l);
-        // Two loud readings (~160 ms of voice at 12 per second) count as heard.
-        if (l > 0.12 && ++loud.current === 2) setMic({ kind: 'listening', heard: true });
+        peak = Math.max(peak, l);
+        // The microphone is recorded as it is, without the browser's automatic
+        // gain, so a quiet one must still count. Two readings (~160 ms of voice
+        // at 12 a second) count as heard; two seconds later, say if it was quiet.
+        if (l > 0.05 && ++loud.current === 2) setMic({ kind: 'listening', heard: true });
+        if (loud.current >= 2 && ++readings === 25) setMic({ kind: 'listening', heard: true, quiet: peak < 0.2 });
       });
     } catch (e) {
       const err = e instanceof MicError ? e : new MicError('unknown', 'The microphone could not start.');
@@ -197,7 +203,9 @@ export function Setup() {
               <>
                 <Wave level={level} bars={28} />
                 <p class={mic.heard ? 'ok' : 'muted'} role="status">
-                  {mic.heard ? '✓ We can hear you.' : 'Say something, like "testing one two three". If nothing happens, speak a little louder or check the right microphone is selected.'}
+                  {mic.heard ? (mic.quiet
+                    ? "✓ We can hear you, but quietly. Turning up your microphone's input volume in your system's sound settings will make your recordings clearer."
+                    : '✓ We can hear you.') : 'Say something, like "testing one two three". If nothing happens, speak a little louder or check the right microphone is selected.'}
                 </p>
               </>
             )}

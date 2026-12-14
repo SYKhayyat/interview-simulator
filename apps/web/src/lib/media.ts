@@ -1,6 +1,7 @@
 // Browser media: microphone, level meter, recording, speech out, live
 // transcript. Each piece degrades on its own: no live transcript still
 // records, no speech voice still shows the question.
+import { findLostAudio, normalize, type Span } from '@isim/core/lost-audio';
 import { packPitch, trackPitch } from '@isim/core/prosody';
 import { encodeWav } from '@isim/core/wav';
 import type { PitchTrack } from '@isim/core';
@@ -40,7 +41,12 @@ export async function microphone(): Promise<MediaStream> {
   if (!window.isSecureContext) throw new MicError('insecure', 'The microphone only works over HTTPS.');
   if (!navigator.mediaDevices?.getUserMedia) throw new MicError('unsupported', 'This browser cannot record audio.');
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // The voice as the microphone hears it. The browser's call processing cut
+    // whole stretches of a candidate's answers to exact silence (it took quiet
+    // speech for echo or noise), and its gain control turns the system's
+    // microphone volume down. Nothing plays while we record, so there is no echo
+    // to cancel; levels are evened out after recording instead.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     return stream;
   } catch (e) {
     const name = (e as DOMException)?.name;
@@ -284,20 +290,28 @@ export async function playable(url: string): Promise<Blob> {
   if (!res.ok) throw new Error(`audio ${res.status}`);
   // 24 kHz keeps speech clear at about 3 MB a minute.
   const audio = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(await res.arrayBuffer());
-  return new Blob([encodeWav(audio.getChannelData(0), audio.sampleRate)], { type: 'audio/wav' });
+  return new Blob([encodeWav(normalize(audio.getChannelData(0)), audio.sampleRate)], { type: 'audio/wav' });
 }
 
-/**
- * The pitch track of a recording (8 kHz, a value every 20 ms), packed to send
- * to the server, which works out the prosody from it. Null when the browser
- * cannot decode the recording; that only costs the report its pitch measures.
- */
-export async function pitchOf(blob: Blob): Promise<PitchTrack | null> {
+/** A recording decoded to 8 kHz mono, for the checks below; null when the browser cannot decode it. */
+export async function decodeRecording(blob: Blob): Promise<AudioBuffer | null> {
   try {
     // Decoding into a context at 8 kHz resamples the recording on the way.
-    const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await blob.arrayBuffer());
-    return packPitch(trackPitch(audio.getChannelData(0), audio.sampleRate));
+    return await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await blob.arrayBuffer());
   } catch {
     return null;
   }
+}
+
+/** Where the microphone sent nothing at all (see findLostAudio). */
+export function lostAudioOf(audio: AudioBuffer): Span[] {
+  return findLostAudio(audio.getChannelData(0), audio.sampleRate);
+}
+
+/**
+ * The pitch track of a recording (a value every 20 ms), packed to send to the
+ * server, which works out the prosody from it.
+ */
+export function pitchOf(audio: AudioBuffer): PitchTrack {
+  return packPitch(trackPitch(normalize(audio.getChannelData(0)), audio.sampleRate));
 }

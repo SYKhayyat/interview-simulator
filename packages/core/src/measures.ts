@@ -1,5 +1,6 @@
 // The four measures from the spec, plus pace, pauses and repeats, computed by
 // rules so they are cheap, instant and testable. Only rambling needs judgement; the analyzer adds it.
+import { lostBetween, lostMs, type Span } from './lost-audio.ts';
 import type { Answer, FillerHit, Measures, Word } from './types.ts';
 
 export const THRESHOLDS = {
@@ -123,11 +124,12 @@ function alignTimings(tokens: Token[], words: Word[]): (Word | undefined)[] {
 }
 
 /** Silences between one word and the next. */
-export function findPauses(words: Word[]): { ms: number; after: string }[] {
+/** `lost`: where the recording lost the voice; a silence over one of those is not a pause. */
+export function findPauses(words: Word[], lost: readonly Span[] = []): { ms: number; after: string }[] {
   const out: { ms: number; after: string }[] = [];
   for (let i = 1; i < words.length; i++) {
     const ms = Math.round(words[i]!.startMs - words[i - 1]!.endMs);
-    if (ms >= THRESHOLDS.pauseMs) out.push({ ms, after: words.slice(Math.max(0, i - 4), i).map((w) => w.text).join(' ') });
+    if (ms >= THRESHOLDS.pauseMs && !lostBetween(lost, words[i - 1]!.endMs, words[i]!.startMs)) out.push({ ms, after: words.slice(Math.max(0, i - 4), i).map((w) => w.text).join(' ') });
   }
   return out;
 }
@@ -168,7 +170,7 @@ export function findRepeats(transcript: string): string[] {
 }
 
 export function measureAnswer(
-  answer: Pick<Answer, 'transcript' | 'words' | 'answerLengthMs' | 'timeToStartMs'>,
+  answer: Pick<Answer, 'transcript' | 'words' | 'answerLengthMs' | 'timeToStartMs' | 'lostAudio'>,
   rambling: Measures['rambling'] = { flagged: false, quote: null, reason: null },
   /** How long this question calls for. Without it, length is never flagged. */
   expected: Measures['expectedLength'] = null,
@@ -177,7 +179,11 @@ export function measureAnswer(
   const lengthMs = answer.answerLengthMs;
   const perMin = lengthMs && lengthMs > 0 ? fillers.length / (lengthMs / 60_000) : null;
   const wpm = wordsPerMinute(answer.words);
-  const pauses = answer.words.length > 0 ? findPauses(answer.words) : null;
+  // Lost audio is not the candidate's silence: no pause or slow start is put on them for it.
+  const lost = answer.lostAudio ?? [];
+  const pauses = answer.words.length > 0
+    ? findPauses(answer.words, lost) : null;
+  const startLost = answer.timeToStartMs !== null && lostBetween(lost, 0, answer.timeToStartMs);
   const repeats = findRepeats(answer.transcript);
   return {
     wordsPerMinute: wpm,
@@ -190,11 +196,12 @@ export function measureAnswer(
     expectedLength: expected,
     timeToStartMs: answer.timeToStartMs,
     rambling,
+    ...(lost.length ? { lostAudioMs: lostMs(lost) } : {}),
     flags: {
       fillers: perMin !== null && perMin > THRESHOLDS.fillersPerMinute,
       tooShort: lengthMs !== null && expected?.minMs != null && lengthMs < expected.minMs,
       tooLong: lengthMs !== null && expected?.maxMs != null && lengthMs > expected.maxMs,
-      slowStart: answer.timeToStartMs !== null && answer.timeToStartMs > THRESHOLDS.maxTimeToStartMs,
+      slowStart: !startLost && answer.timeToStartMs !== null && answer.timeToStartMs > THRESHOLDS.maxTimeToStartMs,
       rambling: rambling.flagged,
       tooFast: wpm !== null && wpm > THRESHOLDS.fastWordsPerMinute,
       tooSlow: wpm !== null && wpm < THRESHOLDS.slowWordsPerMinute,

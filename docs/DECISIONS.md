@@ -45,3 +45,13 @@ The limit is enforced in the browser; the server enforces the upload size.
 - **A hidden interview** can't be permanently deleted once the Undo message is
   gone, because it no longer appears for its owner. "Delete all my data" still
   removes it.
+- **The microphone is recorded raw.** Echo cancellation, noise suppression and
+  automatic gain are off. On an ordinary laptop, Chrome's call processing cut
+  whole stretches of a candidate's answers to exact silence (12 seconds of one
+  answer), and the report then blamed them for a slow start and a cut-off
+  sentence. Nothing plays while we record, so there is no echo to cancel.
+  Levels are evened out after recording, for playback and pitch.
+- **Lost audio is caught, not blamed.** The browser marks stretches where the
+  microphone sent no sound (most samples exactly zero for 0.4 s or more) and
+  sends them with the answer. The candidate is told right away; measures skip
+  slow starts and pauses there; the analyzer is told the transcript has gaps.

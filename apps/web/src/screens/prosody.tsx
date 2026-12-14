@@ -2,7 +2,7 @@
 // the saved recording the first time it is opened.
 import { useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
-import { analyzeProsody, formatMs, type Phrase, pitchWords, type Prosody, trackPitch, type Word } from '@isim/core';
+import { analyzeProsody, formatMs, normalize, type Phrase, pitchWords, type Prosody, trackPitch, type Word } from '@isim/core';
 import { Spinner } from '../components.tsx';
 
 const SAMPLE_RATE = 8000;
@@ -12,7 +12,7 @@ async function analyze(url: string, words: Word[]): Promise<Prosody | null> {
   if (!res.ok) throw new Error(`audio ${res.status}`);
   // Decoding into a context at 8 kHz resamples the recording on the way.
   const audio = await new OfflineAudioContext(1, 1, SAMPLE_RATE).decodeAudioData(await res.arrayBuffer());
-  return analyzeProsody(trackPitch(audio.getChannelData(0), audio.sampleRate), words);
+  return analyzeProsody(trackPitch(normalize(audio.getChannelData(0)), audio.sampleRate), words);
 }
 
 type Load = { kind: 'idle' | 'working' | 'failed' | 'tooShort' } | { kind: 'ready'; data: Prosody };
