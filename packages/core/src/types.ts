@@ -165,8 +165,13 @@ export interface Measures {
   answerLengthMs: number | null;
   timeToStartMs: number | null;
   rambling: { flagged: boolean; quote: string | null; reason: string | null };
-  /** The length the question calls for, as the analyzer judged it; a null side is never flagged. Absent on older reports. */
-  expectedLength?: { minMs: number | null; maxMs: number | null } | null;
+  /**
+   * The length the question calls for, as the analyzer judged it; a null side is never flagged.
+   * In words since analyzer-v7; older reports have it in ms, and the oldest not at all.
+   */
+  expectedLength?: { minMs: number | null; maxMs: number | null; minWords?: number | null; maxWords?: number | null } | null;
+  /** Words said (absent on older reports). */
+  wordCount?: number;
   // The next three are missing from reports saved before they were measured.
   /** Words per minute while talking (long pauses left out); null without enough timed words. */
   wordsPerMinute?: number | null;

@@ -17,6 +17,20 @@ export function representativeQuote(transcript: string): string {
 const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
 const longest = (m: Measures) => [...(m.pauses ?? [])].sort((a, b) => b.ms - a.ms)[0]!;
 
+const lengthSaid = (m: Measures) => (m.wordCount != null ? `${m.wordCount} words (${formatMs(m.answerLengthMs)})` : formatMs(m.answerLengthMs));
+function lengthAllowed(m: Measures, side: 'min' | 'max'): string {
+  const e = m.expectedLength;
+  const words = side === 'min' ? e?.minWords : e?.maxWords;
+  if (words != null) return `about ${words} words`;
+  const ms = side === 'min' ? e?.minMs : e?.maxMs;
+  return ms != null ? `about ${formatMs(ms)}` : formatMs(THRESHOLDS.minAnswerMs);
+}
+const tooLongScore = (m: Measures) => {
+  const e = m.expectedLength;
+  if (e?.maxWords && m.wordCount != null) return m.wordCount / e.maxWords;
+  return e?.maxMs ? (m.answerLengthMs ?? 0) / e.maxMs : 1;
+};
+
 /** Fixes that follow from the measured flags alone, worst first. */
 export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[] {
   const out: { score: number; fix: Fix }[] = [];
@@ -24,8 +38,8 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
     const m = measures.get(t.id)!;
     const label = `In answer ${i + 1}`;
     if (m.flags.fillers) out.push({ score: (m.fillerPerMinute ?? 0) / THRESHOLDS.fillersPerMinute, fix: { turnId: t.id, text: `${label} you used ${m.fillerCount} filler words (${m.fillerPerMinute}/min, ${m.fillers.slice(0, 3).map((f) => `"${f.phrase}"`).join(', ')}). Pause silently instead of filling the gap.` } });
-    if (m.flags.tooLong) out.push({ score: (m.answerLengthMs ?? 0) / m.expectedLength!.maxMs!, fix: { turnId: t.id, text: `${label} you spoke for ${formatMs(m.answerLengthMs)}. This question needed no more than about ${formatMs(m.expectedLength!.maxMs)}: situation in one sentence, then your actions and the result.` } });
-    if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you spoke for only ${formatMs(m.answerLengthMs)}. This question needed at least about ${formatMs(m.expectedLength!.minMs)}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
+    if (m.flags.tooLong) out.push({ score: tooLongScore(m), fix: { turnId: t.id, text: `${label} you said ${lengthSaid(m)}. This question needed no more than about ${lengthAllowed(m, 'max')}: situation in one sentence, then your actions and the result.` } });
+    if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
     if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. Prepare four or five stories in advance so you can begin with "One time, at…" right away.` } });
     if (m.flags.tooFast) out.push({ score: (m.wordsPerMinute ?? 0) / THRESHOLDS.fastWordsPerMinute, fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Slow down to about 140 to 160, and take a breath between points.` } });
     if (m.flags.tooSlow) out.push({ score: THRESHOLDS.slowWordsPerMinute / (m.wordsPerMinute || 1), fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Aim for about 140 to 160 so your energy comes through.` } });
@@ -63,14 +77,21 @@ function measureAll(turns: Turn[]): Map<string, Measures> {
 /** What a model puts in an optional text field: "null" and blanks count as nothing. */
 const optionalText = (v: unknown) => (typeof v === 'string' && v.trim() && !/^(null|none|n\/a)\.?$/i.test(v.trim()) ? v.trim() : null);
 
-/** The model's `expected_length`, in ms. Anything that is not a positive number leaves that side unflagged. */
+/** Bounds on what the model may ask for: no question needs 400 words at least or allows 1500. */
+const WORDS = { min: [20, 400], max: [60, 1500] } as const;
+
+/**
+ * The model's `expected_length`, in words, held within WORDS. Anything that is
+ * not a positive number leaves that side unflagged.
+ */
 function expectedLength(v: unknown): Measures['expectedLength'] {
   const o = (v ?? {}) as Record<string, unknown>;
-  const ms = (s: unknown) => (typeof s === 'number' && Number.isFinite(s) && s > 0 ? Math.round(s * 1000) : null);
-  const minMs = ms(o.min_seconds);
-  let maxMs = ms(o.max_seconds);
-  if (maxMs !== null && minMs !== null && maxMs <= minMs) maxMs = null;
-  return minMs === null && maxMs === null ? null : { minMs, maxMs };
+  const words = (s: unknown, [lo, hi]: readonly [number, number]) =>
+    (typeof s === 'number' && Number.isFinite(s) && s > 0 ? Math.min(hi, Math.max(lo, Math.round(s))) : null);
+  const minWords = words(o.min_words, WORDS.min);
+  let maxWords = words(o.max_words, WORDS.max);
+  if (maxWords !== null && minWords !== null && maxWords <= minWords) maxWords = null;
+  return minWords === null && maxWords === null ? null : { minMs: null, maxMs: null, minWords, maxWords };
 }
 
 /** No-AI analyzer: measures, honest notes built from them, rule-based fixes. */

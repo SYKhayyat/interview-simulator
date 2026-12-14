@@ -39,7 +39,22 @@ describe('measures', () => {
     expect(measureAnswer(a).flags.tooLong).toBe(false);
     expect(measureAnswer(a, undefined, { minMs: 30_000, maxMs: null }).flags.tooLong).toBe(false);
     expect(measureAnswer(a, undefined, { minMs: null, maxMs: 120_000 }).flags.tooLong).toBe(true);
-    expect(measureAnswer(answer('Yes', [], 3_000), undefined, { minMs: null, maxMs: 60_000 }).flags.tooShort).toBe(false);
+  });
+  it('always calls an answer under 15 s short', () => {
+    expect(measureAnswer(answer('Yes', [], 3_000)).flags.tooShort).toBe(true);
+    expect(measureAnswer(answer('Yes', [], 3_000), undefined, { minMs: null, maxMs: null, minWords: null, maxWords: 60 }).flags.tooShort).toBe(true);
+    expect(measureAnswer(answer('Yes', [], 16_000)).flags.tooShort).toBe(false);
+  });
+  it('judges length in words when the analyzer gives words', () => {
+    const say = (n: number) => Array.from({ length: n }, () => 'word').join(' ');
+    const e = { minMs: null, maxMs: null, minWords: 150, maxWords: 450 };
+    expect(measureAnswer(answer(say(100), [], 60_000), undefined, e).flags.tooShort).toBe(true);
+    const fine = measureAnswer(answer(say(300), [], 130_000), undefined, e);
+    expect(fine.flags.tooShort || fine.flags.tooLong).toBe(false);
+    expect(fine.wordCount).toBe(300);
+    // A long answer in time but within the words is not long.
+    expect(measureAnswer(answer(say(440), [], 400_000), undefined, e).flags.tooLong).toBe(false);
+    expect(measureAnswer(answer(say(500), [], 200_000), undefined, e).flags.tooLong).toBe(true);
   });
   it('time to start is the first word; length runs to the end of the recording', () => {
     const t = timingFromWords([{ text: 'So', startMs: 4000, endMs: 4200 }, { text: 'yes', startMs: 4300, endMs: 4600 }], 64_000);

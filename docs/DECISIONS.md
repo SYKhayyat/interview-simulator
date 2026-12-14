@@ -55,3 +55,8 @@ The limit is enforced in the browser; the server enforces the upload size.
   microphone sent no sound (most samples exactly zero for 0.4 s or more) and
   sends them with the answer. The candidate is told right away; measures skip
   slow starts and pauses there; the analyzer is told the transcript has gaps.
+- **Length is judged in words, per question.** The analyzer sets the expected
+  length for each question in words (clamped to sane bounds), because people
+  speak at different speeds. Under 15 s is always short. Pace is flagged only at
+  the extremes (over 230 or under 90 words a minute), and the separate "Rushed"
+  delivery signal is gone, so one fast answer is not flagged twice.

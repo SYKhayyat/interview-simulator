@@ -6,8 +6,11 @@ import type { Answer, FillerHit, Measures, Word } from './types.ts';
 export const THRESHOLDS = {
   fillersPerMinute: 5,
   maxTimeToStartMs: 10_000,
-  slowWordsPerMinute: 110,
-  fastWordsPerMinute: 180,
+  /** Only extremes: length is judged by words, so a fast talker is not also "too short". */
+  slowWordsPerMinute: 90,
+  fastWordsPerMinute: 230,
+  /** Shorter than this is too short for any question. */
+  minAnswerMs: 15_000,
   /** A silence this long is listed as a pause; a longer one is flagged. */
   pauseMs: 2_000,
   longPauseMs: 5_000,
@@ -172,7 +175,7 @@ export function findRepeats(transcript: string): string[] {
 export function measureAnswer(
   answer: Pick<Answer, 'transcript' | 'words' | 'answerLengthMs' | 'timeToStartMs' | 'lostAudio'>,
   rambling: Measures['rambling'] = { flagged: false, quote: null, reason: null },
-  /** How long this question calls for. Without it, length is never flagged. */
+  /** How long this question calls for. Without it, only the 15-second floor applies. */
   expected: Measures['expectedLength'] = null,
 ): Measures {
   const fillers = findFillers(answer.transcript, answer.words);
@@ -185,6 +188,13 @@ export function measureAnswer(
     ? findPauses(answer.words, lost) : null;
   const startLost = answer.timeToStartMs !== null && lostBetween(lost, 0, answer.timeToStartMs);
   const repeats = findRepeats(answer.transcript);
+  const wordCount = answer.words.length || tokenize(answer.transcript).length;
+  const e = expected;
+  const tooShort = (lengthMs !== null && lengthMs < THRESHOLDS.minAnswerMs)
+    || (e?.minWords != null && wordCount < e.minWords)
+    || (lengthMs !== null && e?.minMs != null && lengthMs < e.minMs);
+  const tooLong = (e?.maxWords != null && wordCount > e.maxWords)
+    || (lengthMs !== null && e?.maxMs != null && lengthMs > e.maxMs);
   return {
     wordsPerMinute: wpm,
     pauses,
@@ -193,14 +203,15 @@ export function measureAnswer(
     fillerPerMinute: perMin === null ? null : Math.round(perMin * 10) / 10,
     fillers,
     answerLengthMs: lengthMs,
+    wordCount,
     expectedLength: expected,
     timeToStartMs: answer.timeToStartMs,
     rambling,
     ...(lost.length ? { lostAudioMs: lostMs(lost) } : {}),
     flags: {
       fillers: perMin !== null && perMin > THRESHOLDS.fillersPerMinute,
-      tooShort: lengthMs !== null && expected?.minMs != null && lengthMs < expected.minMs,
-      tooLong: lengthMs !== null && expected?.maxMs != null && lengthMs > expected.maxMs,
+      tooShort,
+      tooLong,
       slowStart: !startLost && answer.timeToStartMs !== null && answer.timeToStartMs > THRESHOLDS.maxTimeToStartMs,
       rambling: rambling.flagged,
       tooFast: wpm !== null && wpm > THRESHOLDS.fastWordsPerMinute,

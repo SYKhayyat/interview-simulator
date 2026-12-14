@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
-import { aggregate, pitchWords, rewriteDelta } from '@isim/core';
+import { aggregate, pitchWords, rewriteDelta, THRESHOLDS } from '@isim/core';
 import type { AnswerFeedback, DeliverySignal, Measures, Star } from '@isim/core';
 import { gradeWords, modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { playable } from '../lib/media.ts';
@@ -253,13 +253,18 @@ function Flags(props: { m: Measures }) {
   return <span class="flags">{names.map((n) => <span key={n} class="chip">⚑ {n}</span>)}</span>;
 }
 
-function lengthNote({ flags, expectedLength: e }: Measures): string {
+function lengthNote({ flags, expectedLength: e, wordCount }: Measures): string {
   // Reports made before lengths were judged per question used fixed limits.
   if (e === undefined) return flags.tooShort ? 'Under 30 s' : flags.tooLong ? 'Over 2 min' : '30 s – 2 min is the target';
-  const target = e?.minMs != null && e.maxMs != null ? `${duration(e.minMs)} – ${duration(e.maxMs)}`
+  const said = wordCount != null ? `${wordCount} words · ` : '';
+  // Since analyzer-v7 the length is judged in words; older reports carry seconds.
+  const target = e?.minWords != null && e.maxWords != null ? `${e.minWords} – ${e.maxWords} words`
+    : e?.minWords != null ? `at least ${e.minWords} words` : e?.maxWords != null ? `up to ${e.maxWords} words`
+    : e?.minMs != null && e.maxMs != null ? `${duration(e.minMs)} – ${duration(e.maxMs)}`
     : e?.minMs != null ? `at least ${duration(e.minMs)}` : e?.maxMs != null ? `up to ${duration(e.maxMs)}` : null;
-  if (!target) return 'No set length for this question';
-  return `${flags.tooShort ? 'Short for this question: ' : flags.tooLong ? 'Long for this question: ' : 'Suits this question: '}${target}`;
+  const floor = flags.tooShort && !target ? `Under ${THRESHOLDS.minAnswerMs / 1000} s is always short` : null;
+  if (!target) return floor ?? `${said}No set length for this question`;
+  return `${said}${flags.tooShort ? 'Short for this question: ' : flags.tooLong ? 'Long for this question: ' : 'Suits this question: '}${target}`;
 }
 
 function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
@@ -279,7 +284,8 @@ function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
         sub={m.flags.slowStart ? 'Over 10 s, a short pause is fine' : 'From the question to your first word'} />
       {m.wordsPerMinute != null && (
         <Tile label="Pace" flagged={m.flags.tooFast || m.flags.tooSlow} value={`${m.wordsPerMinute} wpm`}
-          sub={m.flags.tooFast ? 'Fast, over 180' : m.flags.tooSlow ? 'Slow, under 110' : '110 – 180 is comfortable'} />
+          sub={m.flags.tooFast ? `Very fast, over ${THRESHOLDS.fastWordsPerMinute}` : m.flags.tooSlow ? `Very slow, under ${THRESHOLDS.slowWordsPerMinute}`
+            : 'Pace only matters at the extremes'} />
       )}
       {m.pauses && (
         <Tile label="Pauses" flagged={m.flags.longPause} value={m.pauses.length}

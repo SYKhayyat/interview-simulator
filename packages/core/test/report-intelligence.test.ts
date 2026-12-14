@@ -63,8 +63,8 @@ describe('delivery signals', () => {
     expect(s.some((x) => x.kind === 'nervous')).toBe(true);
     expect(s.find((x) => x.kind === 'nervous')!.label).not.toMatch(/may|might|perhaps/i);
   });
-  it('reads a fast pace as rushed', () => {
-    expect(deliverySignals(measures({ wordsPerMinute: 200 }), prosody(4)).some((x) => x.kind === 'rushed')).toBe(true);
+  it('leaves pace to its own measure instead of a rushed signal', () => {
+    expect(deliverySignals(measures({ wordsPerMinute: 200 }), prosody(4)).some((x) => x.kind === 'rushed')).toBe(false);
   });
   it('reads low pitch movement as flat', () => {
     expect(deliverySignals(measures({ wordsPerMinute: 140 }), prosody(1.5)).some((x) => x.kind === 'flat')).toBe(true);

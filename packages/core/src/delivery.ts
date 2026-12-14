@@ -10,8 +10,6 @@ export const DELIVERY = {
   hesitantPauses: 3,
   slowStartMs: 10_000,
   repeats: 3,
-  rushedWpm: 180,
-  fastWithFillersWpm: 160,
   flatSt: 2.0,
   lowEnergyWpm: 110,
   lowEnergySt: 2.5,
@@ -37,9 +35,7 @@ export function deliverySignals(m: Measures, prosody?: ProsodySummary | null): D
     ].filter(Boolean).join(', ');
     out.push({ kind: 'nervous', label: 'A little nervous', detail: `${bits}.`, drill: 'Pause silently instead of filling the gap, and take one breath before your first word.' });
   }
-  if (wpm !== null && (wpm > DELIVERY.rushedWpm || (wpm > DELIVERY.fastWithFillersWpm && fpm > DELIVERY.fillersPerMinute))) {
-    out.push({ kind: 'rushed', label: 'Rushed', detail: `You spoke at ${wpm} words a minute.`, drill: 'Take a breath at each comma; about 150 words a minute is the sweet spot.' });
-  }
+  // Pace has its own measure (too fast / too slow); a "Rushed" signal here only said it twice.
   if (pr !== null && pr < DELIVERY.flatSt) {
     out.push({ kind: 'flat', label: 'Sounds flat', detail: 'Your voice stayed on nearly the same note, with little rise and fall.', drill: 'Let your voice rise on the key word and fall at the end of the thought.' });
   } else if (pr !== null && wpm !== null && wpm < DELIVERY.lowEnergyWpm && pr < DELIVERY.lowEnergySt) {
