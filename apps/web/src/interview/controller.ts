@@ -177,7 +177,9 @@ export class InterviewController {
     this.recorder.start(s);
     this.nextPingMs = PAUSE_PING_MS;
     const liveOn = this.practice && this.deps.liveTranscript && this.live.start();
-    this.set({ phase: 'listening', liveAvailable: liveOn, liveFailed: false, live: '' });
+    // Firefox has no speech recognition at all: say so, as when it has it and it fails.
+    const liveFailed = this.practice && this.deps.liveTranscript && !liveOn;
+    this.set({ phase: 'listening', liveAvailable: liveOn, liveFailed, live: '' });
     this.event('recording_started');
     this.timer = setInterval(() => this.tick(), 200);
   }
