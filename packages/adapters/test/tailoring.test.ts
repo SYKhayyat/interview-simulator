@@ -114,6 +114,26 @@ describe('reading a job posting (extraction)', () => {
     expect(typed.interview.targetRole).toBe('Data analyst');
   });
 
+  it('the posting words reach the transcriber, so it expects them', async () => {
+    const { sim, driver } = setup();
+    const a = await user(sim);
+    const { roleTitle, competencies } = await sim.extractCompetencies(a, POSTING);
+    const { interview } = await sim.start(a, { questions: 1, roleTitle, competencies });
+    await sim.drain();
+    const calls = await driver.all<Record<string, unknown>>("SELECT input FROM ai_calls WHERE step = 'vocabulary' AND interview_id = ?", [interview.id]);
+    expect(calls).toHaveLength(1);
+    const input = String(calls[0]!.input);
+    expect(input).toContain('Software Engineering Intern');
+    expect(input).toContain(competencies[1]!);
+  });
+
+  it('stops reading postings after a day of them, so one box cannot run up a bill', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    for (let i = 0; i < 20; i++) expect((await sim.extractCompetencies(a, POSTING)).competencies.length).toBeGreaterThan(0);
+    expect(await code(sim.extractCompetencies(a, POSTING))).toBe('rate_limited');
+  });
+
   it('competencies from the client are re-checked, not trusted', async () => {
     const { sim } = setup();
     const a = await user(sim);
@@ -122,6 +142,34 @@ describe('reading a job posting (extraction)', () => {
     expect(interview.competencies).toEqual(['ok competency', 'x'.repeat(60)]);
     const none = await sim.start(a, { questions: 1, competencies: 'not a list' });
     expect(none.interview.competencies).toBeNull();
+  });
+});
+
+describe('rows saved before these columns existed', () => {
+  it('an interview without competencies still loads, as "no posting given"', async () => {
+    const { sim, repo, driver } = setup();
+    const a = await user(sim);
+    // The row 0001 would have written: no competencies column value at all.
+    await driver.run(
+      `INSERT INTO interviews (id, owner_id, target_role, length, status, started_at, last_activity_at, deleted_by_user, strategies)
+       VALUES ('old-1', ?, 'Nurse', 'short', 'completed', '2026-01-01T10:00:00.000Z', '2026-01-01T10:10:00.000Z', 0, '{}')`,
+      [a.id],
+    );
+    const loaded = await repo.getInterview('old-1');
+    expect(loaded).toMatchObject({ id: 'old-1', targetRole: 'Nurse', competencies: null });
+    expect((await sim.history(a)).map((i) => i.id)).toContain('old-1');
+  });
+
+  it('a story with unreadable themes reads as none rather than breaking the bank', async () => {
+    const { sim, repo, driver } = setup();
+    const a = await user(sim);
+    await driver.run(
+      `INSERT INTO stories (id, owner_id, title, text, themes, created_at, updated_at)
+       VALUES ('s-1', ?, 'Odd row', 'A story stored by an older version.', 'not json', '2026-01-01T10:00:00.000Z', '2026-01-01T10:00:00.000Z')`,
+      [a.id],
+    );
+    expect(await repo.getStory('s-1')).toMatchObject({ id: 's-1', themes: [] });
+    expect(await sim.stories(a)).toHaveLength(1);
   });
 });
 

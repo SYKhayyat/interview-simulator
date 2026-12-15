@@ -320,10 +320,22 @@ export class Simulator {
     return new DomainError('daily_cap', `${left}.${held}`, { resetsAt: cap.resetsAt, remaining: cap.remaining, held: cap.held });
   }
 
+  /**
+   * What the transcriber is told to expect: the role, and the words a pasted
+   * posting asked for, which are exactly the words the candidate will say.
+   */
+  private vocabularyRole(interview: Interview): string | null {
+    const role = interview.targetRole?.trim() ?? '';
+    const wanted = (interview.competencies ?? []).filter((c) => c.trim());
+    if (!wanted.length) return role || null;
+    const list = wanted.join(', ');
+    return role ? `${role}. What the job posting asks for: ${list}` : list;
+  }
+
   /** Works out the words this role is likely to use. A failure only means transcribing without them. */
   private async prepareVocabulary(interview: Interview): Promise<void> {
     const { vocabulary } = this.deps;
-    const role = interview.targetRole;
+    const role = this.vocabularyRole(interview);
     if (!vocabulary || !role || !this.stt) return;
     try {
       const keyterms = await withTimeout(
