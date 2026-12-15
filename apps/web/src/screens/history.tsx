@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
-import { modeLabel, questionCount } from '@isim/core/labels';
-import { api, ApiError, type Interview, type TrendPoint } from '../api.ts';
+import { modeLabel, questionCount, themeLabel } from '@isim/core/labels';
+import { api, ApiError, type HistorySummary, type Interview, type ThemeTrend, type TrendPoint } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 
 export function History() {
   const [list, setList] = useState<Interview[] | null>(null);
-  const [points, setPoints] = useState<TrendPoint[] | null>(null);
+  const [summary, setSummary] = useState<HistorySummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ id: string; action: 'hide' | 'delete' } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -14,8 +14,9 @@ export function History() {
   const [undo, setUndo] = useState<{ id: string } | null>(null);
 
   const load = () => api.history().then((r) => setList(r.interviews)).catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load History.'));
+  const loadSummary = () => api.historySummary().then(setSummary).catch(() => {});
   useEffect(() => { void load(); }, []);
-  useEffect(() => { api.historySummary().then((r) => setPoints(r.points)).catch(() => {}); }, []);
+  useEffect(() => { void loadSummary(); }, []);
 
   const remove = async (id: string, action: 'hide' | 'delete') => {
     setRemoving(id);
@@ -25,7 +26,7 @@ export function History() {
       setConfirming(null);
       // Only a hidden interview can come back.
       setUndo(action === 'hide' ? { id } : null);
-      if (action === 'delete') api.historySummary().then((r) => setPoints(r.points)).catch(() => {});
+      if (action === 'delete') void loadSummary();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : action === 'hide' ? 'Could not hide it.' : 'Could not delete it.');
     } finally {
@@ -57,7 +58,8 @@ export function History() {
         </div>
         <Link to="/" class="btn btn-primary">New interview</Link>
       </div>
-      {points && <Trends points={points} />}
+      {summary && <Trends points={summary.points} />}
+      {summary && <ThemeTrends themes={summary.themes} />}
       {undo && (
         <div class="alert" role="status">
           Hidden from your History. The team keeps its copy.{' '}
@@ -151,6 +153,23 @@ function Trend(props: { label: string; values: (number | null)[]; format: (v: nu
   );
 }
 
+/** Progress per kind of question (idea 14 with question types): a trend per theme, from two answers up. */
+function ThemeTrends(props: { themes: ThemeTrend[] }) {
+  const ready = props.themes.filter((t) => t.points.length >= 2);
+  if (!ready.length) return null;
+  return (
+    <div class="card trends">
+      <h2>By kind of question</h2>
+      <p class="small muted">Your result and fillers on each theme, over the answers you gave it.</p>
+      <div class="trend-grid">
+        {ready.flatMap((t) => [
+          <Trend key={`${t.theme}-score`} label={`${themeLabel(t.theme)} (${t.points.length}) · score`} values={t.points.map((p) => p.score)} format={(v) => `${v}/5`} />,
+          <Trend key={`${t.theme}-fillers`} label={`${themeLabel(t.theme)} · fillers / min`} values={t.points.map((p) => p.fillerPerMinute)} format={(v) => `${v}`} />,
+        ])}
+      </div>
+    </div>
+  );
+}
 function Spark(props: { values: (number | null)[] }) {
   const pts: [number, number][] = [];
   props.values.forEach((v, i) => { if (typeof v === 'number') pts.push([i, v]); });

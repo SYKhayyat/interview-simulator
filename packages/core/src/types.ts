@@ -51,6 +51,20 @@ export const DEFAULT_QUESTIONS = 3;
 export type InterviewLength = 'short' | 'standard';
 export const MAIN_QUESTIONS: Record<InterviewLength, number> = { short: 3, standard: 5 };
 
+/**
+ * What a turn is asking: `opener` (who they are), `motivation` (why this role),
+ * `behavioral` (a past situation), `situational` (a hypothetical one), or
+ * `closing` (their turn to ask the interviewer). A turn without one, from before
+ * types existed, reads as behavioral.
+ */
+export type QuestionType = 'opener' | 'motivation' | 'behavioral' | 'situational' | 'closing';
+/** The subject of a behavioral or situational question; only those two have one. */
+export type QuestionTheme = 'conflict' | 'failure' | 'leadership' | 'teamwork' | 'pressure' | 'achievement' | 'other';
+export const QUESTION_THEMES: QuestionTheme[] = ['conflict', 'failure', 'leadership', 'teamwork', 'pressure', 'achievement', 'other'];
+
+/** Practice mode with the full mix of question types (the default for interviews of 3 or more). */
+export type QuestionMix = 'full';
+
 export type InterviewStatus = 'in_progress' | 'completed' | 'ended_early' | 'failed';
 
 /** Which strategies produced this interview: needed to compare runs later. */
@@ -74,6 +88,8 @@ export interface Interview {
   mode: InterviewMode;
   /** Main questions planned; follow-ups come on top. */
   questions: number;
+  /** 'full' when practice was asked for the full mix of types; null: the default for the mode. */
+  mix?: QuestionMix | null;
   status: InterviewStatus;
   startedAt: string;
   endedAt: string | null;
@@ -83,7 +99,8 @@ export interface Interview {
   strategies: StrategyStamp;
 }
 
-export type TurnKind = 'question' | 'follow_up';
+/** `closing` is the extra turn where the candidate asks the interviewer; it is not a main question. */
+export type TurnKind = 'question' | 'follow_up' | 'closing';
 
 export interface Word {
   text: string;
@@ -145,6 +162,10 @@ export interface Turn {
   kind: TurnKind;
   /** 0-based index of the main question this turn belongs to. */
   mainIndex: number;
+  /** What this turn asks. Absent on older turns, which read as behavioral. */
+  type?: QuestionType | null;
+  /** Subject of a behavioral or situational question; null for every other type. */
+  theme?: QuestionTheme | null;
   prompt: string;
   askedAt: string;
   answer: Answer | null;
@@ -244,6 +265,28 @@ export interface TrendPoint {
   answerLengthMs: number | null;
   wpm: number | null;
   timeToStartMs: number | null;
+}
+
+/** One answer in a theme's trend: the result of one interview question on that theme. */
+export interface ThemePoint {
+  turnId: string;
+  interviewId: string;
+  startedAt: string;
+  /** The answer's 1–5 score, when its report has one. */
+  score: number | null;
+  fillerPerMinute: number | null;
+}
+
+/** A theme's answers over time, oldest first. Shown from two answers up. */
+export interface ThemeTrend {
+  theme: QuestionTheme;
+  points: ThemePoint[];
+}
+
+/** What the History screen charts: one point per interview, and one series per theme. */
+export interface HistorySummary {
+  points: TrendPoint[];
+  themes: ThemeTrend[];
 }
 
 export interface AnswerFeedback {
@@ -392,6 +435,10 @@ export interface PacketAnswer {
   kind: TurnKind;
   /** 1-based main question this answer belongs to. */
   mainQuestion: number;
+  /** What the question asked; packet-v2 and older have no field, so read it as behavioral. */
+  questionType?: QuestionType;
+  /** Subject of a behavioral or situational question. */
+  theme?: QuestionTheme | null;
   question: string;
   transcript: string;
   timedOut: boolean;

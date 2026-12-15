@@ -285,7 +285,7 @@ export function createApp(d: AppDeps) {
     return c.json({ ...r, cap: await d.sim.capStatus(me(c)) }, 201);
   });
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));
-  api.get('/history/summary', async (c) => c.json({ points: await d.sim.historySummary(me(c)) }));
+  api.get('/history/summary', async (c) => c.json(await d.sim.historySummary(me(c))));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
   api.delete('/interviews/:id', async (c) => { await d.sim.delete(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.delete('/interviews/:id/permanently', async (c) => { await d.sim.deletePermanently(me(c), c.req.param('id')); return c.json({ ok: true }); });

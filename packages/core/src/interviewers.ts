@@ -1,24 +1,29 @@
+import { normalizeTheme, planQuestionTypes, type QuestionPlan } from './question-plan.ts';
 import type { InterviewContext, InterviewerStrategy, LlmStrategy, NextTurn } from './ports.ts';
 import {
   INTERVIEWER_PROMPT_VERSION, interviewerSystem, interviewerUser, parseJsonObject, type InterviewerAsk,
 } from './prompts.ts';
-import type { Turn } from './types.ts';
+import type { QuestionType, Turn } from './types.ts';
 
 /**
  * The flow rules, kept out of any model: each main question gets one
  * required follow-up and one optional one, then the next main question,
- * until the length runs out.
+ * until the length runs out. In interview mode of 3 or more questions a
+ * closing turn follows the last one, where the candidate asks the questions.
  */
-export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; nextMain: number } {
-  const { turns, mainQuestions } = ctx;
+export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; nextMain: number; plan: QuestionPlan } {
+  const { turns, mainQuestions, interview } = ctx;
+  const plan = planQuestionTypes(interview.mode, mainQuestions, interview.mix);
   const last = turns[turns.length - 1];
-  if (!last) return { ask: 'first_question', nextMain: 0 };
+  if (!last) return { ask: 'first_question', nextMain: 0, plan };
+  if (last.kind === 'closing') return { ask: 'end', nextMain: last.mainIndex + 1, plan };
   const followUps = turns.filter((t) => t.mainIndex === last.mainIndex && t.kind === 'follow_up').length;
   const nextMain = last.mainIndex + 1;
   const isLastMain = nextMain >= mainQuestions;
-  if (followUps === 0) return { ask: 'follow_up', nextMain };
-  if (followUps === 1) return { ask: isLastMain ? 'follow_up_or_end' : 'follow_up_or_next', nextMain };
-  return { ask: isLastMain ? 'end' : 'next_question', nextMain };
+  if (followUps === 0) return { ask: 'follow_up', nextMain, plan };
+  if (followUps === 1) return { ask: isLastMain ? (plan.closing ? 'follow_up_or_closing' : 'follow_up_or_end') : 'follow_up_or_next', nextMain, plan };
+  if (!isLastMain) return { ask: 'next_question', nextMain, plan };
+  return plan.closing ? { ask: 'closing', nextMain, plan } : { ask: 'end', nextMain, plan };
 }
 
 function str(v: unknown): string | null {
@@ -34,17 +39,17 @@ export class LlmInterviewer implements InterviewerStrategy {
   }
 
   async next(ctx: InterviewContext): Promise<NextTurn> {
-    const { ask, nextMain } = planNext(ctx);
+    const { ask, nextMain, plan } = planNext(ctx);
     if (ask === 'end') return { kind: 'end' };
     const res = await this.llm.complete({
       system: interviewerSystem(ctx.interview, ctx.mainQuestions),
-      messages: [{ role: 'user', content: interviewerUser(ask, ctx.turns, nextMain + 1, ctx.mainQuestions) }],
+      messages: [{ role: 'user', content: interviewerUser(ask, ctx.turns, nextMain + 1, ctx.mainQuestions, plan) }],
       json: true,
       maxTokens: 300,
       temperature: 0.7,
       signal: ctx.signal,
       meta: {
-        step: ask === 'first_question' || ask === 'next_question' ? 'question' : 'follow_up',
+        step: ask === 'follow_up' || ask === 'follow_up_or_next' || ask === 'follow_up_or_end' ? 'follow_up' : 'question',
         interviewId: ctx.interview.id,
         promptVersion: this.promptVersion,
       },
@@ -52,21 +57,30 @@ export class LlmInterviewer implements InterviewerStrategy {
     const obj = parseJsonObject(res.text);
     const question = str(obj.question);
     const followUp = str(obj.follow_up);
+    const theme = normalizeTheme(obj.theme);
     switch (ask) {
       case 'first_question':
       case 'next_question':
         if (!question) throw new Error('interviewer reply had no "question"');
-        return { kind: 'question', text: question };
+        return { kind: 'question', text: question, theme };
+      case 'closing':
+        if (!question) throw new Error('interviewer reply had no "question"');
+        return { kind: 'closing', text: question };
       case 'follow_up':
         if (!followUp) throw new Error('interviewer reply had no "follow_up"');
         return { kind: 'follow_up', text: followUp };
       case 'follow_up_or_next':
         if (obj.decision === 'follow_up' && followUp) return { kind: 'follow_up', text: followUp };
-        if (question) return { kind: 'question', text: question };
+        if (question) return { kind: 'question', text: question, theme };
         if (followUp) return { kind: 'follow_up', text: followUp };
         throw new Error('interviewer reply had neither "question" nor "follow_up"');
       case 'follow_up_or_end':
         if (obj.decision === 'follow_up' && followUp) return { kind: 'follow_up', text: followUp };
+        return { kind: 'end' };
+      case 'follow_up_or_closing':
+        if (obj.decision === 'follow_up' && followUp) return { kind: 'follow_up', text: followUp };
+        if (question) return { kind: 'closing', text: question };
+        if (followUp) return { kind: 'follow_up', text: followUp };
         return { kind: 'end' };
     }
   }
@@ -84,6 +98,33 @@ export const QUESTION_BANK = [
   'Tell me about a time you received criticism. What did you do with it?',
   'Give me an example of a decision you had to make without all the information you wanted.',
 ];
+
+export const OPENER_BANK = [
+  'To start: tell me a little about yourself, and what brought you here.',
+  'Let\'s begin easy: walk me through your background in a minute or so.',
+  'Tell me who you are, and what you have been doing lately.',
+];
+
+export const MOTIVATION_BANK = [
+  'What draws you to this role, and where do you hope it takes you?',
+  'Why this field, rather than something else you could have picked?',
+  'What made you want to work in this area?',
+];
+
+export const SITUATIONAL_BANK = [
+  'Imagine you are two weeks from a deadline and a teammate leaves the project. What would you do?',
+  'Suppose your manager asks you to do something you think is wrong. How would you handle it?',
+  'Imagine you join a team and the documentation is out of date. What would you do first?',
+  'Suppose a client is upset about something your team shipped. How would you respond?',
+];
+
+export const CLOSING_BANK = [
+  'Before we finish: what would you like to ask me about the role, the team or the interview?',
+];
+
+const BANKS: Record<QuestionType, string[]> = {
+  opener: OPENER_BANK, motivation: MOTIVATION_BANK, behavioral: QUESTION_BANK, situational: SITUATIONAL_BANK, closing: CLOSING_BANK,
+};
 
 /** Picks the most specific detail of an answer: a number, a name, or a phrase. */
 export function salientDetail(answer: string): string | null {
@@ -107,12 +148,16 @@ export class ScriptedInterviewer implements InterviewerStrategy {
   constructor(private readonly bank: string[] = QUESTION_BANK) {}
 
   async next(ctx: InterviewContext): Promise<NextTurn> {
-    const { ask, nextMain } = planNext(ctx);
+    const { ask, nextMain, plan } = planNext(ctx);
     const last: Turn | undefined = ctx.turns[ctx.turns.length - 1];
-    const q = (n: number) => this.bank[n % this.bank.length]!;
+    const q = (type: QuestionType, n: number) => {
+      const bank = type === 'behavioral' ? this.bank : BANKS[type];
+      return bank[n % bank.length]!;
+    };
+    const planned = plan.mains[nextMain];
     switch (ask) {
       case 'first_question':
-        return { kind: 'question', text: `Thanks for joining me today. Let's begin. ${q(0)}` };
+        return { kind: 'question', text: `Thanks for joining me today. Let's begin. ${q(plan.mains[0]?.type ?? 'behavioral', 0)}` };
       case 'follow_up': {
         const detail = salientDetail(last?.answer?.transcript ?? '');
         return {
@@ -124,7 +169,11 @@ export class ScriptedInterviewer implements InterviewerStrategy {
       }
       case 'follow_up_or_next':
       case 'next_question':
-        return { kind: 'question', text: `Thanks. Next question. ${q(nextMain)}` };
+        return { kind: 'question', text: `Thanks. Next question. ${q(planned?.type ?? 'behavioral', nextMain)}` };
+      case 'closing':
+        return { kind: 'closing', text: CLOSING_BANK[0]! };
+      case 'follow_up_or_closing':
+        return { kind: 'closing', text: CLOSING_BANK[0]! };
       default:
         return { kind: 'end' };
     }

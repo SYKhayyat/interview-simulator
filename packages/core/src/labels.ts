@@ -1,15 +1,21 @@
-import type { AnswerFeedback, InterviewMode, Turn } from './types.ts';
+import type { AnswerFeedback, InterviewMode, QuestionTheme, Turn } from './types.ts';
 
-/** Human labels for turns: "Q2", "Q2 · follow-up 1". Shared by the web report, CLI and MCP server. */
+/** Human labels for turns: "Q2", "Q2 · follow-up 1", "Your questions". Shared by the web report, CLI and MCP server. */
 export function turnLabels(turns: Turn[]): Map<string, string> {
   const m = new Map<string, string>();
   let follow = 0;
   for (const t of turns) {
+    if (t.kind === 'closing') { m.set(t.id, 'Your questions'); continue; }
     follow = t.kind === 'question' ? 0 : follow + 1;
     m.set(t.id, `Q${t.mainIndex + 1}${t.kind === 'follow_up' ? ` · follow-up ${follow}` : ''}`);
   }
   return m;
 }
+
+const THEME_LABEL: Record<QuestionTheme, string> = {
+  conflict: 'Conflict', failure: 'Failure', leadership: 'Leadership', teamwork: 'Teamwork', pressure: 'Pressure', achievement: 'Achievement', other: 'Other',
+};
+export const themeLabel = (t: QuestionTheme) => THEME_LABEL[t];
 
 export const modeLabel = (m: InterviewMode) => (m === 'interview' ? 'Interview mode' : 'Practice mode');
 export const questionCount = (n: number) => `${n} question${n === 1 ? '' : 's'}`;

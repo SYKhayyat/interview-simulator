@@ -46,6 +46,8 @@ export function Setup() {
   const [mode, setMode] = useState<InterviewMode>('practice');
   const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
+  /** Practice only: the full mix of question types. */
+  const [mix, setMix] = useState(false);
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -107,7 +109,7 @@ export function Setup() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.start({ targetRole: role.trim(), mode, questions: questionsOverride ?? questions });
+      const r = await api.start({ targetRole: role.trim(), mode, questions: questionsOverride ?? questions, mix: mode === 'practice' ? mix : undefined });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -163,7 +165,13 @@ export function Setup() {
               </label>
             ))}
           </div>
-          <p class="muted small">Both modes ask the same kind of questions and give you the same report.</p>
+          <p class="muted small">Both modes give you the same report. Practice stays with behavioral questions unless you ask for the full mix; an interview of 3 or more questions always runs the full mix, opener to closing.</p>
+          {mode === 'practice' && (
+            <label class="dev-check">
+              <input type="checkbox" checked={mix} onChange={(e) => setMix((e.target as HTMLInputElement).checked)} />
+              Full mix of question types: opener, motivation and situational too
+            </label>
+          )}
         </fieldset>
 
         <fieldset class="field">

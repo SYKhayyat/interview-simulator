@@ -113,6 +113,33 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect((await sim.start(a, {})).interview).toMatchObject({ mode: 'practice', questions: 3 });
   });
 
+  it('interview mode of 3 or more runs the full mix, then a closing turn that costs no daily question', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const { interview, turn } = await sim.start(a, { mode: 'interview', questions: 3 });
+    expect(turn.type).toBe('opener');
+    for (let next: typeof turn | null = turn; next;) next = (await sim.answer(a, interview.id, { turnId: next.id, text: ANSWER })).next;
+    const all = await repo.listTurns(interview.id);
+    expect(all.filter((t) => t.kind === 'question').map((t) => t.type)).toEqual(['opener', 'motivation', 'behavioral']);
+    const closing = all.filter((t) => t.kind === 'closing');
+    expect(closing).toHaveLength(1);
+    expect(closing[0]).toMatchObject({ type: 'closing', theme: null, mainIndex: 2 });
+    expect(closing[0]!.prompt).toContain('what would you like to ask me');
+    expect(closing[0]!.answer).not.toBeNull();
+    expect(await repo.getInterview(interview.id)).toMatchObject({ status: 'completed' });
+    expect(await sim.capStatus(a)).toMatchObject({ used: 3, held: 0, remaining: 7 });
+  });
+
+  it('practice with the full mix is stored and opens with an opener; interview mode ignores the option', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const { interview, turn } = await sim.start(a, { questions: 3, mix: true });
+    expect(turn.type).toBe('opener');
+    expect((await repo.getInterview(interview.id))!.mix).toBe('full');
+    const second = await sim.start(a, { mode: 'interview', questions: 3, mix: true });
+    expect((await repo.getInterview(second.interview.id))!.mix).toBeNull();
+  });
+
   it('an unfinished interview holds its questions; ending early charges only those asked', async () => {
     const { sim } = setup();
     const a = await user(sim);
@@ -349,10 +376,13 @@ describe('History trends (idea 14)', () => {
     const a = await user(sim);
     const { interview } = await runInterview(sim, a);
     await sim.report(a, interview.id);
-    const points = await sim.historySummary(a);
-    expect(points).toHaveLength(1);
-    expect(points[0]!.id).toBe(interview.id);
-    expect(points[0]!.mode).toBe(interview.mode);
+    const summary = await sim.historySummary(a);
+    expect(summary.points).toHaveLength(1);
+    expect(summary.points[0]!.id).toBe(interview.id);
+    expect(summary.points[0]!.mode).toBe(interview.mode);
+    // Answers are also grouped by theme, each series oldest first.
+    expect(summary.themes.length).toBeGreaterThan(0);
+    for (const t of summary.themes) expect(t.points.every((p) => p.interviewId === interview.id)).toBe(true);
   });
 });
 

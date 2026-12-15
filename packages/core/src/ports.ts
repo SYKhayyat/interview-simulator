@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, QuestionTheme, Report, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -117,7 +117,8 @@ export interface InterviewContext {
 }
 
 export type NextTurn =
-  | { kind: 'question' | 'follow_up'; text: string }
+  | { kind: 'question' | 'follow_up'; text: string; theme?: QuestionTheme | null }
+  | { kind: 'closing'; text: string }
   | { kind: 'end' };
 
 /** Decides and words what the interviewer says next. */

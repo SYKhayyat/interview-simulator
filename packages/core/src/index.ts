@@ -5,6 +5,7 @@ export * from './measures.ts';
 export * from './prompts.ts';
 export * from './vocabulary.ts';
 export * from './interviewers.ts';
+export * from './question-plan.ts';
 export * from './analyzers.ts';
 export * from './decorators.ts';
 export * from './time.ts';

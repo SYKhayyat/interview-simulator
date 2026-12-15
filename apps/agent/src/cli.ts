@@ -98,7 +98,7 @@ async function interview(sim: Awaited<ReturnType<typeof openLocal>>['sim'], acco
   let current: Turn | null = turn;
   try {
     while (current) {
-      console.log(`\n${current.kind === 'follow_up' ? '↳ ' : `Q${current.mainIndex + 1}. `}${current.prompt}\n`);
+      console.log(`\n${current.kind === 'follow_up' ? '↳ ' : current.kind === 'closing' ? '? Your turn to ask. ' : `Q${current.mainIndex + 1}. `}${current.prompt}\n`);
       const said: string[] = [];
       const started = Date.now();
       for (;;) {

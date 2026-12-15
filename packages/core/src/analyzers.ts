@@ -1,5 +1,6 @@
 import { deliverySignals } from './delivery.ts';
 import { formatMs, measureAnswer, normalizeForQuote, quoteAppearsIn, THRESHOLDS } from './measures.ts';
+import { isStarType, turnType } from './question-plan.ts';
 import { normalizeStar, starFromRules } from './star.ts';
 import { answerIds, buildPacket } from './packet.ts';
 import type { AnalyzerInput, AnalyzerStrategy, Attachment, ChatMessage, LlmStrategy, ReportDraft } from './ports.ts';
@@ -39,7 +40,9 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
     const label = `In answer ${i + 1}`;
     if (m.flags.fillers) out.push({ score: (m.fillerPerMinute ?? 0) / THRESHOLDS.fillersPerMinute, fix: { turnId: t.id, text: `${label} you used ${m.fillerCount} filler words (${m.fillerPerMinute}/min, ${m.fillers.slice(0, 3).map((f) => `"${f.phrase}"`).join(', ')}). Pause silently instead of filling the gap.` } });
     if (m.flags.tooLong) out.push({ score: tooLongScore(m), fix: { turnId: t.id, text: `${label} you said ${lengthSaid(m)}. This question needed no more than about ${lengthAllowed(m, 'max')}: situation in one sentence, then your actions and the result.` } });
-    if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
+    if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: isStarType(turnType(t))
+      ? `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Add a specific example: what the situation was, what you did, and how it turned out.`
+      : `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Say a little more: what you know, and why it matters for the role.` } });
     if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. Prepare four or five stories in advance so you can begin with "One time, at…" right away.` } });
     if (m.flags.tooFast) out.push({ score: (m.wordsPerMinute ?? 0) / THRESHOLDS.fastWordsPerMinute, fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Slow down to about 140 to 160, and take a breath between points.` } });
     if (m.flags.tooSlow) out.push({ score: THRESHOLDS.slowWordsPerMinute / (m.wordsPerMinute || 1), fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Aim for about 140 to 160 so your energy comes through.` } });
@@ -50,7 +53,9 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
   out.sort((a, b) => b.score - a.score);
   const fixes = out.map((o) => o.fix);
   // Never fewer than three: fill with structure advice tied to the shortest answers.
-  const byLength = [...turns].sort((a, b) => (a.answer?.answerLengthMs ?? 0) - (b.answer?.answerLengthMs ?? 0));
+  // STAR advice is for behavioral answers; if there are none, any answer will do.
+  const starring = turns.filter((t) => isStarType(turnType(t)));
+  const byLength = [...(starring.length ? starring : turns)].sort((a, b) => (a.answer?.answerLengthMs ?? 0) - (b.answer?.answerLengthMs ?? 0));
   const generic = [
     (n: number) => `In answer ${n}, end with a measurable result: a number, a deadline met, or what changed because of you.`,
     (n: number) => `In answer ${n}, say "I" for your own actions instead of "we", so the interviewer can tell what you did.`,
@@ -70,8 +75,16 @@ function dedupe(fixes: Fix[]): Fix[] {
   return fixes.filter((f) => !seen.has(f.text) && (seen.add(f.text), true));
 }
 
+/**
+ * Measures one answered turn. The closing question is judged without the
+ * length floor, since one short question to the interviewer is a full answer.
+ */
+function measureTurn(t: Turn, rambling?: Measures['rambling'], expected?: Measures['expectedLength']): Measures {
+  return measureAnswer(t.answer!, rambling, expected, { floorMs: turnType(t) === 'closing' ? null : undefined });
+}
+
 function measureAll(turns: Turn[]): Map<string, Measures> {
-  return new Map(turns.map((t) => [t.id, measureAnswer(t.answer!)]));
+  return new Map(turns.map((t) => [t.id, measureTurn(t)]));
 }
 
 /** What a model puts in an optional text field: "null" and blanks count as nothing. */
@@ -110,7 +123,7 @@ export class RuleAnalyzer implements AnalyzerStrategy {
         : `A ${words}-word answer flagged for ${issues.join(', ').replace('tooShort', 'being short').replace('tooLong', 'running long').replace('slowStart', 'a slow start').replace('tooFast', 'fast speech').replace('tooSlow', 'slow speech').replace('longPause', 'a long pause').replace('repeats', 'repeated words')}.`;
       return {
         turnId: t.id, note, quotes: [representativeQuote(t.answer!.transcript)], measures: m,
-        star: starFromRules(t.answer!.transcript),
+        star: isStarType(turnType(t)) ? starFromRules(t.answer!.transcript) : null,
         signals: deliverySignals(m, t.answer!.prosody),
         pitchRangeST: t.answer!.prosody?.pitchRange ?? null,
       };
@@ -175,7 +188,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       const a = llmAnswers.get(ids[i]!);
       const transcript = t.answer!.transcript;
       const rambQuote = a?.ramblingQuote && quoteAppearsIn(a.ramblingQuote, transcript) ? a.ramblingQuote : null;
-      const m = measureAnswer(t.answer!, {
+      const m = measureTurn(t, {
         flagged: !!a?.rambling, quote: rambQuote ?? (a?.rambling ? representativeQuote(transcript) : null), reason: a?.ramblingReason ?? null,
       }, a?.expectedLength);
       if (a?.quality) quality[t.id] = a.quality;
@@ -183,7 +196,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       return {
         turnId: t.id, note: a?.note || 'No note could be written for this answer.',
         score: a?.quality ? Math.round(a.quality) : null, good: a?.good ?? null, improve: a?.improve ?? null, say: a?.say ?? null, quotes: [quote], measures: m,
-        star: a?.star ?? starFromRules(transcript),
+        star: isStarType(turnType(t)) ? a?.star ?? starFromRules(transcript) : null,
         signals: deliverySignals(m, t.answer!.prosody),
         pitchRangeST: t.answer!.prosody?.pitchRange ?? null,
         ...(this.listens ? { delivery: a?.delivery || null } : {}),

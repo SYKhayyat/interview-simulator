@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { RuleAnalyzer, HybridAnalyzer } from '../src/analyzers.ts';
+import { planNext } from '../src/interviewers.ts';
+import { isStarType, nextTurnPlan, normalizeTheme, planQuestionTypes, turnType } from '../src/question-plan.ts';
+import type { LlmRequest, LlmResponse, LlmStrategy } from '../src/ports.ts';
+import type { Answer, Interview, Turn } from '../src/types.ts';
+
+const interview = (o: Partial<Interview> = {}): Interview => ({
+  id: 'i1', ownerId: 'o1', targetRole: null, mode: 'practice', questions: 3, mix: null, status: 'in_progress',
+  startedAt: '2026-01-01T00:00:00Z', endedAt: null, lastActivityAt: '2026-01-01T00:00:00Z', deletedByUser: false,
+  failureReason: null, strategies: { interviewer: 'x', llm: 'x', stt: 'none' }, ...o,
+});
+
+const turn = (o: Partial<Turn> = {}): Turn => ({
+  id: 't1', interviewId: 'i1', index: 0, kind: 'question', mainIndex: 0, prompt: 'q', askedAt: '2026-01-01T00:00:00Z', answer: null, ...o,
+});
+
+const ANSWER: Answer = {
+  transcript: 'I study computer science and I like building things.', words: [], audioKey: null, audioMime: null,
+  timeToStartMs: 1_000, answerLengthMs: 60_000, durationMs: 60_000, submittedAt: '2026-01-01T00:01:00Z', timedOut: false,
+};
+const answered = (o: Partial<Turn> = {}): Turn => turn({ answer: ANSWER, ...o });
+
+const fakeLlm = (reply: unknown, calls: LlmRequest[] = []): LlmStrategy => ({
+  provider: 'fake', model: 'fake-1',
+  async complete(req: LlmRequest): Promise<LlmResponse> {
+    calls.push(req);
+    return { text: JSON.stringify(reply), inputTokens: null, outputTokens: null, costUsd: null };
+  },
+});
+
+/** A valid analyzer reply for one answer, as the model would write it. */
+const reportJson = (o: { star?: unknown; minWords?: number } = {}) => ({
+  verdict: 'A decent start.',
+  sample: { id: 'A1', answer: 'A stronger version of the answer.' },
+  answers: [{
+    id: 'A1', note: 'A clear introduction.', good: 'It was clear.', improve: 'Add one detail.', say: 'I study computer science, and I built [what].',
+    quote: 'I study computer science', quality: 3, expected_length: { min_words: o.minWords ?? 20, max_words: 300 },
+    star: o.star === undefined ? { situation: 3, task: 3, action: 3, result: 3 } : o.star,
+    rambling: false, rambling_quote: null, rambling_reason: null,
+  }],
+  fixes: [{ id: 'A1', fix: 'One.' }, { id: 'A1', fix: 'Two.' }, { id: 'A1', fix: 'Three.' }],
+});
+
+describe('question plan', () => {
+  for (const questions of [1, 2, 3, 5, 10]) {
+    it(`practice mode with ${questions} questions stays behavioral, with no closing turn`, () => {
+      const p = planQuestionTypes('practice', questions);
+      expect(p.mains).toHaveLength(questions);
+      expect(p.mains.every((m) => m.type === 'behavioral')).toBe(true);
+      expect(p.closing).toBe(false);
+    });
+    it(`interview mode with ${questions} questions plans ${questions} mains`, () => {
+      const p = planQuestionTypes('interview', questions);
+      expect(p.mains).toHaveLength(questions);
+      expect(p.closing).toBe(questions >= 3);
+    });
+  }
+
+  it('an interview of 3 or more opens with an opener and a motivation question, then mostly behavioral with some situational', () => {
+    const p = planQuestionTypes('interview', 10);
+    expect(p.mains[0]!.type).toBe('opener');
+    expect(p.mains[1]!.type).toBe('motivation');
+    const rest = p.mains.slice(2).map((m) => m.type);
+    const situational = rest.filter((t) => t === 'situational').length;
+    expect(situational).toBeGreaterThan(0);
+    expect(rest.filter((t) => t === 'behavioral').length).toBeGreaterThan(situational);
+  });
+
+  it('an interview of 1 or 2 questions stays behavioral, with no closing turn', () => {
+    for (const n of [1, 2]) {
+      const p = planQuestionTypes('interview', n);
+      expect(p.mains.every((m) => m.type === 'behavioral')).toBe(true);
+      expect(p.closing).toBe(false);
+    }
+  });
+
+  it('practice with the full mix runs the interview plan, without the closing turn', () => {
+    const p = planQuestionTypes('practice', 5, 'full');
+    expect(p.mains.map((m) => m.type)).toEqual(planQuestionTypes('interview', 5).mains.map((m) => m.type));
+    expect(p.closing).toBe(false);
+  });
+
+  it('themes go only on behavioral and situational questions, and rotate so none repeats early', () => {
+    const practice = planQuestionTypes('practice', 6);
+    expect(practice.mains.every((m) => m.theme)).toBe(true);
+    expect(new Set(practice.mains.map((m) => m.theme)).size).toBe(6);
+    const mixed = planQuestionTypes('interview', 5);
+    expect(mixed.mains.slice(0, 2).map((m) => m.theme)).toEqual([null, null]);
+    expect(mixed.mains.slice(2).every((m) => m.theme)).toBe(true);
+  });
+
+  it('reads an old turn without a type as behavioral, and only behavioral gets STAR', () => {
+    expect(turnType(turn())).toBe('behavioral');
+    expect(turnType(undefined)).toBe('behavioral');
+    expect(isStarType(null)).toBe(true);
+    expect(isStarType('behavioral')).toBe(true);
+    expect(isStarType('situational')).toBe(false);
+    expect(isStarType('opener')).toBe(false);
+    expect(isStarType('closing')).toBe(false);
+  });
+
+  it('an unknown theme from the model becomes other, never a failure', () => {
+    expect(normalizeTheme('conflict')).toBe('conflict');
+    expect(normalizeTheme(' Leadership ')).toBe('leadership');
+    expect(normalizeTheme('made-up theme')).toBe('other');
+    expect(normalizeTheme('')).toBeNull();
+    expect(normalizeTheme(42)).toBeNull();
+  });
+
+  it('a follow-up keeps its main question type and theme', () => {
+    const i = interview({ mode: 'interview' });
+    const opener = turn({ kind: 'question', mainIndex: 0, type: 'opener' });
+    expect(nextTurnPlan(i, [opener], 'follow_up')).toEqual({ type: 'opener', theme: null });
+    const behavioral = turn({ kind: 'question', mainIndex: 2, type: 'behavioral', theme: 'failure' });
+    expect(nextTurnPlan(i, [behavioral], 'follow_up')).toEqual({ type: 'behavioral', theme: 'failure' });
+  });
+
+  it('a new main question takes the plan entry, and the closing turn is its own', () => {
+    const i = interview({ mode: 'interview' });
+    const first = turn({ kind: 'question', mainIndex: 0, type: 'opener' });
+    expect(nextTurnPlan(i, [first], 'question')).toEqual({ type: 'motivation', theme: null });
+    expect(nextTurnPlan(i, [first], 'closing')).toEqual({ type: 'closing', theme: null });
+  });
+});
+
+describe('planNext with question types', () => {
+  const ctx = (mode: Interview['mode'], questions: number, turns: Turn[]) => ({ interview: interview({ mode, questions }), turns, mainQuestions: questions });
+  const lastMain = [turn({ id: 'q3', kind: 'question', mainIndex: 2 }), turn({ id: 'f1', kind: 'follow_up', mainIndex: 2 }), turn({ id: 'f2', kind: 'follow_up', mainIndex: 2 })];
+
+  it('offers the closing turn after the last main question in interview mode of 3 or more', () => {
+    expect(planNext(ctx('interview', 3, lastMain)).ask).toBe('closing');
+    const oneFollowUp = lastMain.slice(0, 2);
+    expect(planNext(ctx('interview', 3, oneFollowUp)).ask).toBe('follow_up_or_closing');
+  });
+
+  it('ends after the closing turn', () => {
+    expect(planNext(ctx('interview', 3, [turn({ kind: 'closing', mainIndex: 2 })])).ask).toBe('end');
+  });
+
+  it('does not add a closing turn in practice mode, or in an interview of 1 or 2', () => {
+    expect(planNext(ctx('practice', 3, lastMain)).ask).toBe('end');
+    expect(planNext(ctx('interview', 2, [turn({ kind: 'question', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 })])).ask).toBe('end');
+  });
+
+  it('still plans an interview whose old turns have no type', () => {
+    const old = [turn({ kind: 'question', mainIndex: 0 }), turn({ kind: 'follow_up', mainIndex: 0 })];
+    expect(planNext(ctx('practice', 3, old)).ask).toBe('follow_up_or_next');
+  });
+});
+
+describe('analyzers judge each question type on its own terms', () => {
+  it('an opener gets no STAR score, while an old turn without a type still does', async () => {
+    const opener = await new RuleAnalyzer().analyze({ interview: interview(), turns: [answered({ type: 'opener' })] });
+    expect(opener.answers[0]!.star).toBeNull();
+    const old = await new RuleAnalyzer().analyze({ interview: interview(), turns: [answered()] });
+    expect(old.answers[0]!.star).not.toBeNull();
+  });
+
+  it('the closing answer is not flagged short for being brief', async () => {
+    const brief = { ...ANSWER, answerLengthMs: 5_000 };
+    const closing = await new RuleAnalyzer().analyze({ interview: interview(), turns: [turn({ kind: 'closing', type: 'closing', answer: brief })] });
+    expect(closing.answers[0]!.measures.flags.tooShort).toBe(false);
+    const behavioral = await new RuleAnalyzer().analyze({ interview: interview(), turns: [turn({ answer: brief })] });
+    expect(behavioral.answers[0]!.measures.flags.tooShort).toBe(true);
+  });
+
+  it('a model STAR score is kept for a behavioral answer and dropped for a situational one', async () => {
+    const analyze = (type: Turn['type']) => new HybridAnalyzer(fakeLlm(reportJson())).analyze({ interview: interview(), turns: [answered({ type })] });
+    expect((await analyze('behavioral')).answers[0]!.star).not.toBeNull();
+    expect((await analyze('situational')).answers[0]!.star).toBeNull();
+  });
+});

@@ -9,6 +9,7 @@ import { aggregate } from './aggregate.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
+import { isThemedType, nextTurnPlan, turnType } from './question-plan.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
@@ -16,9 +17,9 @@ import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
-  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
-  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
-  type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
+  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES,
+  type Account, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewLength, type InterviewMode, type QuestionTheme,
+  type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
 export type { TeamRow, TeamSummary } from './team.ts';
@@ -102,6 +103,8 @@ export interface StartOptions {
   questions?: number;
   /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
   length?: InterviewLength;
+  /** Practice only: ask the full mix of question types instead of behavioral ones. Interview mode of 3 or more always does. */
+  mix?: boolean;
 }
 
 export interface AnswerInput {
@@ -252,9 +255,11 @@ export class Simulator {
     }
     const questions = account.dev?.mainQuestions ?? asked;
     const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
+    // The mix is a practice option: an interview of 3 or more has it anyway.
+    const mix = mode === 'practice' && opts.mix === true ? 'full' : null;
     const now = this.now();
     const interview: Interview = {
-      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, status: 'in_progress',
+      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, mix, status: 'in_progress',
       startedAt: now, endedAt: null, lastActivityAt: now, deletedByUser: false, failureReason: null,
       strategies: {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
@@ -474,9 +479,13 @@ export class Simulator {
       return null;
     }
     const last = turns[turns.length - 1];
+    const planned = nextTurnPlan(interview, turns, next.kind);
     const turn: Turn = {
       id: this.deps.ids.next(), interviewId: interview.id, index: turns.length, kind: next.kind,
       mainIndex: !last ? 0 : next.kind === 'question' ? last.mainIndex + 1 : last.mainIndex,
+      // The code chose the type; the model's theme wins when it wrote about another one.
+      type: planned.type,
+      theme: next.kind === 'closing' ? null : next.theme ?? planned.theme,
       prompt: next.text, askedAt: this.now(), answer: null,
     };
     // Refused when the interview ended meanwhile, or the position is taken.
@@ -579,10 +588,14 @@ export class Simulator {
     return list.map((i) => this.settle(i));
   }
 
-  /** One trend point per interview (idea 14), oldest first, from its latest ready report. */
-  async historySummary(account: Account): Promise<TrendPoint[]> {
+  /**
+   * What History charts: one trend point per interview (idea 14, oldest
+   * first, from its latest ready report), and one series per theme with a
+   * point per answered behavioral or situational question (oldest first).
+   */
+  async historySummary(account: Account): Promise<HistorySummary> {
     const list = (await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 500 })).map((i) => this.settle(i));
-    if (!list.length) return [];
+    if (!list.length) return { points: [], themes: [] };
     const parts = await this.repo.turnsAndReports(list.map((i) => i.id));
     const points: TrendPoint[] = list.map((i) => {
       const report = latestReport(parts.get(i.id)?.reports ?? []);
@@ -598,7 +611,24 @@ export class Simulator {
         timeToStartMs: agg?.medianTimeToStartMs ?? null,
       };
     });
-    return points.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    const byTheme = new Map<QuestionTheme, ThemePoint[]>();
+    for (const i of [...list].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+      const part = parts.get(i.id);
+      const report = latestReport(part?.reports ?? []);
+      const feedback = new Map((report?.status === 'ready' ? report.answers : []).map((a) => [a.turnId, a]));
+      for (const t of part?.turns ?? []) {
+        const type = turnType(t);
+        // Only a behavioral or situational question has a theme; an old one without reads as 'other'.
+        if (!t.answer || !isThemedType(type)) continue;
+        const theme = t.theme ?? 'other';
+        const fb = feedback.get(t.id);
+        const series = byTheme.get(theme) ?? [];
+        series.push({ turnId: t.id, interviewId: i.id, startedAt: i.startedAt, score: fb?.score ?? null, fillerPerMinute: fb?.measures.fillerPerMinute ?? null });
+        byTheme.set(theme, series);
+      }
+    }
+    const themes: ThemeTrend[] = QUESTION_THEMES.filter((t) => byTheme.has(t)).map((theme) => ({ theme, points: byTheme.get(theme)! }));
+    return { points: points.sort((a, b) => a.startedAt.localeCompare(b.startedAt)), themes };
   }
 
   async view(account: Account, id: string): Promise<InterviewView> {

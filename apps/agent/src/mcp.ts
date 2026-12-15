@@ -19,7 +19,7 @@ const fail = (e: unknown) => ({
   ...text(e instanceof DomainError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e)),
 });
 const wrap = <A,>(fn: (a: A) => Promise<string>) => async (a: A) => { try { return text(await fn(a)); } catch (e) { return fail(e); } };
-const askLine = (t: Turn) => `${t.kind === 'follow_up' ? 'Follow-up' : `Question ${t.mainIndex + 1}`} (turn ${t.id}):\n${t.prompt}`;
+const askLine = (t: Turn) => `${t.kind === 'follow_up' ? 'Follow-up' : t.kind === 'closing' ? 'Your turn to ask' : `Question ${t.mainIndex + 1}`} (turn ${t.id}):\n${t.prompt}`;
 
 const server = new McpServer({ name: 'interview-simulator', version: '1.0.0' });
 
