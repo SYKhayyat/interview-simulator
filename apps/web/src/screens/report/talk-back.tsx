@@ -4,7 +4,7 @@
 // score: a self-rating and an objection are saved as grades of their own.
 import { useState } from 'preact/hooks';
 import type { Grade } from '@isim/core';
-import { api, ApiError, type TalkBackResult } from '../../api.ts';
+import { api, ApiError, type InterviewView, type TalkBackResult } from '../../api.ts';
 import { Spinner } from '../../components.tsx';
 
 /** One point of the report a user can answer back to. */
@@ -29,6 +29,13 @@ export function objectionOf(feedback: Grade[], t: TalkTarget): Grade | null {
 /** The coach's replies under one answer, oldest first. */
 export function repliesUnder(feedback: Grade[], turnId: string): Grade[] {
   return feedback.filter((x) => x.metric === 'reply' && x.target.kind === 'turn' && x.target.turnId === turnId);
+}
+
+/** The view after an objection: their grade and the reply, with nothing else touched. */
+export function withChangedFeedback(v: InterviewView, r: TalkBackResult): InterviewView {
+  const gone = r.grade.id;
+  const kept = v.feedback.filter((g) => g.id !== gone);
+  return { ...v, feedback: [...kept, r.grade, ...(r.reply ? [r.reply] : [])] };
 }
 
 /** Their score beside ours, in the same words the rest of the report uses. */
