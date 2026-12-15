@@ -177,6 +177,9 @@ describe('The team and eval read-only view', () => {
     const rows = await sim.userFeedback(ta);
     expect(rows.map((g) => g.metric).sort()).toEqual(['disagreement', 'reply', 'self_score']);
     expect(await code(sim.userFeedback(a))).toBe('forbidden');
+    // The eval screen is for admins, and an admin need not be on the team.
+    const admin = { ...(await user(sim, 'admin@example.edu')), admin: true };
+    expect((await sim.userFeedback(admin)).length).toBe(rows.length);
     // Not the team's or the analyzer's grades: those are what the screens' averages use.
     const all = await sim.trace(ta, interview.id);
     expect(all.grades.some((g) => g.metric === 'quality')).toBe(true);

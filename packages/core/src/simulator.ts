@@ -928,9 +928,14 @@ export class Simulator {
     return report;
   }
 
-  /** Every self-rating and disagreement of every interview, and the replies: staff only, read-only. */
+  /**
+   * Every self-rating and disagreement of every interview, and the replies: the team
+   * reads them on the team screen and admins on the eval screen, read-only.
+   */
   async userFeedback(account: Account): Promise<Grade[]> {
-    this.requireStaff(account);
+    if (!isStaff(account) && !this.isAdminEmail(account.email)) {
+      throw new DomainError('forbidden', 'This list is for the team and the eval screen.');
+    }
     return this.repo.listUserGrades();
   }
 
