@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 17,
+  "next_id": 18,
   "tasks": [
     {
       "id": 1,
@@ -203,6 +203,21 @@
       "closed_by": "0b90f4a8057cf39bb85c9619e80a649deb0b2fc1",
       "created": "2026-12-15T03:29:56.631635094Z",
       "updated": "2026-12-15T03:45:40.263802122Z"
+    },
+    {
+      "id": 17,
+      "title": "merge origin/privacy 07b09d6 (opt-out removal) into wave-1 and re-run the check",
+      "state": "todo",
+      "branch": "wave-1",
+      "location": {
+        "file": "packages/adapters/src/speech/stt.ts",
+        "line": 20
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T12:03:01.347232804Z",
+      "updated": "2026-12-15T12:03:01.347232804Z"
     }
   ]
 }
