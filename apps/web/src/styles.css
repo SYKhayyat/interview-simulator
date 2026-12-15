@@ -508,3 +508,18 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .ring .ring-val { transition: none; }
   .btn, .choice { transition: none; }
 }
+
+/* Print the report cleanly: no chrome, no audio, each answer kept whole. The
+   share panel opens the answer <details> before printing (see share-panel.tsx). */
+@media print {
+  .topbar, .share-panel, .jump, .audio, .rating, .next-card, .gen-card,
+  .row-actions, .trace, .events, .report-head .btn, .start-bar { display: none !important; }
+  html, body { background: #fff; }
+  .main { padding: 0; margin: 0; }
+  .report { max-width: none; padding: 0; }
+  .card { box-shadow: none; border: 1px solid #bbb; break-inside: avoid; }
+  .answer, .verdict, .fixes, .sample, .aggregate { break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+  .report-head h1 { font-size: 1.4rem; }
+  blockquote { background: #f2f2f2; }
+}

@@ -30,7 +30,7 @@ function varsOf(env: Bindings): Record<string, string> {
 export default {
   async fetch(req: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/') && url.pathname !== '/healthz') {
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/') && !url.pathname.startsWith('/share/') && url.pathname !== '/healthz') {
       const res = await env.ASSETS.fetch(req);
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);

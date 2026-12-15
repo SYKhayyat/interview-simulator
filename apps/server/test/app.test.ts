@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '@isim/core';
 import { createNodeSimulator } from '@isim/adapters/node';
-import { createApp } from '../src/app.ts';
+import { createApp, SHARE_VIEWS_PER_HOUR } from '../src/app.ts';
 import { configFromEnv } from '../src/config.ts';
 
 function makeApp(extra: Record<string, string> = {}) {
@@ -236,5 +236,94 @@ describe('Instructor HTTP routes', () => {
     const created = await t1.call('POST', '/api/cohorts', { name: 'One' });
     expect((await t2.call('GET', `/api/cohorts/${created.body.cohort.id}/progress`)).status).toBe(403);
     expect((await t1.call('GET', `/api/cohorts/${created.body.cohort.id}/progress`)).status).toBe(200);
+  });
+});
+
+describe('Shareable reports over HTTP', () => {
+  /** Sign in, accept the notice, run a short interview to a report; return the client and id. */
+  async function withReport(app: ReturnType<typeof makeApp>, email = 'sam@example.edu') {
+    const c = client(app);
+    await c.signIn(email);
+    await c.call('POST', '/api/notice');
+    const started = await c.call('POST', '/api/interviews', { targetRole: 'Data analyst', questions: 3 });
+    const id = started.body.interview.id;
+    let turn = started.body.turn;
+    while (turn) {
+      const f = new FormData();
+      f.set('turnId', turn.id);
+      f.set('recordingMs', '45000');
+      f.set('audio', new Blob(['I led the move to a new database and cut costs by 30 percent, and the client renewed the contract.'], { type: 'text/plain' }), 'a.txt');
+      const r = await c.call('POST', `/api/interviews/${id}/answer`, undefined, f);
+      turn = r.body.next;
+    }
+    await c.call('POST', `/api/interviews/${id}/report`, {});
+    return { c, id };
+  }
+
+  it('the owner creates a link; a stranger cannot', async () => {
+    const app = makeApp();
+    const { c, id } = await withReport(app);
+    const share = await c.call('POST', `/api/interviews/${id}/shares`, { days: 7 });
+    expect(share.status).toBe(201);
+    expect(share.body.token).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(share.body.url).toBe(`/share/${share.body.token}`);
+    const stranger = client(app);
+    await stranger.signIn('other@example.edu');
+    expect((await stranger.call('POST', `/api/interviews/${id}/shares`, {})).status).toBe(404);
+  });
+
+  it('lists and revokes the owner’s links', async () => {
+    const app = makeApp();
+    const { c, id } = await withReport(app);
+    const share = await c.call('POST', `/api/interviews/${id}/shares`, {});
+    expect((await c.call('GET', '/api/shares')).body.shares).toHaveLength(1);
+    expect((await c.call('DELETE', `/api/shares/${share.body.id}`)).status).toBe(200);
+    expect((await c.call('GET', '/api/shares')).body.shares[0].active).toBe(false);
+  });
+
+  it('serves the shared report publicly with the right headers and only allowed content', async () => {
+    const app = makeApp();
+    const { c, id } = await withReport(app);
+    const share = await c.call('POST', `/api/interviews/${id}/shares`, {});
+    const res = await app.request(`/share/${share.body.token}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(res.headers.get('content-security-policy')).toBeTruthy(); // the global headers still apply
+    const html = await res.text();
+    expect(html).toContain('sam'); // first name
+    expect(html).toContain('Data analyst'); // role
+    expect(html).not.toContain('sam@example.edu'); // never the email
+    expect(html).not.toContain(id); // no interview id
+    expect(html).not.toContain('audio'); // no audio link
+  });
+
+  it('wrong and revoked tokens are the same 404', async () => {
+    const app = makeApp();
+    const { c, id } = await withReport(app);
+    const share = await c.call('POST', `/api/interviews/${id}/shares`, {});
+    const wrong = await app.request('/share/nope123');
+    expect(wrong.status).toBe(404);
+    await c.call('DELETE', `/api/shares/${share.body.id}`);
+    const revoked = await app.request(`/share/${share.body.token}`);
+    expect(revoked.status).toBe(404);
+    expect(await wrong.text()).toBe(await revoked.text()); // identical body
+  });
+
+  it('rate limits the public route per client IP', async () => {
+    const app = makeApp();
+    const headers = { 'cf-connecting-ip': '203.0.113.7' };
+    for (let i = 0; i < SHARE_VIEWS_PER_HOUR; i++) {
+      expect((await app.request('/share/whatever', { headers })).status).toBe(404); // wrong token, but within the limit
+    }
+    expect((await app.request('/share/whatever', { headers })).status).toBe(429);
+  });
+
+  it('only /share/:token is public; the management routes need sign-in', async () => {
+    const app = makeApp();
+    expect((await app.request('/api/shares')).status).toBe(401);
+    expect((await app.request('/api/interviews/x/shares', { method: 'POST', headers: { 'x-requested-with': 'isim' } })).status).toBe(401);
+    expect((await app.request('/share/bad')).status).toBe(404); // public: 404 on a bad token, not 401
   });
 });

@@ -6,12 +6,12 @@ import type {
 
 import type { TeamRow } from '@isim/core/team';
 import type { EvalBoard, RerunKind } from '@isim/core/evals';
-import type { CohortProgress, InstructorCohort, OpenAssignment, ReviewQueueRow } from '@isim/core';
+import type { CohortProgress, InstructorCohort, NewShare, OpenAssignment, ReviewQueueRow, ShareListing } from '@isim/core';
 import type { EvalReview, EvalRun } from '@isim/core';
 export { isAdmin, isStaff } from '@isim/core/access';
 export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
-export type { Assignment, Cohort, CohortProgress, InstructorCohort, OpenAssignment, ReviewQueueRow };
+export type { Assignment, Cohort, CohortProgress, InstructorCohort, NewShare, OpenAssignment, ReviewQueueRow, ShareListing };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
 export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, TrendPoint, Turn };
@@ -167,6 +167,12 @@ export const api = {
   reviewQueue: () => request<{ rows: ReviewQueueRow[] }>('GET', '/api/team/review-queue'),
   markReviewed: (id: string) => request<{ ok: true }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/review`),
   unmarkReviewed: (id: string) => request<{ ok: true }>('DELETE', `/api/team/interviews/${encodeURIComponent(id)}/review`),
+
+  // Shareable reports (idea 12): the owner creates a read-only link, lists and revokes them.
+  createShare: (interviewId: string, days?: number) =>
+    request<NewShare>('POST', `/api/interviews/${encodeURIComponent(interviewId)}/shares`, { days }),
+  shares: () => request<{ shares: ShareListing[] }>('GET', '/api/shares'),
+  revokeShare: (id: string) => request<{ ok: true }>('DELETE', `/api/shares/${encodeURIComponent(id)}`),
 
   /**
    * Sends the pitch track of an answer and the stretches its microphone lost,

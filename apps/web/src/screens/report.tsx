@@ -13,6 +13,7 @@ import { Generating, type GenerationProgress } from './report/generating.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
 import { Rating } from './report/rating.tsx';
 import { TracePanel } from './report/trace.tsx';
+import { SharePanel } from './share-panel.tsx';
 
 type ReportLoad = { kind: 'none' } | { kind: 'generating'; since: number } | { kind: 'error'; message: string; retry: boolean };
 
@@ -169,6 +170,8 @@ export function ReportScreen(props: { id: string }) {
           })}
 
           {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
+
+          {owner && <SharePanel id={interview.id} />}
 
           {owner && (
             <section class="card next-card" id="next">

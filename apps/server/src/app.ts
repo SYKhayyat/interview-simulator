@@ -6,6 +6,7 @@ import {
   type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewMode, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
+import { renderSharePage } from './share-page.ts';
 
 export interface AppDeps {
   sim: Simulator;
@@ -29,6 +30,8 @@ const DEV_GUESSES_PER_DAY = 10;
 const SESSION = 'isim_session';
 const STATE = 'isim_oauth_state';
 const SESSION_DAYS = 30;
+/** Views one client IP may make of the public share route per hour. */
+export const SHARE_VIEWS_PER_HOUR = 60;
 
 const STATUS: Record<string, number> = {
   unauthenticated: 401, forbidden: 403, not_found: 404, notice_required: 403, daily_cap: 429,
@@ -85,7 +88,10 @@ export function createApp(d: AppDeps) {
 
   app.use('*', async (c, next) => {
     await next();
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.header(k, v);
+    // A route may set its own value (the share link needs no-referrer); the rest apply.
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+      if (!c.res.headers.has(k)) c.header(k, v);
+    }
   });
 
   async function startSession(c: Context, identity: Identity) {
@@ -350,6 +356,15 @@ export function createApp(d: AppDeps) {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });
   });
+
+  // ---- Shareable reports (idea 12): the owner creates, lists and revokes links ----
+
+  api.post('/interviews/:id/shares', async (c) => {
+    const body = await c.req.json<{ days?: number }>().catch(() => ({}) as { days?: number });
+    return c.json(await d.sim.instructor.createShare(me(c), c.req.param('id'), body?.days), 201);
+  });
+  api.get('/shares', async (c) => c.json({ shares: await d.sim.instructor.listShares(me(c)) }));
+  api.delete('/shares/:id', async (c) => { await d.sim.instructor.revokeShare(me(c), c.req.param('id')); return c.json({ ok: true }); });
   // What the browser works out from a recording — its pitch track and where the
   // microphone lost sound — sent after the answer itself so it adds no wait.
   api.post('/interviews/:id/turns/:turnId/pitch', async (c) => {
@@ -466,6 +481,25 @@ export function createApp(d: AppDeps) {
   api.put('/eval/runs/:id', async (c) => {
     const body = await jsonBody<{ notes?: unknown; review?: unknown }>(c);
     return c.json({ run: await d.sim.evals.update(me(c), c.req.param('id'), body) });
+  });
+
+  // ---- The one public route: a shared report by token --------------------------
+  // Rate limited per client IP; wrong, expired and revoked tokens are the same 404
+  // (sharedReport throws not_found for all of them). no-store, noindex, no-referrer.
+
+  app.get('/share/:token', async (c) => {
+    const ip = c.req.header('cf-connecting-ip') || (c.req.header('x-forwarded-for') ?? '').split(',')[0]!.trim() || 'unknown';
+    const hour = new Date();
+    hour.setUTCMinutes(0, 0, 0);
+    if (!(await d.repo.hit(`share:${ip}`, SHARE_VIEWS_PER_HOUR, hour.toISOString()))) {
+      return c.json({ error: { code: 'rate_limited', message: 'Too many requests. Please try again later.' } }, 429);
+    }
+    const shared = await d.sim.instructor.sharedReport(c.req.param('token'));
+    return c.html(renderSharePage(shared), 200, {
+      'cache-control': 'no-store',
+      'x-robots-tag': 'noindex',
+      'referrer-policy': 'no-referrer',
+    });
   });
 
   app.route('/api', api);
