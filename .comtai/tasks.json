@@ -49,46 +49,46 @@
     {
       "id": 4,
       "title": "merge origin/privacy into wave-1",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.161271064Z",
-      "updated": "2026-12-15T11:04:24.161271064Z"
+      "updated": "2026-12-15T11:23:52.597861988Z"
     },
     {
       "id": 5,
       "title": "merge origin/report-evidence into wave-1",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.180152121Z",
-      "updated": "2026-12-15T11:04:24.180152121Z"
+      "updated": "2026-12-15T11:23:52.638290326Z"
     },
     {
       "id": 6,
       "title": "merge origin/drill into wave-1",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.198835401Z",
-      "updated": "2026-12-15T11:04:24.198835401Z"
+      "updated": "2026-12-15T11:23:52.678326476Z"
     },
     {
       "id": 7,
       "title": "merge origin/talk-back into wave-1",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.219433951Z",
-      "updated": "2026-12-15T11:04:24.219433951Z"
+      "updated": "2026-12-15T11:23:52.713949058Z"
     },
     {
       "id": 8,
