@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 17,
+  "next_id": 20,
   "tasks": [
     {
       "id": 1,
@@ -203,6 +203,48 @@
       "closed_by": "0b90f4a8057cf39bb85c9619e80a649deb0b2fc1",
       "created": "2026-12-15T03:29:56.631635094Z",
       "updated": "2026-12-15T03:45:40.263802122Z"
+    },
+    {
+      "id": 17,
+      "title": "One-way video format (§4.9): setup choice, 30 s countdown, 2-minute take, no follow-ups",
+      "state": "done",
+      "branch": "formats",
+      "location": {
+        "file": "packages/core/src/formats.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:32:55.443942969Z",
+      "updated": "2026-12-15T11:32:58.538435058Z"
+    },
+    {
+      "id": 18,
+      "title": "Off-track nudge (§4.16): once per practice answer, in a gap, recorder paused while it plays",
+      "state": "done",
+      "branch": "formats",
+      "location": {
+        "file": "packages/core/src/nudge.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:32:55.493184592Z",
+      "updated": "2026-12-15T11:32:58.575154969Z"
+    },
+    {
+      "id": 19,
+      "title": "Record fillers/nudge.mp3 with npm run make-fillers (needs DEEPGRAM_API_KEY); until then the nudge falls back to the provider voice",
+      "state": "todo",
+      "branch": "formats",
+      "location": {
+        "file": "apps/web/src/lib/fillers.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:32:55.537812305Z",
+      "updated": "2026-12-15T11:32:55.537812305Z"
     }
   ]
 }
