@@ -8,6 +8,7 @@ import { api, type Turn } from '../../api.ts';
 import { Spinner } from '../../components.tsx';
 import { playable } from '../../lib/media.ts';
 import { PitchAndSpeed } from '../prosody.tsx';
+import { Evidence } from './evidence.tsx';
 import { Flags, highlight, MeasureTiles } from './measures.tsx';
 import { Grade, Signal, StarRow } from './parts.tsx';
 
@@ -27,45 +28,49 @@ function Player(props: { url: string; audio: RefObject<HTMLAudioElement | null> 
   return <audio ref={props.audio} controls src={src} class="audio" />;
 }
 
-export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; open: boolean; keepsFillers: boolean }) {
+/**
+ * One answer, with its evidence in front of it: the claim, the words it comes
+ * from and the number behind it. The long explanations wait behind a disclosure,
+ * so a phone shows what was measured without a tap.
+ */
+export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
   const audio = useRef<HTMLAudioElement>(null);
   // The recording is fetched and converted only for a card that has been opened.
-  const [seen, setSeen] = useState(props.open);
+  const [seen, setSeen] = useState(false);
+  const lost = lostMs(a.lostAudio);
   return (
-    <details class="card answer" id={`a-${turn.id}`} open={props.open} onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
+    <details class="card answer" id={`a-${turn.id}`} open>
       <summary>
         <span class="answer-label">{props.label}</span>
         <span class="answer-q">{turn.prompt}</span>
         {fb?.score != null && <Grade score={fb.score} />}
       </summary>
-      {fb && (
-        <div class="note">
-          <p>{fb.note}</p>
-          {fb.quotes.length > 0 && <p class="small muted quote-intro">You said:</p>}
-          {fb.quotes.map((q, n) => <blockquote key={n}>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}”</blockquote>)}
-          {fb.good && <div class="tip tip-good"><h3>What went well</h3><p>{fb.good}</p></div>}
-          {fb.improve && <div class="tip tip-improve"><h3>What to change</h3><p>{fb.improve}</p></div>}
-          {fb.say && (
-            <div class="tip tip-say"><h3>Try saying it like this</h3><p>“{fb.say}”</p>
-              {fb.say.includes('[') && <p class="small muted">Put your own details where you see [brackets].</p>}</div>
-          )}
-        </div>
-      )}
-      {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
-      {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
-      {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
-      {lostMs(a.lostAudio) >= 1000 && <p class="small muted">About {Math.round(lostMs(a.lostAudio) / 1000)} seconds of this recording were lost: the microphone sent no sound at all. Gaps in the transcript there are not yours, and they are not counted against you.</p>}
+      {fb && <p class="answer-note">{fb.note}</p>}
+      {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers} />}
       {m && <Flags m={m} />}
-      {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
-      {a.audioKey && seen && <Player url={api.audioUrl(props.interviewId, turn.id)} audio={audio} />}
-      {a.audioKey && a.words.length > 0 && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
-      <div class="transcript-details">
-        <h3>Transcript</h3>
-        <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
-      </div>
+      {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
+      {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
+      {lost >= 1000 && <p class="small muted">About {Math.round(lost / 1000)} seconds of this recording were lost: the microphone sent no sound at all. Gaps in the transcript there are not yours, and they are not counted against you.</p>}
+      <details class="answer-more" onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
+        <summary>{fb ? 'What went well, what to change, and every number' : 'Your recording and transcript'}</summary>
+        {fb?.good && <div class="tip tip-good"><h3>What went well</h3><p>{fb.good}</p></div>}
+        {fb?.improve && <div class="tip tip-improve"><h3>What to change</h3><p>{fb.improve}</p></div>}
+        {fb?.say && (
+          <div class="tip tip-say"><h3>Try saying it like this</h3><p>“{fb.say}”</p>
+            {fb.say.includes('[') && <p class="small muted">Put your own details where you see [brackets].</p>}</div>
+        )}
+        {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
+        {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
+        {a.audioKey && seen && <Player url={api.audioUrl(props.interviewId, turn.id)} audio={audio} />}
+        {a.audioKey && a.words.length > 0 && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
+        <div class="transcript-details">
+          <h3>Transcript</h3>
+          <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
+        </div>
+      </details>
     </details>
   );
 }

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 4,
+  "next_id": 8,
   "tasks": [
     {
       "id": 1,
@@ -45,6 +45,66 @@
       },
       "created": "2026-12-15T02:45:04.113097025Z",
       "updated": "2026-12-15T02:45:04.113097025Z"
+    },
+    {
+      "id": 4,
+      "title": "split report.tsx into component files with no change in behaviour",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "apps/web/src/screens/report.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T03:29:56.417596522Z",
+      "updated": "2026-12-15T03:30:06.722456691Z"
+    },
+    {
+      "id": 5,
+      "title": "show evidence beside every claim in the report, long explanations behind a disclosure",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "apps/web/src/screens/report.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "fb48c9050ea3603eeea11754635d679660cc99c9",
+      "created": "2026-12-15T03:29:56.483416350Z",
+      "updated": "2026-12-15T03:45:40.263802122Z"
+    },
+    {
+      "id": 6,
+      "title": "reword the slow-start fix and rank it below any other measured problem",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "packages/core/src/analyzers.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "222da337039ad23316c32aa43c0680b9a1090065",
+      "created": "2026-12-15T03:29:56.551073957Z",
+      "updated": "2026-12-15T03:45:40.263802122Z"
+    },
+    {
+      "id": 7,
+      "title": "optional 30-second I-am-excited warm-up before interview mode",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "apps/web/src/screens/setup.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "0b90f4a8057cf39bb85c9619e80a649deb0b2fc1",
+      "created": "2026-12-15T03:29:56.631635094Z",
+      "updated": "2026-12-15T03:45:40.263802122Z"
     }
-  ]
+  ],
+  "last_commit": "0b90f4a8057cf39bb85c9619e80a649deb0b2fc1"
 }
