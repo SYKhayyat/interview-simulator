@@ -3,6 +3,7 @@ import { api, ApiError, type Interview, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Steps, Wave } from '../components.tsx';
 import { InterviewController, type InterviewState } from '../interview/controller.ts';
 import { OneWayPanel } from '../interview/one-way.tsx';
+import { formatLabel } from '@isim/core/formats';
 import { duration } from '../lib/format.ts';
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
@@ -120,7 +121,7 @@ export function Live(props: { id: string }) {
       <Steps at={2} />
       <div class="live-head">
         <span class="muted">
-          <strong>{practice ? 'Practice' : 'Interview'}</strong>
+          <strong>{oneWay ? formatLabel('one_way') : practice ? 'Practice' : 'Interview'}</strong>
           {practice && ` · Question ${Math.min(s.turn.mainIndex + 1, total)} of ${total}`}
           {practice && total > 1 && total <= 12 && (
             <span class="progress-dots" aria-hidden="true">
