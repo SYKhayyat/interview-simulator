@@ -7,6 +7,7 @@ import { api, ApiError } from '../../api.ts';
 import { Link, Loading } from '../../components.tsx';
 import { useSession } from '../../session.ts';
 import { ReportScreen } from '../report.tsx';
+import { shouldAskSelfRating } from './self-rating-rule.ts';
 import { selfScoreOf } from './talk-back.tsx';
 
 const skipKey = (id: string) => `isim:self-skip:${id}`;
@@ -32,10 +33,7 @@ export function ReportWithSelfRating(props: { id: string }) {
     api.view(props.id).then((v) => {
       if (gone) return;
       const answers = v.turns.filter((t) => t.answer);
-      // Only ask the owner, about a finished interview with a report to read, and only once.
-      const worth = v.interview.ownerId === me.account.id && v.interview.status !== 'in_progress'
-        && v.report?.status === 'ready' && answers.length > 0
-        && answers.some((t) => selfScoreOf(v.feedback, t.id) == null) && !skipped(props.id);
+      const worth = shouldAskSelfRating(v, me.account.id, skipped(props.id));
       setTurns(answers.map((t, i) => ({ id: t.id, prompt: t.prompt, label: `A${i + 1}` })));
       setMine(Object.fromEntries(answers.map((t) => [t.id, selfScoreOf(v.feedback, t.id)]).filter(([, s]) => s != null)) as Record<string, number>);
       setPhase(worth ? 'asking' : 'open');
