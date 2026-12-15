@@ -408,16 +408,22 @@ export class SqlRepository implements Repository {
   }
 
   async purgeOwner(ownerId: string) {
+    // Counters that are keyed on the rows about to go are cleared first: a rule
+    // that names the reports or the interviews no longer matches once they are
+    // deleted. 'events:<interviewId>' comes from events, 'reply:<reportId>' from
+    // talk-back's reply cap, and the rest are keyed on the account itself.
     await this.db.batch([
+      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
+      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'reply:' || id FROM reports WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?))", params: [ownerId] },
+      { sql: 'DELETE FROM rate_limits WHERE key IN (?, ?, ?, ?)', params: [`deleted:${ownerId}`, `spent:${ownerId}`, `report:${ownerId}`, `tts:${ownerId}`] },
+      // A claim names the account that held it ('turn:<turnId>').
+      { sql: 'DELETE FROM claims WHERE owner = ?', params: [ownerId] },
       { sql: 'DELETE FROM turns WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM reports WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM grades WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM ai_calls WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM events WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM eval_runs WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
-      // Event counters are keyed 'events:<interviewId>'; clear them before the interviews are gone.
-      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
-      { sql: 'DELETE FROM rate_limits WHERE key IN (?, ?)', params: [`deleted:${ownerId}`, `spent:${ownerId}`] },
       { sql: 'DELETE FROM interviews WHERE owner_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM sessions WHERE account_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM dev_sessions WHERE token NOT IN (SELECT token FROM sessions)' },
