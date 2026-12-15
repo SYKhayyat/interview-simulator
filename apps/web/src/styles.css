@@ -112,6 +112,7 @@ textarea { resize: vertical; margin-top: .75rem; }
 .pill { display: inline-block; padding: .35rem .9rem; border: 1px solid var(--blue); background: var(--blue-xl); color: var(--blue-d); border-radius: 999px; font-weight: 500; }
 .choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .choice-row-3 { grid-template-columns: repeat(3, 1fr); }
+.choice-row-styles { grid-template-columns: repeat(3, 1fr); }
 .choice {
   position: relative; display: flex; flex-direction: column; gap: .15rem; border: 1.5px solid var(--line); border-radius: 14px;
   padding: 1rem 1.1rem; cursor: pointer; background: #fff; transition: border-color .15s, box-shadow .15s, background .15s;
@@ -125,12 +126,25 @@ textarea { resize: vertical; margin-top: .75rem; }
 }
 .choice:focus-within { outline: 3px solid #93c5fd; }
 .choice:has(input:disabled) { opacity: .5; cursor: not-allowed; }
-.choice-icon { font-size: 1.4rem; line-height: 1; margin-bottom: .35rem; }
 .choice-title { font-weight: 700; font-size: 1.02rem; }
 .choice-sub { color: var(--ink-2); font-size: .92rem; }
 
-.choice-points { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--ink-2); }
-.choice-points li { margin: .15rem 0; }
+.kinds { display: grid; gap: .5rem; margin-bottom: .6rem; }
+.kind { display: flex; align-items: flex-start; gap: .7rem; border: 1.5px solid var(--line); border-radius: 12px; padding: .6rem .9rem; cursor: pointer; }
+.kind-on { border-color: var(--blue); background: var(--blue-xl); }
+.kind input { margin-top: .3rem; }
+.kind strong, .kind .small { display: block; }
+.kind:has(input:disabled) { cursor: default; }
+.kind:not(.kind-on):has(input:disabled) { opacity: .5; }
+.options { border: 1.5px solid var(--line); border-radius: 14px; }
+.option + .option { border-top: 1px solid var(--line); }
+.option > summary { display: flex; align-items: baseline; gap: .6rem; padding: .8rem 1.1rem; cursor: pointer; list-style: none; }
+.option > summary::-webkit-details-marker { display: none; }
+.option > summary::before { content: '▸'; color: var(--ink-2); transition: transform .15s; }
+.option[open] > summary::before { transform: rotate(90deg); }
+.option-name { font-weight: 650; }
+.option-value { margin-left: auto; text-align: right; color: var(--ink-2); font-size: .92rem; }
+.option-body { padding: 0 1.1rem 1rem; }
 .stepper { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 .stepper .btn { width: 44px; padding: 0; font-size: 1.25rem; }
 .stepper output { min-width: 2ch; text-align: center; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -184,11 +198,9 @@ textarea { resize: vertical; margin-top: .75rem; }
 
 /* ---- Notice ---- */
 .notice-head { display: flex; align-items: center; gap: .85rem; margin-bottom: .75rem; }
-.icon-badge { flex: none; display: inline-flex; width: 44px; height: 44px; border-radius: 14px; align-items: center; justify-content: center; background: var(--blue-xl); font-size: 1.35rem; }
 .notice-head h1 { margin: 0; }
 .notice-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: .6rem; }
-.notice-list li { display: flex; gap: .75rem; align-items: flex-start; padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: #fbfcfe; }
-.notice-list .ni { flex: none; font-size: 1.15rem; line-height: 1.4; }
+.notice-list li { padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: #fbfcfe; }
 
 /* ---- Steps: Set up → Interview → Report ---- */
 .steps { display: flex; align-items: center; gap: .5rem; list-style: none; padding: 0; margin: 0 0 1.25rem; font-size: .88rem; color: var(--ink-2); flex-wrap: wrap; }
@@ -466,7 +478,6 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .hist-list { display: grid; gap: .6rem; list-style: none; padding: 0; margin: 0 0 1rem; }
 .hist-item { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.15rem; margin: 0; flex-wrap: wrap; }
 .hist-item:hover { border-color: #c7d2fe; }
-.hist-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; background: var(--blue-xl); display: flex; align-items: center; justify-content: center; font-size: 1.15rem; }
 .hist-main { flex: 1 1 14rem; min-width: 0; }
 .hist-title { font-weight: 650; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-meta { margin: 0; font-size: .88rem; color: var(--ink-2); }
@@ -481,7 +492,6 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .more-menu button:hover { background: #f1f5f9; }
 .more-menu .danger { color: var(--red); }
 .empty { text-align: center; padding: 3rem 1.5rem; }
-.empty-icon { font-size: 2.5rem; margin-bottom: .5rem; }
 
 /* ---- Drills: one question, asked again ---- */
 .drill-tag { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 6px; background: var(--blue-xl); color: var(--blue); border: 1px solid #bfdbfe; font-size: .72rem; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
@@ -503,6 +513,7 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .help-steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 10px; background: var(--grad); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: .9rem; }
 
 @media (max-width: 760px) {
+  .choice-row-styles { grid-template-columns: 1fr; }
   .landing { grid-template-columns: 1fr; gap: 2rem; }
   .features { grid-template-columns: 1fr; margin-top: 2rem; }
   .preview-card + .preview-card { margin-left: 1.25rem; }
@@ -548,8 +559,7 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .answer-more > summary { cursor: pointer; color: var(--blue); font-size: .9rem; }
 
 /* ---- Warm-up card before an interview ---- */
-.aids { border: 1px solid var(--line); border-radius: 10px; margin: .75rem 0; padding: .6rem .9rem .75rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .4rem 1rem; }
-.aids legend { font-weight: 650; padding: 0 .3rem; }
+.aids { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .4rem 1rem; }
 .aid { display: flex; align-items: baseline; gap: .5rem; cursor: pointer; font-size: .95rem; }
 .warmup { max-width: 34rem; margin: 0 auto; }
 .warmup-say { font-size: 1.9rem; font-weight: 700; margin: .1rem 0 1rem; color: var(--blue-d); }

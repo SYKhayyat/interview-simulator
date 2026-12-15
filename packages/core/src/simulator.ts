@@ -15,6 +15,8 @@ import {
   cleanComment, DISAGREEMENT_METRIC, parseTalkBackKind, parseTalkBackTarget, REPLY_METRIC, REPLIES_PER_REPORT, selfScore,
   SELF_SCORE_METRIC, talkBackKey, type ReplyStrategy, type TalkBackTarget,
 } from './talk-back.ts';
+import { STOCK_REPLY } from './interviewers.ts';
+import { extraKinds, fitKinds, isThemedType, KINDS_FROM, nextTurnPlan, roomForKinds, turnType } from './question-plan.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
@@ -22,9 +24,9 @@ import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
-  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
-  type Account, type AnswerFeedback, type Grade, type GradeTarget, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
-  type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
+  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES, QUESTION_TYPES,
+  type Account, type AnswerFeedback, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode,
+  type QuestionMix, type QuestionTheme, type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
 export type { TeamRow, TeamSummary } from './team.ts';
@@ -118,6 +120,8 @@ export interface StartOptions {
    * main question. Everything else is worked out here, not by the caller.
    */
   drillOf?: { interviewId: string; turnId: string } | null;
+  /** Kinds of questions to ask, with 3 or more questions (ignored below that). Behavioral is always in. Default: the mode's own. */
+  mix?: QuestionMix | null;
 }
 
 export interface AnswerInput {
@@ -160,6 +164,22 @@ export interface TalkBackResult {
   replyFailed: 'cap' | 'budget' | 'model' | null;
 }
 
+/** The kinds asked for, checked and in asking order. Null = the app picks, or too few questions to choose. */
+function checkedMix(mix: unknown, questions: number, format: InterviewFormat): QuestionMix | null {
+  if (mix === undefined || mix === null) return null;
+  if (!Array.isArray(mix) || mix.some((k) => !QUESTION_TYPES.includes(k))) {
+    throw new DomainError('invalid', `The kinds of questions must be a list from: ${QUESTION_TYPES.join(', ')}.`);
+  }
+  if (format === 'one_way' && mix.includes('closing')) {
+    throw new DomainError('invalid', 'A one-way interview has nobody to answer questions at the end, so "closing" can\'t be one of its kinds.');
+  }
+  if (questions < KINDS_FROM) return null;
+  if (extraKinds(mix).length > roomForKinds(questions)) {
+    throw new DomainError('invalid', `There can't be more kinds than questions: ${questions} questions have room for ${roomForKinds(questions)} kinds besides behavioral.`);
+  }
+  return fitKinds(mix, questions);
+}
+
 /** Dev mode "make this step fail": thrown inside the retry so the real failure path runs. */
 function simulateFailure(account: Account | undefined, step: 'interviewer' | 'transcription' | 'report'): void {
   if (account?.dev?.fail === step) throw new Error(`Simulated ${step} outage (dev mode)`);
@@ -167,6 +187,8 @@ function simulateFailure(account: Account | undefined, step: 'interviewer' | 'tr
 
 /** The word list is made in the background; past this it is given up, and transcribing goes without it. */
 const VOCABULARY_TIMEOUT_MS = 6000;
+/** The candidate is waiting in silence for the interviewer's answer to their question. */
+const REPLY_TIMEOUT_MS = 8000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The user's own grades of this feature (talk-back), which a report screen shows beside ours. */
@@ -293,9 +315,10 @@ export class Simulator {
     const questions = drill ? 1 : (account.dev?.mainQuestions ?? asked);
     // The source's role is copied: the same question is about the same job.
     const role = drill ? drill.interview.targetRole : ((opts.targetRole ?? '').trim().slice(0, 120) || null);
+    const mix = drill ? null : checkedMix(opts.mix, questions, format);
     const now = this.now();
     const interview: Interview = {
-      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, format, questions, status: 'in_progress',
+      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, format, questions, mix, status: 'in_progress',
       startedAt: now, endedAt: null, lastActivityAt: now, deletedByUser: false, failureReason: null,
       strategies: {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
@@ -316,7 +339,7 @@ export class Simulator {
     this.background(this.prepareVocabulary(interview));
     if (drill) {
       // The wording is copied, not asked: the same question word for word, with no call to the interviewer.
-      const copied = await this.copyTurn(interview, drill.turn.prompt);
+      const copied = await this.copyTurn(interview, drill.turn);
       if (!copied) throw new DomainError('conflict', 'That question could not be asked again.');
       return { interview: (await this.repo.getInterview(interview.id))!, turn: copied };
     }
@@ -338,6 +361,7 @@ export class Simulator {
     const turns = await this.repo.listTurns(source.id);
     const turn = turns.find((t) => t.id === of.turnId);
     if (!turn) throw new DomainError('not_found', 'That question is not part of the interview it names.');
+    if (turn.kind === 'closing') throw new DomainError('invalid', 'That was your turn to ask, so there is no question to answer again.');
     const main = turn.kind === 'question' ? turn : (turns.find((t) => t.kind === 'question' && t.mainIndex === turn.mainIndex) ?? turn);
     return {
       interview: source, turn: main,
@@ -346,10 +370,10 @@ export class Simulator {
   }
 
   /** The drill's one question as its only turn: stored, so nothing ever asks the model for it. */
-  private async copyTurn(interview: Interview, prompt: string): Promise<Turn | null> {
+  private async copyTurn(interview: Interview, source: Turn): Promise<Turn | null> {
     const turn: Turn = {
       id: this.deps.ids.next(), interviewId: interview.id, index: 0, kind: 'question', mainIndex: 0,
-      prompt, askedAt: this.now(), answer: null,
+      prompt: source.prompt, type: source.type, theme: source.theme, askedAt: this.now(), answer: null,
     };
     return (await this.repo.addTurn(turn)) ? turn : null;
   }
@@ -491,7 +515,27 @@ export class Simulator {
     await this.repo.touchInterview(interviewId, this.now());
     const all = [...turns.slice(0, -1), answered];
     const next = await this.askNext(interview, all, account);
+    if (turn.kind === 'closing') {
+      // The interview is already stored as completed, so nothing here can fail it.
+      answered.reply = await this.closingReply(interview, all, account);
+      await this.repo.setReply(turn.id, answered.reply)
+        .catch((e) => console.error(`[interviewer] interview ${interviewId}: the closing reply was not saved: ${errorMessage(e)}`));
+    }
     return { interview: (await this.repo.getInterview(interviewId))!, answered, next };
+  }
+
+  /** The interviewer's answer to the candidate's own questions. One try, and a stock line if it fails: they are waiting. */
+  private async closingReply(interview: Interview, turns: Turn[], account: Account): Promise<string> {
+    try {
+      simulateFailure(account, 'interviewer');
+      return await withTimeout(
+        (signal) => this.deps.interviewer.reply({ interview, turns, mainQuestions: interview.questions, signal }),
+        Math.min(REPLY_TIMEOUT_MS, this.config.aiTimeoutMs), 'The closing reply',
+      );
+    } catch (e) {
+      console.error(`[interviewer] interview ${interview.id}: closing reply: ${errorMessage(e)}`);
+      return STOCK_REPLY;
+    }
   }
 
   /**
@@ -551,9 +595,13 @@ export class Simulator {
       return null;
     }
     const last = turns[turns.length - 1];
+    const planned = nextTurnPlan(interview, turns, next.kind);
     const turn: Turn = {
       id: this.deps.ids.next(), interviewId: interview.id, index: turns.length, kind: next.kind,
       mainIndex: !last ? 0 : next.kind === 'question' ? last.mainIndex + 1 : last.mainIndex,
+      // The code chose the type; the model's theme wins when it wrote about another one.
+      type: planned.type,
+      theme: next.kind === 'closing' ? null : next.theme ?? planned.theme,
       prompt: next.text, askedAt: this.now(), answer: null,
     };
     // Refused when the interview ended meanwhile, or the position is taken.
@@ -656,10 +704,15 @@ export class Simulator {
     return list.map((i) => this.settle(i));
   }
 
-  /** One trend point per interview (idea 14), oldest first, from its latest ready report. */
-  async historySummary(account: Account): Promise<TrendPoint[]> {
+  /**
+   * What History charts: one trend point per interview (idea 14, oldest
+   * first, from its latest ready report), and one series per theme with a
+   * point per answered main question (oldest first). Follow-ups are part of the
+   * same story, so they are not points of their own.
+   */
+  async historySummary(account: Account): Promise<HistorySummary> {
     const list = (await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 500 })).map((i) => this.settle(i));
-    if (!list.length) return [];
+    if (!list.length) return { points: [], themes: [] };
     const parts = await this.repo.turnsAndReports(list.map((i) => i.id));
     const points: TrendPoint[] = list.map((i) => {
       const report = latestReport(parts.get(i.id)?.reports ?? []);
@@ -675,7 +728,24 @@ export class Simulator {
         timeToStartMs: agg?.medianTimeToStartMs ?? null,
       };
     });
-    return points.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    const byTheme = new Map<QuestionTheme, ThemePoint[]>();
+    for (const i of [...list].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+      const part = parts.get(i.id);
+      const report = latestReport(part?.reports ?? []);
+      const feedback = new Map((report?.status === 'ready' ? report.answers : []).map((a) => [a.turnId, a]));
+      for (const t of part?.turns ?? []) {
+        const type = turnType(t);
+        // Answers from before themes existed have none: they belong to no series.
+        if (!t.answer || t.kind !== 'question' || !isThemedType(type) || !t.theme) continue;
+        const theme = t.theme;
+        const fb = feedback.get(t.id);
+        const series = byTheme.get(theme) ?? [];
+        series.push({ turnId: t.id, interviewId: i.id, startedAt: i.startedAt, score: fb?.score ?? null, fillerPerMinute: fb?.measures.fillerPerMinute ?? null });
+        byTheme.set(theme, series);
+      }
+    }
+    const themes: ThemeTrend[] = QUESTION_THEMES.filter((t) => byTheme.has(t)).map((theme) => ({ theme, points: byTheme.get(theme)! }));
+    return { points: points.sort((a, b) => a.startedAt.localeCompare(b.startedAt)), themes };
   }
 
   /**

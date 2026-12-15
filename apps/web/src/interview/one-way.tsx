@@ -1,43 +1,21 @@
-// The one-way, recorded-video style format, as the screen shows it: the choice
-// on the setup screen, and the clock on the live screen. The rules themselves
+// The one-way, recorded-video style format, as the screen shows it: what to
+// expect on the setup screen, and the clock on the live screen. The rules themselves
 // are in @isim/core/formats; nothing here decides anything, it only shows them.
-import type { InterviewFormat } from '@isim/core';
-import { formatLabel, ONE_WAY, ONE_WAY_NOTICE, ONE_WAY_TIPS, type OneWayClock } from '@isim/core/formats';
+import { ONE_WAY, ONE_WAY_NOTICE, ONE_WAY_TIPS, type OneWayClock } from '@isim/core/formats';
 import { duration } from '../lib/format.ts';
 
-const FORMATS: { id: InterviewFormat; title: string; tagline: string }[] = [
-  { id: 'standard', title: 'Standard', tagline: 'Questions and follow-ups, at your own pace.' },
-  { id: 'one_way', title: formatLabel('one_way'), tagline: 'You record each answer alone: time to think, then one take.' },
-];
-
-/** Setup screen: the format choice, with the checklist for talking to a camera. */
-export function FormatChoice(props: { format: InterviewFormat; onChange: (f: InterviewFormat) => void }) {
+/** Setup screen: what to expect, shown when one-way is the kind of interview picked. */
+export function OneWayNote() {
   return (
-    <fieldset class="field">
-      <legend class="field-label"><span class="section-n">2</span>Format</legend>
-      <div class="choice-row">
-        {FORMATS.map((f) => (
-          <label key={f.id} class={`choice ${props.format === f.id ? 'choice-on' : ''}`}>
-            <input type="radio" name="format" value={f.id} checked={props.format === f.id} onChange={() => props.onChange(f.id)} />
-            <span class="choice-icon" aria-hidden="true">{f.id === 'one_way' ? '🎥' : '💬'}</span>
-            <span class="choice-title">{f.title}</span>
-            <span class="choice-sub">{f.tagline}</span>
-          </label>
-        ))}
-      </div>
-      {props.format === 'one_way' && (
-        <div class="oneway-note">
-          <p class="small"><strong>Know the format before you face it.</strong> The question is shown and read out,
-            then you get {ONE_WAY.thinkingMs / 1000} seconds to think before one recorded answer of up to {ONE_WAY.answerMs / 60_000} minutes.
-            No follow-ups, no pause, no second try.</p>
-          <ul class="small">{ONE_WAY_TIPS.map((t) => <li key={t}>{t}</li>)}</ul>
-          <p class="muted small">{ONE_WAY_NOTICE}</p>
-        </div>
-      )}
-      {props.format === 'standard' && (
-        <p class="muted small">Questions with follow-ups, which is what most live interviews sound like.</p>
-      )}
-    </fieldset>
+    <div class="oneway-note small">
+      <p>The question is shown and read out. You get {ONE_WAY.thinkingMs / 1000} seconds to think, then one recording
+        of up to {ONE_WAY.answerMs / 60_000} minutes. No follow-ups, no pause, no second try.</p>
+      <p class="muted">{ONE_WAY_NOTICE}</p>
+      <details>
+        <summary>Tips for recording yourself</summary>
+        <ul>{ONE_WAY_TIPS.map((t) => <li key={t}>{t}</li>)}</ul>
+      </details>
+    </div>
   );
 }
 

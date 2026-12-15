@@ -16,13 +16,13 @@ describe('the one-way format', () => {
   it('never asks a follow-up, whatever the standard rules would have done', () => {
     // The standard plan wants a follow-up after every main answer; one-way does not.
     const ctx = { interview: interview('one_way', 2), turns: [answered(0, 'question')], mainQuestions: 2 };
-    expect(planNext(ctx)).toEqual({ ask: 'next_question', nextMain: 1 });
-    expect(planNext({ ...ctx, turns: [...ctx.turns, answered(1, 'question')] })).toEqual({ ask: 'end', nextMain: 2 });
+    expect(planNext(ctx)).toMatchObject({ ask: 'next_question', nextMain: 1 });
+    expect(planNext({ ...ctx, turns: [...ctx.turns, answered(1, 'question')] })).toMatchObject({ ask: 'end', nextMain: 2 });
   });
 
   it('still asks the follow-ups in the standard format', () => {
     const ctx = { interview: interview('standard', 2), turns: [answered(0, 'question')], mainQuestions: 2 };
-    expect(planNext(ctx)).toEqual({ ask: 'follow_up', nextMain: 1 });
+    expect(planNext(ctx)).toMatchObject({ ask: 'follow_up', nextMain: 1 });
   });
 
   it('tells the report about the format', () => {

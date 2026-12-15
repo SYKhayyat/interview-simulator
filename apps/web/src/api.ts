@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, DevSettings, Grade, Interview, InterviewFormat, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
 import type { DrillComparison } from '@isim/core/drill';
@@ -14,7 +14,8 @@ export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
-export type { Account, AiCall, DevSettings, Grade, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { Account, AiCall, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { QuestionTheme, QuestionType, ThemePoint, ThemeTrend } from '@isim/core';
 
 /** Main questions today: `held` are still to come in an unfinished interview. */
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
@@ -76,12 +77,12 @@ export const api = {
    * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md),
    * and `format` picks the one-way format (docs/plan/8-formats.md).
    */
-  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; drillOf?: { interviewId: string; turnId: string }; format?: InterviewFormat }) =>
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; drillOf?: { interviewId: string; turnId: string }; format?: InterviewFormat; mix?: QuestionType[] }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   /** Every attempt at the question a drill repeats; null when it is not a drill or its source is gone. */
   drillComparison: (id: string) => request<{ comparison: DrillComparison | null }>('GET', `/api/interviews/${encodeURIComponent(id)}/drill`),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
-  historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),
+  historySummary: () => request<HistorySummary>('GET', '/api/history/summary'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),
   remove: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}`),
   deletePermanently: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}/permanently`),

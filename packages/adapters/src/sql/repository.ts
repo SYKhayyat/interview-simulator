@@ -37,7 +37,7 @@ const toInterview = (r: Row): Interview => ({
   id: String(r.id), ownerId: String(r.owner_id), targetRole: s(r.target_role),
   mode: r.mode as Interview['mode'],
   // Written before formats existed: those were all standard interviews.
-  format: (s(r.format) as Interview['format']) ?? 'standard', questions: Number(r.questions),
+  format: (s(r.format) as Interview['format']) ?? 'standard', questions: Number(r.questions), mix: r.mix ? json(r.mix) : null,
   status: r.status as Interview['status'], startedAt: String(r.started_at), endedAt: s(r.ended_at),
   lastActivityAt: String(r.last_activity_at), deletedByUser: Number(r.deleted_by_user) === 1,
   failureReason: s(r.failure_reason), strategies: json(r.strategies),
@@ -46,8 +46,9 @@ const toInterview = (r: Row): Interview => ({
 
 const toTurn = (r: Row): Turn => ({
   id: String(r.id), interviewId: String(r.interview_id), index: Number(r.idx), kind: r.kind as Turn['kind'],
-  mainIndex: Number(r.main_index), prompt: String(r.prompt), askedAt: String(r.asked_at),
-  answer: r.answer ? json(r.answer) : null,
+  mainIndex: Number(r.main_index), type: (r.question_type as Turn['type']) ?? null, theme: (r.theme as Turn['theme']) ?? null,
+  prompt: String(r.prompt), askedAt: String(r.asked_at),
+  answer: r.answer ? json(r.answer) : null, reply: s(r.reply),
 });
 
 const toEvalRun = (r: Row): EvalRun => ({
@@ -71,10 +72,10 @@ const toEvent = (r: Row): TraceEvent => ({
 
 // Columns are appended in merge order (drill, then the interview formats), so old rows and
 // every branch's own additions stay in the same order.
-const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, drill_interview_id, drill_turn_id, format';
+const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, drill_interview_id, drill_turn_id, format, mix';
 const interviewValues = (i: Interview): SqlValue[] => [
   i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
-  i.drillInterviewId ?? null, i.drillTurnId ?? null, i.format,
+  i.drillInterviewId ?? null, i.drillTurnId ?? null, i.format, i.mix ? JSON.stringify(i.mix) : null,
 ];
 /** A day's total carried over from interviews deleted for good (see deleteInterview). Params: key, day start. */
 const CARRIED = 'COALESCE((SELECT count FROM rate_limits WHERE key = ? AND window_start >= ?), 0)';
@@ -156,7 +157,7 @@ export class SqlRepository implements Repository {
 
   async createInterview(i: Interview, cap: CapGuard | null) {
     if (!cap) {
-      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(16)})`, interviewValues(i));
+      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(17)})`, interviewValues(i));
       return true;
     }
     // Count and insert in one statement, so parallel starts cannot all see room.
@@ -164,7 +165,7 @@ export class SqlRepository implements Repository {
     // Same window as questionsUsed (AUDIT-REFRESH §7): an idle in-progress interview
     // counts only the questions it actually asked, so the UI's `remaining` matches.
     const { changes } = await this.db.run(
-      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(16)}
+      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(17)}
        WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN i.questions ELSE ${ASKED} END), 0)
               FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed')
              + ${CARRIED} + ? <= ?`,
@@ -242,16 +243,19 @@ export class SqlRepository implements Repository {
 
   async addTurn(t: Turn) {
     const { changes } = await this.db.run(
-      `INSERT INTO turns (id, interview_id, idx, kind, main_index, prompt, asked_at, answer) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      `INSERT INTO turns (id, interview_id, idx, kind, main_index, question_type, theme, prompt, asked_at, answer) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM interviews WHERE id = ? AND status = 'in_progress')
        ON CONFLICT DO NOTHING`,
-      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null, t.interviewId],
+      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.type ?? null, t.theme ?? null, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null, t.interviewId],
     );
     return changes === 1;
   }
   async answerTurn(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NULL', [JSON.stringify(answer), turnId]);
     return changes === 1;
+  }
+  async setReply(turnId: string, reply: string) {
+    await this.db.run('UPDATE turns SET reply = ? WHERE id = ?', [reply, turnId]);
   }
   async updateAnswer(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NOT NULL', [JSON.stringify(answer), turnId]);

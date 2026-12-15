@@ -51,7 +51,7 @@ export function HearIt(props: { text: string; class?: string }) {
   return (
     <span class="hear-it">
       {state === 'idle'
-        ? <button class="btn btn-sm" onClick={() => void start()}>🔊 Hear it</button>
+        ? <button class="btn btn-sm" onClick={() => void start()}>Hear it</button>
         : <button class="btn btn-sm" onClick={halt}>Stop</button>}
       {state === 'playing' && <span class="small muted" role="status">Reading it aloud in the interviewer's voice…</span>}
       {error && <span class="small error-text" role="alert">{error}</span>}

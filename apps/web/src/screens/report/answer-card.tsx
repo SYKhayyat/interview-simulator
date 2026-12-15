@@ -65,7 +65,7 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
       )}
       {props.talkBack && <Replies feedback={props.talkBack.feedback} turnId={turn.id} />}
       {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers} />}
-      {props.again && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
+      {props.again && turn.kind !== 'closing' && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
       {m && <Flags m={m} />}
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
@@ -86,6 +86,12 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
           <h3>Transcript</h3>
           <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
         </div>
+        {turn.reply && (
+          <div class="transcript-details">
+            <h3>The interviewer's answer</h3>
+            <p class="transcript">{turn.reply}</p>
+          </div>
+        )}
       </details>
     </details>
   );

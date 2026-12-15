@@ -1,25 +1,29 @@
 // Prompts are versioned data. A saved report records the version that made
 // it, so a new prompt can be replayed over old interviews and compared.
-import type { Interview, Packet, Turn } from './types.ts';
+import { isThemedType, turnType, type PlannedQuestion, type QuestionPlan } from './question-plan.ts';
+import { QUESTION_THEMES, type Interview, type Packet, type Turn } from './types.ts';
 
-export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v3';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v10';
+export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v4';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v11';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
   const role = i.targetRole?.trim() ? `The candidate is preparing for: "${i.targetRole.trim()}". Fit every question to that role.` : 'No target role was given: ask questions that suit a student or new graduate applying for an internship or first job.';
   return [
-    'You are a balanced, businesslike interviewer running a spoken behavioral interview.',
+    'You are a balanced, businesslike interviewer running a spoken mock interview.',
     role,
-    `The interview has ${mainQuestions} main behavioral questions, each followed by one or two follow-ups.`,
+    `The interview has ${mainQuestions} main questions, each followed by one or two follow-ups.`,
+    'Main questions come in types, each with its own job: opener (who they are), motivation (why this role or field), behavioral (a real past situation), situational (a hypothetical scenario: "Imagine you are…"), and closing (their turn to ask you). Only behavioral and situational questions have a theme from this list: ' + QUESTION_THEMES.join(', ') + '. The type of each question is decided for you: write the question it asks for, never another type.',
     'Rules:',
-    '- Ask about real past situations (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). Never repeat a topic already covered.',
+    '- For a behavioral question, ask about a real past situation (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). For the other types, do not demand a past story: an opener or a motivation question is about them and their reasons, a situational one is about what they would do.',
+    '- Never repeat a topic already covered.',
     '- A follow-up MUST refer to something specific the candidate just said: a name, number, tool, or detail.',
     '- You read the candidate\'s words through speech-to-text, which mishears names and uncommon terms. If a name or word looks odd or out of place, do not repeat it as fact: describe it ("that family", "that class") or ask what they meant.',
     '- React as a real person would. If they mention something serious (a death, someone hurt, violence, abuse, breaking the law), acknowledge it directly before anything else and ask what happened or whether you heard right; never brush past it with "Thanks." If they are clearly joking or not answering, say so calmly and ask for a real example.',
     '- Probe what is missing: their own actions ("I" not "we"), the result, numbers, what they learned.',
     '- Your words are read aloud: one or two short sentences, plain spoken English, no lists, no markdown, no emojis.',
     '- Give no feedback, scores or praise. Between questions a brief acknowledgement is enough, and it should fit what was just said.',
+    '- For a behavioral or situational question, also return the theme you actually wrote about, exactly one from the list. The theme you are told to try is only a suggestion.',
     '- Reply with JSON only, exactly the shape you are asked for.',
   ].join('\n');
 }
@@ -48,27 +52,77 @@ export function transcriptForPrompt(turns: Turn[]): string {
   return turns
     .map((t) => {
       const a = t.answer ? (verbatim.has(t.id) ? t.answer.transcript : `(gist) ${gist(t.answer.transcript)}`) : '(no answer)';
-      return `Interviewer (${t.kind === 'question' ? `main question ${t.mainIndex + 1}` : 'follow-up'}): ${t.prompt}\nCandidate: ${a}`;
+      const who = t.kind === 'question' ? `main question ${t.mainIndex + 1}` : t.kind === 'closing' ? 'closing, the candidate\'s turn to ask' : 'follow-up';
+      return `Interviewer (${who}): ${t.prompt}\nCandidate: ${a}`;
     })
     .join('\n\n');
 }
 
-export type InterviewerAsk = 'first_question' | 'follow_up' | 'follow_up_or_next' | 'follow_up_or_end' | 'next_question';
+export type InterviewerAsk = 'first_question' | 'follow_up' | 'follow_up_or_next' | 'follow_up_or_end' | 'follow_up_or_closing' | 'next_question' | 'closing';
 
-export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumber: number, mainQuestions: number): string {
+/** How to write one main question, by type. '' when the plan has no entry. */
+function typeLine(p: PlannedQuestion | undefined): string {
+  if (!p) return '';
+  const themes = QUESTION_THEMES.join(', ');
+  switch (p.type) {
+    case 'opener':
+      return 'This is the opener: a warm first question about who they are and what they have done (like "tell me about yourself"), not a past-situation story.';
+    case 'motivation':
+      return 'This is a motivation question: why this role, field or team matters to them, not a past-situation story.';
+    case 'behavioral':
+      return `This is a behavioral question: a real past situation. Try the theme "${p.theme ?? 'achievement'}" (one of: ${themes}); another theme is fine if it fits the interview better.`;
+    case 'situational':
+      return `This is a situational question: a hypothetical scenario ("Imagine you are…") asking what they would do, not what once happened. Try the theme "${p.theme ?? 'pressure'}" (one of: ${themes}).`;
+    case 'closing':
+      return 'This is the closing turn: the candidate asks you the questions.';
+  }
+}
+
+/** The fields of the JSON reply that asking this question needs. */
+function replyShape(p: PlannedQuestion | undefined): string {
+  return isThemedType(p?.type) ? '{"question": "...", "theme": "..."}' : '{"question": "..."}';
+}
+
+/** Keeps a follow-up in the frame of the question it follows: STAR only after a behavioral one. */
+function followLine(turns: Turn[]): string {
+  const t = turnType(turns[turns.length - 1]);
+  if (t === 'behavioral') return '';
+  const what = t === 'opener' ? 'an opener' : t === 'motivation' ? 'a motivation question' : t === 'closing' ? 'the closing turn' : 'a situational question';
+  return `If you ask a follow-up, the question it follows was ${what}: keep the follow-up in that frame, and do not ask it for a past story or a result. This does not limit a new main question.`;
+}
+
+export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumber: number, mainQuestions: number, plan: QuestionPlan = { mains: [], closing: false }): string {
   const history = `Interview so far:\n${transcriptForPrompt(turns)}\n\n`;
+  const main = plan.mains[nextMainNumber - 1];
   switch (ask) {
     case 'first_question':
-      return 'Open the interview: greet the candidate in one short sentence, then ask main question 1.\nReply as {"question": "..."}';
+      return `Open the interview: greet the candidate in one short sentence, then ask main question 1 of ${mainQuestions}.\n${typeLine(plan.mains[0])}\nReply as ${replyShape(plan.mains[0])}`;
     case 'follow_up':
-      return `${history}Ask a follow-up about the candidate's last answer.\nReply as {"follow_up": "..."}`;
+      return `${history}Ask a follow-up about the candidate's last answer.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"follow_up": "..."}`;
     case 'follow_up_or_next':
-      return `${history}Decide: ask a second follow-up only if something important is still unclear (missing result, missing personal action, vague claim) AND another question is likely to get it. If they could not or would not answer the first follow-up, or are not taking it seriously, move on. Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."}`;
+      return `${history}Decide: ask a second follow-up only if something important is still unclear (missing result, missing personal action, vague claim) AND another question is likely to get it. If they could not or would not answer the first follow-up, or are not taking it seriously, move on. Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.${followLine(turns) ? ` ${followLine(turns)}` : ''}\n${main ? `${typeLine(main)}\n` : ''}Reply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."${isThemedType(main?.type) ? ', "theme": "..."' : ''}}`;
     case 'follow_up_or_end':
-      return `${history}This was the last main question. Decide: ask a second follow-up only if something important is still unclear AND another question is likely to get it. Otherwise reply that the interview is over.\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
+      return `${history}This was the last main question. Decide: ask a second follow-up only if something important is still unclear AND another question is likely to get it. Otherwise reply that the interview is over.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
+    case 'follow_up_or_closing':
+      return `${history}This was the last main question. Decide: ask a second follow-up only if something important is still unclear AND another question is likely to get it. Otherwise close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "closing", "question": "..."}`;
     case 'next_question':
-      return `${history}Move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\nReply as {"question": "..."}`;
+      return `${history}Move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\n${typeLine(main)}\nReply as ${replyShape(main)}`;
+    case 'closing':
+      return `${history}Close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview. This is their turn to ask, so keep it to one open invitation.\nReply as {"question": "..."}`;
   }
+}
+
+/** Asks for the interviewer's answer to what the candidate asked in the closing turn, which ends the interview. */
+export function closingReplyUser(turns: Turn[]): string {
+  return `Interview so far:\n${transcriptForPrompt(turns)}\n\n` + [
+    'The candidate has just had their turn to ask you questions. Answer them, then end the interview. For this reply only, use two to four short spoken sentences.',
+    '- Answer what they asked, directly. If they asked several things, take the most important one or two.',
+    '- You have no facts about a particular company, team, pay or hiring process, so never invent any: say it depends on the company, and what is usual for a role like this.',
+    '- If they ask how they did, say their report will cover it. Give no feedback or score.',
+    '- If they had no questions, say that is fine.',
+    '- End with a brief, warm goodbye. Do not ask them anything: they cannot answer.',
+    'Reply as {"reply": "..."}',
+  ].join('\n');
 }
 
 export function analyzerSystem(listens = false): string {
@@ -79,11 +133,17 @@ export function analyzerSystem(listens = false): string {
       ? 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results) and, from the attached recordings, delivery: confidence, energy, clarity, pace and whether the voice sounds flat or engaged. Never judge accent.'
       : 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
     'You get the whole interview as one JSON packet. Each answer has an id (A1, A2…), the question asked, the transcript, and figures measured by software from word timings and the audio: they are accurate, use them instead of guessing.',
-    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; kind is "question" (a main question) or "follow_up"; format "one_way", when present, means a recorded one-way interview: they saw each question, had 30 seconds to think before recording began, then one take of at most 2 minutes, with no pause and no follow-ups; timedOut means a time limit cut the answer off; timing is in milliseconds; lostAudio lists stretches where the recording lost their voice (a microphone or browser fault, not them): the transcript has gaps there, so never say they stopped mid-sentence, trailed off, paused or were slow to start because of words missing there, and judge the answer by what was captured; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
+    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; kind is "question" (a main question), "follow_up", or "closing" (the extra turn where the candidate asks the interviewer); questionType is opener, motivation, behavioral, situational or closing (an answer from before types existed has none: judge it as behavioral); theme is the subject of a behavioral or situational question; format "one_way", when present, means a recorded one-way interview: they saw each question, had 30 seconds to think before recording began, then one take of at most 2 minutes, with no pause and no follow-ups; timedOut means a time limit cut the answer off; timing is in milliseconds; lostAudio lists stretches where the recording lost their voice (a microphone or browser fault, not them): the transcript has gaps there, so never say they stopped mid-sentence, trailed off, paused or were slow to start because of words missing there, and judge the answer by what was captured; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
     'Rules:',
     '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
+    '- Judge each answer on its own type, never by another type\'s standard:',
+    '  - behavioral: a story of something that happened. STAR fits it.',
+    '  - situational: a hypothetical ("what would you do if…"). Judge whether the plan is sound, specific and realistic; do not ask for a real past event, or for a result that already happened.',
+    '  - opener ("tell me about yourself") and motivation ("why this role"): short introductions. Judge whether they are clear, relevant and confident; there is no situation or result to look for.',
+    '  - closing: the candidate\'s turn to ask the interviewer. In one short note say whether their questions are sensible and show interest, and keep everything else about it brief.',
     '- "expected_length" is how much a good answer to this question should say, in words (people speak about 140 words a minute). Decide it from the question and the substance of the answer together. Judge by words, not time: a fast speaker who says enough is not short.',
     '  - The question sets the normal range. An opening "Tell me about a time…" asks for a whole story: about 150 to 450 words. A follow-up about one point of a story already told ("How did you handle that?", "What was the result?") asks for much less: about 40 to 200 words. A yes-or-no or single-fact question needs only a sentence or two.',
+    '  - An opener or motivation question asks for a short introduction: about 40 to 200 words. A situational question takes a full answer, like a behavioral one. The closing answer is brief: 10 to 120 words, and min_words null, since one good question is enough.',
     '  - The answer can move that range: a story that really has several steps, people or setbacks worth telling can run longer, and a point that is fully made in a few sentences can be shorter. Only substance counts. Repetition, detours and retelling what was already said never earn more words, and leaving out what the question asked for never justifies being short.',
     '  - However rich the answer, the range stays within reason for the question: an interviewer would not want a thousand words on "How did you handle that?", or much over 600 on any question.',
     '  - "min_words" is the count below which the answer is too thin, and "max_words" the count above which an interviewer would want them to wrap up. Use null when that side cannot be a problem for this question. Do not criticise length that falls within the range.',
@@ -92,8 +152,8 @@ export function analyzerSystem(listens = false): string {
     '- "good" is one or two sentences on what really worked, pointing at something they said or did. null if nothing did.',
     '- "improve" is one or two sentences with the single change that would help this answer most, as something to do next time. null only if the answer needs no change.',
     '- "say" shows that change: one to three sentences in the first person that they could say out loud, sounding like natural speech. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets], such as [how many people]. Never invent facts. null when "improve" is null.',
-    '- quality is 1 (did not answer) to 5 (excellent, complete STAR with a measurable result).',
-    '- "star" scores the answer structure 0 to 3 for each part: situation (a specific real event with stakes), task (YOUR own responsibility, not the team\'s), action (concrete steps you personally took), result (a measured outcome tied to those actions). 0 = absent, 3 = clear and specific.',
+    '- quality is 1 (did not answer) to 5 (excellent: it answers the question fully, with a measurable result where the question calls for one).',
+    '- "star" scores the answer structure 0 to 3 for each part: situation (a specific real event with stakes), task (YOUR own responsibility, not the team\'s), action (concrete steps you personally took), result (a measured outcome tied to those actions). 0 = absent, 3 = clear and specific. Score it only for a behavioral answer (and its follow-ups); for every other questionType reply "star": null, and never mark an answer down for a missing situation or result when its type does not call for one.',
     ...(listens ? ['- "delivery" is one or two sentences on how the answer sounded, from its recording: what worked and what to change. Point to a moment by quoting its words where you can.'] : []),
     '- Exactly 3 fixes, the most important first. Each fix is one or two sentences, concrete (what to do differently next time), and its "id" is the answer it comes from; do not write ids such as A1 in any text, the candidate never sees them.',
     '- A pause to think before answering is not a fault, even when the slowStart flag is set. Never make it one of the 3 fixes while there is anything else to improve, and if you do mention it, say that a few seconds to think is fine.',
@@ -118,7 +178,7 @@ export function analyzerUser(packet: Packet, listens = false): string {
     ...(listens ? ['', `The recording of each answer is attached after this message, each labelled with its id (${ids.join(', ')}).`] : []),
     '',
     'Reply with exactly this shape:',
-    `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one sentence that sums up the answer", "good": "what worked", "improve": "the one change that helps most", "say": "how they could say it", "quote": "exact words from the transcript", "quality": 3, "expected_length": {"min_words": 150, "max_words": 450}, "star": {"situation": 2, "task": 2, "action": 2, "result": 1}, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}`,
+    `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one sentence that sums up the answer", "good": "what worked", "improve": "the one change that helps most", "say": "how they could say it", "quote": "exact words from the transcript", "quality": 3, "expected_length": {"min_words": 150, "max_words": 450}, "star": {"situation": 2, "task": 2, "action": 2, "result": 1} or null, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]}`,
     `There must be one entry in "answers" for each of: ${ids.join(', ')}.`,
   ].join('\n');
 }

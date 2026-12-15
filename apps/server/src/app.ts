@@ -285,7 +285,7 @@ export function createApp(d: AppDeps) {
     return c.json({ ...r, cap: await d.sim.capStatus(me(c)) }, 201);
   });
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));
-  api.get('/history/summary', async (c) => c.json({ points: await d.sim.historySummary(me(c)) }));
+  api.get('/history/summary', async (c) => c.json(await d.sim.historySummary(me(c))));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
   // The attempts at the question a drill repeats; null when it is not a drill or its source is gone.
   api.get('/interviews/:id/drill', async (c) => c.json({ comparison: await d.sim.drillComparison(me(c), c.req.param('id')) }));

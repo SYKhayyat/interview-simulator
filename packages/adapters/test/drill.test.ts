@@ -217,7 +217,7 @@ describe('Drills (docs/plan/3-drill.md)', () => {
     const { interview: source, turn } = await oneQuestion(sim, a);
     clock.advance(60_000);
     const { interview: drill } = await sim.start(a, { drillOf: { interviewId: source.id, turnId: turn.id } });
-    const points = await sim.historySummary(a);
+    const { points } = await sim.historySummary(a);
     expect(points.map((p) => [p.id, p.drill])).toEqual([[source.id, false], [drill.id, true]]);
     // History itself keeps both, with the pointer that lets the screen label it.
     expect((await sim.history(a)).find((i) => i.id === drill.id)).toMatchObject({ drillInterviewId: source.id });

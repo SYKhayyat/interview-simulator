@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   lost: [] as { startMs: number; endMs: number }[],
-  answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
+  speak: vi.fn(), answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
   /** Recorded time the recorder reports; a test moves it on. */
   recElapsed: 1000,
   /** What the recorder was told to do, in order. */
@@ -17,7 +17,7 @@ vi.mock('../src/api.ts', () => {
 });
 vi.mock('../src/lib/media.ts', () => ({
   decodeRecording: async () => ({}), lostAudioOf: () => h.lost, pitchOf: () => 'pitch',
-  microphone: async () => ({}), speak: async () => ({ ok: true }), stopSpeaking: () => {},
+  microphone: async () => ({}), speak: h.speak, stopSpeaking: () => {},
   MicError: class extends Error {},
   LiveTranscript: class { start() { return false; } stop() {} },
   Recorder: class {
@@ -55,6 +55,7 @@ describe('InterviewController', () => {
     h.numbers.mockResolvedValue(true);
     h.recElapsed = 1000;
     h.recCalls = [];
+    h.speak.mockReset().mockResolvedValue({ ok: true });
   });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -73,6 +74,25 @@ describe('InterviewController', () => {
     await flush();
     expect(c.state.phase).toBe('finished');
     expect(h.numbers).toHaveBeenLastCalledWith('i', 't1', { pitch: 'pitch' });
+  });
+
+  it('reads out the closing reply before it finishes, and an early end stops it', async () => {
+    h.answer.mockResolvedValue({ interview, next: null, answered: { reply: 'It depends.' } });
+    for (const endEarly of [false, true]) {
+      const c = make();
+      await c.ask();
+      let spoken!: (r: { ok: boolean }) => void;
+      h.speak.mockImplementation((text: string) => (text === 'It depends.' ? new Promise((r) => { spoken = r; }) : Promise.resolve({ ok: true })));
+      void c.done();
+      await flush();
+      expect(h.speak).toHaveBeenLastCalledWith('It depends.', {});
+      expect(c.state).toMatchObject({ phase: 'speaking', reply: 'It depends.', answered: 1 });
+      if (endEarly) c.dispose();
+      spoken({ ok: true });
+      await flush();
+      expect(c.state.phase).toBe(endEarly ? 'speaking' : 'finished');
+      expect(c.state.answered).toBe(1);
+    }
   });
 
   it('does not wait for ever for lost audio that cannot be stored', async () => {

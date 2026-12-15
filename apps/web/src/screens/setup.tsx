@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { InterviewFormat, InterviewMode } from '@isim/core';
+import type { InterviewFormat, InterviewMode, QuestionType } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
-import { ONE_WAY, formatLabel } from '@isim/core/formats';
-import { FormatChoice } from '../interview/one-way.tsx';
+import { defaultKinds, extraKinds, fitKinds, kindsIn, KINDS_FROM, roomForKinds } from '@isim/core/question-plan';
+import { OneWayNote } from '../interview/one-way.tsx';
 import { api, ApiError } from '../api.ts';
 import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
 import { time } from '../lib/format.ts';
@@ -13,20 +13,28 @@ import { useSession } from '../session.ts';
 import { markStartedHere } from './live.tsx';
 import { WarmUp } from './warmup.tsx';
 
-const MODES: { id: InterviewMode; title: string; tagline: string; points: string[] }[] = [
-  { id: 'practice', title: 'Practice', tagline: 'Learn at your own pace.', points: [
-    'You see each question as well as hear it',
-    'You can skip the reading and pause your answer',
-    'A short warm-up, a timer and a live transcript',
-    'You can turn any of these off below',
-  ] },
-  { id: 'interview', title: 'Interview', tagline: 'Like the real thing.', points: [
-    'You only hear each question, with no warm-up',
-    'No skipping the reading',
-    'No pausing once you start to answer',
-    'No timer or transcript, only a warning near the end',
-    'You can ask to hear each question once more',
-  ] },
+type StyleId = 'practice' | 'interview' | 'one_way';
+
+/**
+ * The one question "What kind of interview?", which sets both the mode and the
+ * format. One-way has a single way to run, so a mode next to it would be a
+ * choice that changes nothing. Only the picked one shows its `about`.
+ */
+const STYLES: { id: StyleId; mode: InterviewMode; format: InterviewFormat; title: string; tagline: string; about: string | null }[] = [
+  { id: 'practice', mode: 'practice', format: 'standard', title: 'Practice', tagline: 'With help, at your own pace.',
+    about: 'You see each question as well as hear it, and you can pause.' },
+  { id: 'interview', mode: 'interview', format: 'standard', title: 'Interview', tagline: 'Like the real thing.',
+    about: 'You only hear each question, and can ask to hear it once more. No pausing, no timer and no transcript, only a warning near the end.' },
+  { id: 'one_way', mode: 'practice', format: 'one_way', title: 'One-way video style', tagline: 'You record your answers alone.', about: null },
+];
+
+/** The kinds of questions to choose from. They say what a kind is about, never a sample question or the order: the interview should not be predictable. */
+const KINDS: { id: QuestionType; title: string; about: string }[] = [
+  { id: 'opener', title: 'About you', about: 'Your background, and how you introduce yourself.' },
+  { id: 'motivation', title: 'Why this role', about: 'What interests you about the work.' },
+  { id: 'behavioral', title: 'Your experience', about: 'Real situations you have been in. Always included.' },
+  { id: 'situational', title: 'What would you do?', about: 'Made-up situations to think through on the spot.' },
+  { id: 'closing', title: 'Your questions at the end', about: 'You ask the interviewer, and they answer. An extra: it doesn\'t use up a question.' },
 ];
 
 /** Most main questions in one interview (MAX_QUESTIONS in the core). */
@@ -38,8 +46,16 @@ const LENGTHS = [
   { id: 'custom', title: 'Custom', questions: null },
 ] as const;
 const DEFAULT_CUSTOM = 3;
-/** A main question with its follow-ups takes about 3 to 7 minutes. */
-const minutes = (questions: number) => `about ${questions * 3}–${questions * 7} min`;
+/** A main question with its follow-ups takes about 3 to 7 minutes; a one-way question has none, and takes about 3. */
+const minutes = (questions: number, format: InterviewFormat) =>
+  format === 'one_way' ? `about ${questions * 3} min` : `about ${questions * 3}–${questions * 7} min`;
+
+/** What a closed row says about the choice inside it, so nobody has to open it to know. */
+const kindsSummary = (picked: QuestionType[] | null, questions: number) =>
+  questions < KINDS_FROM ? 'Your experience'
+    : !picked ? 'Picked for you'
+      : KINDS.filter((k) => picked.includes(k.id)).map((k) => k.title).join(', ');
+const helpSummary = (on: number, of: number) => (on === of ? 'All on' : on === 0 ? 'All off' : `${on} of ${of} on`);
 
 type Mic = { kind: 'idle' } | { kind: 'asking' } | { kind: 'listening'; heard: boolean; quiet?: boolean } | { kind: 'error'; problem: MicProblem; message: string };
 
@@ -47,10 +63,11 @@ export function Setup() {
   const { me, refresh } = useSession();
   const sup = support();
   const [role, setRole] = useState('');
-  const [format, setFormat] = useState<InterviewFormat>('standard');
-  const [mode, setMode] = useState<InterviewMode>('practice');
+  const [styleId, setStyleId] = useState<StyleId>('practice');
   const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
+  /** The kinds of questions ticked; null while the app picks them, which it does until the first change. */
+  const [picks, setPicks] = useState<QuestionType[] | null>(null);
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -94,8 +111,17 @@ export function Setup() {
   // A preset longer than what is left today falls back to Custom.
   const chosen = preset !== null && preset <= most ? length : 'custom';
   const questions = chosen === 'custom' ? Math.min(wanted, most) : preset!;
-  const micOk = mic.kind === 'listening' && mic.heard;
   const dev = me.account.dev;
+  const planned = dev?.mainQuestions ?? questions;
+  const style = STYLES.find((x) => x.id === styleId)!;
+  const { mode, format } = style;
+  const offered = KINDS.filter((k) => kindsIn(format).includes(k.id));
+  const kindsFor = (n: number) => (picks ? fitKinds(picks.filter((k) => kindsIn(format).includes(k)), n) : defaultKinds(n, format));
+  const kinds = kindsFor(planned);
+  const kindsFull = extraKinds(kinds).length >= roomForKinds(planned);
+  const toggleKind = (id: QuestionType) => setPicks(kinds.includes(id) ? kinds.filter((k) => k !== id) : [...kinds, id]);
+  const helps = PRACTICE_AIDS.filter((a) => a.id !== 'transcript' || !mobile());
+  const micOk = mic.kind === 'listening' && mic.heard;
   // A tested mic is offered, not required: permission is asked when the first answer records,
   // so a returning user does not have to retest on every visit (AUDIT-REFRESH U1).
   const canStart = sup.record && !capped && !busy;
@@ -115,7 +141,9 @@ export function Setup() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.start({ targetRole: role.trim(), mode: format === 'one_way' ? 'practice' : mode, questions: questionsOverride ?? questions, format });
+      const count = questionsOverride ?? questions;
+      const asked = dev?.mainQuestions ?? count;
+      const r = await api.start({ targetRole: role.trim(), mode, questions: count, format, mix: picks && asked >= KINDS_FROM ? kindsFor(asked) : undefined });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -154,7 +182,7 @@ export function Setup() {
     <div class="setup">
       <Steps at={1} />
       <h1>{firstName ? `Ready when you are, ${firstName}.` : 'Set up your interview'}</h1>
-      <p class="lead">Pick how you want to practice. The defaults are a good first run, so you can just press Start.</p>
+      <p class="lead">Everything is set for a good first run, so you can just press Start.</p>
       {!sup.record && (
         <div class="alert alert-error" role="alert">
           <p><strong>This browser can't record audio.</strong> Please use a current version of Chrome, Edge, Safari or Firefox.</p>
@@ -170,41 +198,25 @@ export function Setup() {
           <input type="text" maxLength={120} placeholder="e.g. Software intern, Product manager, Nurse" value={role}
             onInput={(e) => setRole((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (canStart) void start(); else void tryDev(); } }} />
-          <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Behavioral questions, tuned to the role if you give one.</span>
+          <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Questions are tuned to the role if you give one.</span>
         </label>
 
-        <FormatChoice format={format} onChange={setFormat} />
-
-        {format === 'standard' && <fieldset class="field">
-          <legend class="field-label"><span class="section-n">3</span>Mode</legend>
-          <div class="choice-row">
-            {MODES.map((m) => (
-              <label key={m.id} class={`choice ${mode === m.id ? 'choice-on' : ''}`}>
-                <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} />
-                <span class="choice-icon" aria-hidden="true">{m.id === 'practice' ? '🌱' : '🎯'}</span>
-                <span class="choice-title">{m.title}</span>
-                <span class="choice-sub">{m.tagline}</span>
-                <ul class="choice-points small">{m.points.map((p) => <li key={p}>{p}</li>)}</ul>
+        <fieldset class="field">
+          <legend class="field-label"><span class="section-n">2</span>What kind of interview?</legend>
+          <div class="choice-row choice-row-styles">
+            {STYLES.map((x) => (
+              <label key={x.id} class={`choice ${styleId === x.id ? 'choice-on' : ''}`}>
+                <input type="radio" name="style" value={x.id} checked={styleId === x.id} onChange={() => setStyleId(x.id)} />
+                <span class="choice-title">{x.title}</span>
+                <span class="choice-sub">{x.tagline}</span>
               </label>
             ))}
           </div>
-          {mode === 'practice' && (
-            <fieldset class="aids">
-              <legend class="small">Help while you practice <span class="muted">(uncheck what you don't want)</span></legend>
-              {PRACTICE_AIDS.filter((a) => a.id !== 'transcript' || !mobile()).map((a) => (
-                <label key={a.id} class="aid">
-                  <input type="checkbox" checked={aids[a.id]}
-                    onChange={(e) => { const on = e.currentTarget.checked; setAids({ ...aids, [a.id]: on }); setAid(a.id, on); }} />
-                  <span>{a.label}</span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <p class="muted small">Both modes ask the same kind of questions and give you the same report.</p>
-        </fieldset>}
+          {style.about ? <p class="muted small">{style.about}</p> : <OneWayNote />}
+        </fieldset>
 
         <fieldset class="field">
-          <legend class="field-label"><span class="section-n">{format === 'standard' ? 4 : 3}</span>Length</legend>
+          <legend class="field-label"><span class="section-n">3</span>How long?</legend>
           {dev?.mainQuestions ? <p>{questionCount(dev.mainQuestions)} (set in dev mode)</p> : (
             <>
               <div class="choice-row choice-row-3">
@@ -226,21 +238,62 @@ export function Setup() {
                     onClick={() => { setLength('custom'); setWanted(questions + 1); }}>+</button>
                 </div>
               )}
-              <p class="muted small">
-                {format === 'one_way'
-                  ? `${questionCount(questions)}, about ${questions * 3} min: ${Math.round(ONE_WAY.thinkingMs / 1000)} s to think and ${Math.round(ONE_WAY.answerMs / 60_000)} min to answer each one, with no follow-ups.`
-                  : `${questionCount(questions)}, ${minutes(questions)}. Each question also gets 1–2 follow-ups, which don't count. An answer can run up to 10 minutes.`}
-              </p>
+              {format === 'standard' && <p class="muted small">Each question also gets 1–2 follow-ups, which don't count.</p>}
             </>
           )}
         </fieldset>
 
+        <div class="field options">
+          <details class="option">
+            <summary><span class="option-name">Kinds of questions</span><span class="option-value">{kindsSummary(picks && kinds, planned)}</span></summary>
+            <div class="option-body">
+              {planned < KINDS_FROM ? (
+                <p class="muted small">With {KINDS_FROM} or more questions you can choose the kinds. For now, they are about your experience.</p>
+              ) : (
+                <>
+                  <p class="muted small">We pick a good mix unless you change it here. The questions themselves stay a surprise.</p>
+                  <div class="kinds">
+                    {offered.map((k) => {
+                      const on = kinds.includes(k.id);
+                      const noRoom = !on && kindsFull;
+                      return (
+                        <label key={k.id} class={`kind ${on ? 'kind-on' : ''}`}>
+                          <input type="checkbox" checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
+                          <span><strong>{k.title}</strong><span class="muted small">{k.about}</span></span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {kindsFull && kinds.length < offered.length && (
+                    <p class="muted small">{questionCount(planned)}, so up to {planned} kinds. Untick one, or add a question, to pick another.</p>
+                  )}
+                  {picks && <button type="button" class="btn-link" onClick={() => setPicks(null)}>Pick for me instead</button>}
+                </>
+              )}
+            </div>
+          </details>
+          {styleId === 'practice' && (
+            <details class="option">
+              <summary><span class="option-name">Help while you practice</span><span class="option-value">{helpSummary(helps.filter((a) => aids[a.id]).length, helps.length)}</span></summary>
+              <div class="option-body aids">
+                {helps.map((a) => (
+                  <label key={a.id} class="aid">
+                    <input type="checkbox" checked={aids[a.id]}
+                      onChange={(e) => { const on = e.currentTarget.checked; setAids({ ...aids, [a.id]: on }); setAid(a.id, on); }} />
+                    <span>{a.label}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+
         <div class="field">
-          <span class="field-label"><span class="section-n">{format === 'standard' ? 5 : 4}</span>Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
+          <span class="field-label">Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
           <div class={`mic-check ${micOk ? 'mic-ok' : ''}`}>
             {mic.kind === 'idle' && (
               <>
-                <button class="btn" onClick={checkMic} disabled={!sup.record}>🎤 Test my microphone</button>
+                <button class="btn" onClick={checkMic} disabled={!sup.record}>Test my microphone</button>
                 <span class="muted small">Takes 5 seconds. Your browser will ask for permission.</span>
               </>
             )}
@@ -272,9 +325,9 @@ export function Setup() {
             <p class="cap-out">You've used today's {cap.limit} questions. You get {cap.limit} more {time(cap.resetsAt)}.</p>
           ) : (
             <>
-              <strong>{format === 'one_way' ? formatLabel('one_way') : mode === 'practice' ? 'Practice' : 'Interview'} · {questionCount(questions)}</strong>
+              <strong>{style.title} · {questionCount(planned)}</strong>
               <span class="muted small">
-                {minutes(questions)}
+                {minutes(planned, format)}
                 {' · '}
                 {cap.exempt ? (dev ? 'Dev mode: no daily limit' : 'Team account: no daily limit') : (
                   <span class="quota" title={`${cap.remaining} of ${cap.limit} questions left today`}>

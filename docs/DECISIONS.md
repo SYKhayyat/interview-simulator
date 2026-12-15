@@ -68,3 +68,20 @@ The limit is enforced in the browser; the server enforces the upload size.
   (§4.9) is presented as the shape of the interview, not as a video call:
   nothing is filmed and nobody watches live. The app says so on the setup screen
   rather than leaving it to be discovered.
+- **Setup asks one question about the kind of interview** (decided 2026-12-15):
+  Practice, Interview or One-way video style, instead of a mode and a format,
+  because one-way has only one way to run. After that comes the length. The kinds
+  of questions and the practice help are closed rows that say what is set now, so
+  nobody has to open them, and Start works without touching anything.
+- **No emoji icons in the app.** The owner finds they look machine-made. Plain
+  text marks (✓, ▸, →) stay.
+- **The app picks the kinds of questions, unless the candidate wants to.** With 3
+  or more questions, setup has a list to open, in both modes. Behavioral questions always stay, and every kind
+  ticked is asked. There are never more kinds than questions; the closing turn
+  counts as a kind, though not as a question. Under 3 questions
+  everything is behavioral. Setup shows no sample questions and no order, so the
+  interview stays unpredictable.
+- **The interviewer answers the closing questions.** The answer is spoken, then
+  kept in the report. The interviewer is told not to invent facts about a real
+  company. If the AI is slow or fails, a stock line is used, so the interview
+  always ends normally. The reply itself is not scored.
