@@ -27,3 +27,4 @@ export * from './wav.ts';
 export * from './lost-audio.ts';
 export * from './fillers.ts';
 export * from './voice-channel.ts';
+export * from './talk-back.ts';

@@ -329,8 +329,8 @@ export interface Grade {
 
 // ---- Logs and events -----------------------------------------------------
 
-/** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. */
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'eval';
+/** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. 'reply' is a talk-back answer to one objection. */
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'reply' | 'eval';
 
 export interface AiCall {
   id: string;

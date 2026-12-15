@@ -18,7 +18,8 @@ export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, Tra
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
 export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
-export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
+export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null; feedback: Grade[] }
+export interface TalkBackResult { grade: Grade; reply: Grade | null; replyFailed: 'cap' | 'budget' | 'model' | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
 
 /** How long a request may take before the client gives up (AUDIT 3.6). */
@@ -130,6 +131,12 @@ export const api = {
   },
   rate: (id: string, score: number, comment: string) =>
     request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
+  /** The user's own 1–5 for one answer, asked before our scores are shown (talk-back). */
+  selfRate: (id: string, turnId: string, score: number) =>
+    request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/self-rating`, { turnId, score }),
+  /** "I disagree" or "What do you mean?" on a fix or a note, and the short reply if one comes. */
+  talkBack: (id: string, body: { target: { kind: 'fix'; reportId: string; index: number } | { kind: 'note'; reportId: string; turnId: string }; kind: 'disagree' | 'clarify'; comment?: string }) =>
+    request<TalkBackResult>('POST', `/api/interviews/${encodeURIComponent(id)}/talk-back`, body),
   audioUrl: (id: string, turnId: string) => `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/audio`,
   /** Streamed server speech, for an <audio src>: it starts playing as the first bytes arrive. */
   ttsUrl: (text: string) => `/api/tts?text=${encodeURIComponent(text)}`,
@@ -152,6 +159,8 @@ export const api = {
   grade: (id: string, body: { target: Grade['target']; metric: string; score?: number; comment?: string }) =>
     request<{ grade: Grade }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/grades`, body),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
+  /** Read-only: every self-rating, objection and reply, for the team and eval screens. */
+  userFeedback: () => request<{ grades: Grade[] }>('GET', '/api/team/user-feedback'),
   exportUrl: '/api/team/export',
 
   /**
