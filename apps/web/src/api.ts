@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, DevSettings, Grade, Interview, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, CompetencyExtraction, DevSettings, Grade, Interview, InterviewMode, Report, Story, StoryInput, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
 import type { TeamRow } from '@isim/core/team';
@@ -12,7 +12,7 @@ export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
-export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { Account, AiCall, CompetencyExtraction, DevSettings, Grade, Interview, Report, Story, StoryInput, Trace, TraceEvent, TrendPoint, Turn };
 
 /** Main questions today: `held` are still to come in an unfinished interview. */
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
@@ -68,9 +68,22 @@ export const api = {
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
-  /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole: string; mode: InterviewMode; questions: number }) =>
+  /**
+   * Starts an interview; when the role is the dev password, unlocks dev mode
+   * instead. `competencies`/`roleTitle` are what the posting box read on setup.
+   */
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; competencies?: string[]; roleTitle?: string | null }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
+
+  /** Reads a pasted job posting into competencies, before the interview starts. */
+  readPosting: (posting: string) => request<CompetencyExtraction>('POST', '/api/job-posting', { posting }),
+
+  stories: () => request<{ stories: Story[] }>('GET', '/api/stories'),
+  addStory: (input: StoryInput) => request<{ story: Story }>('POST', '/api/stories', input),
+  editStory: (id: string, input: StoryInput) => request<{ story: Story }>('PUT', `/api/stories/${encodeURIComponent(id)}`, input),
+  removeStory: (id: string) => request<{ ok: true }>('DELETE', `/api/stories/${encodeURIComponent(id)}`),
+  saveAnswerAsStory: (interviewId: string, turnId: string, input: StoryInput = {}) =>
+    request<{ story: Story }>('POST', `/api/interviews/${encodeURIComponent(interviewId)}/turns/${encodeURIComponent(turnId)}/story`, input),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),

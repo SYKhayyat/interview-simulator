@@ -29,6 +29,9 @@ export class MockLlm implements LlmStrategy {
     const n = Number(prompt.match(/main question (\d+) of/)?.[1] ?? 1);
     const q = QUESTION_BANK[(n - 1) % QUESTION_BANK.length]!;
     if (prompt.startsWith('List likely vocabulary')) return { terms: ['backlog', 'standup', 'Kubernetes'] };
+    if (prompt.startsWith('The job posting follows')) {
+      return { role_title: 'Software Engineering Intern', competencies: ['debugging under a deadline', 'explaining a tradeoff to a teammate', 'working in a small team', 'asking for help early'] };
+    }
     if (prompt.startsWith('Open the interview')) return { question: `Thanks for joining. ${QUESTION_BANK[0]}` };
     if (prompt.includes('Reply as {"follow_up"')) return { follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
     if (prompt.includes('{"decision": "end"}')) return { decision: 'end' };

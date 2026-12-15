@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 4,
+  "next_id": 9,
   "tasks": [
     {
       "id": 1,
@@ -45,6 +45,70 @@
       },
       "created": "2026-12-15T02:45:04.113097025Z",
       "updated": "2026-12-15T02:45:04.113097025Z"
+    },
+    {
+      "id": 4,
+      "title": "Migration 0009 (stories, interviews.competencies) + repository and deletion paths",
+      "state": "todo",
+      "branch": "tailoring",
+      "location": {
+        "file": "migrations/0009_tailoring.sql"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:07:36.594163544Z",
+      "updated": "2026-12-15T11:07:36.594163544Z"
+    },
+    {
+      "id": 5,
+      "title": "Core: competency extraction prompt + pure rules, story bank rules",
+      "state": "todo",
+      "branch": "tailoring",
+      "location": {
+        "file": "packages/core/src/competencies.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:07:36.608461928Z",
+      "updated": "2026-12-15T11:07:36.608461928Z"
+    },
+    {
+      "id": 6,
+      "title": "Simulator + routes: extraction, story CRUD, save answer as story",
+      "state": "todo",
+      "branch": "tailoring",
+      "location": {
+        "file": "apps/server/src/app.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:07:36.623728565Z",
+      "updated": "2026-12-15T11:07:36.623728565Z"
+    },
+    {
+      "id": 7,
+      "title": "Tests: failed extraction, posting with instructions, unknown themes, both deletion paths",
+      "state": "todo",
+      "branch": "tailoring",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:07:36.637481263Z",
+      "updated": "2026-12-15T11:07:36.637481263Z"
+    },
+    {
+      "id": 8,
+      "title": "After merges: aim plan at competencies, feed vocabulary, report section, story UI",
+      "state": "todo",
+      "branch": "tailoring",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:07:36.654080124Z",
+      "updated": "2026-12-15T11:07:36.654080124Z"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { InterviewMode } from '@isim/core';
+import type { CompetencyExtraction, InterviewMode } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
 import { api, ApiError } from '../api.ts';
 import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
@@ -8,6 +8,7 @@ import { levelMeter, microphone, MicError, type MicProblem, support } from '../l
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
 import { markStartedHere } from './live.tsx';
+import { PostingBox } from '../setup/posting.tsx';
 
 const MODES: { id: InterviewMode; title: string; tagline: string; points: string[] }[] = [
   { id: 'practice', title: 'Practice', tagline: 'Learn at your own pace.', points: [
@@ -46,6 +47,7 @@ export function Setup() {
   const [mode, setMode] = useState<InterviewMode>('practice');
   const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
+  const [aim, setAim] = useState<CompetencyExtraction | null>(null);
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -107,7 +109,10 @@ export function Setup() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.start({ targetRole: role.trim(), mode, questions: questionsOverride ?? questions });
+      const r = await api.start({
+        targetRole: role.trim(), mode, questions: questionsOverride ?? questions,
+        competencies: aim?.competencies, roleTitle: aim?.roleTitle,
+      });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -149,6 +154,8 @@ export function Setup() {
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (canStart) void start(); else void tryDev(); } }} />
           <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Behavioral questions, tuned to the role if you give one.</span>
         </label>
+
+        <PostingBox value={aim} onChange={setAim} />
 
         <fieldset class="field">
           <legend class="field-label"><span class="section-n">2</span>Mode</legend>

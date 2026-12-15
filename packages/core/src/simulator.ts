@@ -9,15 +9,18 @@ import { aggregate } from './aggregate.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
+import { cleanCompetencies, cleanRoleTitle, MAX_POSTING_CHARS, MIN_POSTING_CHARS } from './competencies.ts';
+import { storyInput, type StoryInput } from './stories.ts';
 import type {
-  AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
+  AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository,
+  RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
-  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
+  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report, type Story, type TrendPoint,
   type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
@@ -67,6 +70,8 @@ export interface SimulatorDeps {
   stt?: SttStrategy;
   /** Absent: the transcriber gets no word list. */
   vocabulary?: VocabularyStrategy;
+  /** Absent: setup offers no job posting box, and nothing reads one. */
+  extractor?: CompetencyExtractor;
   config?: Partial<SimulatorConfig>;
   /** Called on each retry; handy for metrics. */
   onRetry?: (step: string, error: unknown) => void;
@@ -102,6 +107,10 @@ export interface StartOptions {
   questions?: number;
   /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
   length?: InterviewLength;
+  /** Competencies the setup screen read from a job posting; re-checked here, never trusted. */
+  competencies?: unknown;
+  /** Role the posting named, used when no target role was typed. */
+  roleTitle?: unknown;
 }
 
 export interface AnswerInput {
@@ -139,6 +148,8 @@ function simulateFailure(account: Account | undefined, step: 'interviewer' | 'tr
 }
 /** The word list is made in the background; past this it is given up, and transcribing goes without it. */
 const VOCABULARY_TIMEOUT_MS = 6000;
+/** Job postings read per account per day: each one is a paid call. */
+const POSTINGS_PER_DAY = 20;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const EVENT_TYPES = new Set([
@@ -251,7 +262,9 @@ export class Simulator {
       throw new DomainError('invalid', `The number of questions must be from 1 to ${MAX_QUESTIONS}.`);
     }
     const questions = account.dev?.mainQuestions ?? asked;
-    const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
+    // A typed role wins; otherwise the role title read from a pasted posting stands in.
+    const role = ((opts.targetRole ?? '').trim() || cleanRoleTitle(opts.roleTitle) || '').slice(0, 120) || null;
+    const competencies = cleanCompetencies(opts.competencies);
     const now = this.now();
     const interview: Interview = {
       id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, status: 'in_progress',
@@ -260,6 +273,7 @@ export class Simulator {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
         analyzer: this.deps.analyzer.id, commit: this.build.commit, dirty: this.build.dirty,
       },
+      competencies: competencies.length ? competencies : null,
     };
     // The insert is the cap check (AUDIT 1.1): it counts and inserts in one statement.
     const cap = exempt ? null : { sinceIso: day.start.toISOString(), activeSinceIso: this.staleBefore(), limit: this.config.dailyQuestions };
@@ -814,6 +828,88 @@ export class Simulator {
     ]);
     if (turnId && !turns.some((x) => x.id === turnId)) throw bad();
     if (reportId && !reports.some((x) => x.id === reportId)) throw bad();
+  }
+
+  // ---- Job posting and story bank (§4.6, §4.7) ---------------------------------
+
+  /**
+   * Reads a pasted job posting into the competencies the interview should probe.
+   * Called from setup, before Start, so the first question never waits for it.
+   * A failure, a timeout or an empty reply costs the user nothing but the
+   * feature: the answer is an empty list and the interview starts without it.
+   */
+  async extractCompetencies(account: Account, posting: unknown): Promise<CompetencyExtraction> {
+    const text = typeof posting === 'string' ? posting.trim() : '';
+    if (text.length < MIN_POSTING_CHARS) throw new DomainError('invalid', 'Paste the job posting first, or start without it.');
+    if (text.length > MAX_POSTING_CHARS) throw new DomainError('invalid', `That is longer than ${MAX_POSTING_CHARS} characters. Paste the part of the posting that describes the job.`);
+    const extractor = this.deps.extractor;
+    if (!extractor) throw new DomainError('ai_unavailable', 'Reading a job posting is not enabled on this server. Start the interview without it.');
+    await this.checkBudget(account);
+    await this.limit(`posting:${account.id}`, POSTINGS_PER_DAY, 'reading job postings');
+    try {
+      const out = await withTimeout(
+        (signal) => extractor.extract(text, { interviewId: null }, signal), this.config.aiTimeoutMs, 'The job posting',
+      );
+      return { roleTitle: cleanRoleTitle(out.roleTitle), competencies: cleanCompetencies(out.competencies) };
+    } catch (e) {
+      console.error(`[posting] ${account.id}: ${errorMessage(e)}`);
+      return { roleTitle: null, competencies: [] };
+    }
+  }
+
+  /** The account's story bank, most recently changed first. */
+  async stories(account: Account): Promise<Story[]> {
+    return this.repo.listStories(account.id);
+  }
+
+  async addStory(account: Account, input: StoryInput): Promise<Story> {
+    const clean = storyInput(input);
+    const now = this.now();
+    const story: Story = {
+      id: this.deps.ids.next(), ownerId: account.id, ...clean,
+      sourceInterviewId: null, sourceTurnId: null, createdAt: now, updatedAt: now,
+    };
+    await this.repo.saveStory(story);
+    return story;
+  }
+
+  async editStory(account: Account, id: string, input: StoryInput): Promise<Story> {
+    const existing = await this.ownStory(account, id);
+    const clean = storyInput(input, existing.title);
+    const story: Story = { ...existing, ...clean, updatedAt: this.now() };
+    if (!(await this.repo.saveStory(story))) throw new DomainError('not_found', 'Story not found.');
+    return story;
+  }
+
+  async removeStory(account: Account, id: string): Promise<void> {
+    if (!(await this.repo.deleteStory(id, account.id))) throw new DomainError('not_found', 'Story not found.');
+  }
+
+  /**
+   * Saves one answer of a past interview as a story, so a good answer is not
+   * lost when the interview is. The answer itself is not changed.
+   */
+  async saveAnswerAsStory(account: Account, interviewId: string, turnId: string, input: StoryInput = {}): Promise<Story> {
+    const interview = await this.ownInterview(account, interviewId);
+    const turn = (await this.repo.listTurns(interviewId)).find((t) => t.id === turnId);
+    const transcript = turn?.answer?.transcript.trim() ?? '';
+    if (!transcript) throw new DomainError('not_found', 'There is no answer to save on that question.');
+    const typed = typeof input.text === 'string' && input.text.trim() ? input.text : transcript;
+    const clean = storyInput({ title: input.title, text: typed, themes: input.themes });
+    const now = this.now();
+    const story: Story = {
+      id: this.deps.ids.next(), ownerId: account.id, ...clean,
+      sourceInterviewId: interview.id, sourceTurnId: turn!.id, createdAt: now, updatedAt: now,
+    };
+    await this.repo.saveStory(story);
+    return story;
+  }
+
+  /** A story is visible only to the account that owns it; anyone else gets "not found". */
+  private async ownStory(account: Account, id: string): Promise<Story> {
+    const story = await this.repo.getStory(id);
+    if (!story || story.ownerId !== account.id) throw new DomainError('not_found', 'Story not found.');
+    return story;
   }
 
   // ---- Team view ---------------------------------------------------------------

@@ -1,8 +1,8 @@
 // Builds every strategy from plain env vars. The one place that knows which
 // providers exist; Workers, Node, the CLI and the MCP server all call it.
 import {
-  type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy, type JudgeStrategy, LlmJudge, type BuildInfo,
-  LlmInterviewer, type LlmStrategy, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
+  type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, type CompetencyExtractor, HybridAnalyzer, type IdGenerator, type InterviewerStrategy, type JudgeStrategy, LlmJudge, type BuildInfo,
+  LlmCompetencyExtractor, LlmInterviewer, type LlmStrategy, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
   ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy, type VocabularyStrategy, withFallback,
 } from '@isim/core';
 import { AnthropicLlm, COMPATIBLE_PRESETS, GeminiLlm, OpenAiCompatibleLlm } from './llm/providers.ts';
@@ -93,6 +93,14 @@ export function buildInfo(env: Env): BuildInfo {
   return { commit: env.GIT_COMMIT || null, dirty: env.GIT_DIRTY === '1' || env.GIT_DIRTY === 'true' };
 }
 
+/** Reads a pasted job posting into competencies. Undefined means setup offers no box at all. */
+export function buildExtractor(env: Env, llm: LlmStrategy): CompetencyExtractor | undefined {
+  const kind = (env.EXTRACTOR ?? 'llm').toLowerCase();
+  if (kind === 'off') return undefined;
+  if (kind === 'llm') return new LlmCompetencyExtractor(llm);
+  throw new Error(`Unknown EXTRACTOR "${kind}". Use llm or off.`);
+}
+
 /** Which words to tell the transcriber to expect. Null means none. */
 export function buildVocabulary(env: Env, llm: LlmStrategy): VocabularyStrategy | undefined {
   const kind = (env.VOCABULARY ?? 'llm').toLowerCase();
@@ -159,6 +167,7 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
     stt: buildStt(env, opts.fetch),
     tts: tts && loggedTts(tts, aiSink),
     vocabulary: buildVocabulary(env, llm),
+    extractor: buildExtractor(env, llm),
     config: configFrom(env),
   };
 }

@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, Role, Story, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -106,6 +106,22 @@ export interface VocabularyStrategy {
   readonly id: string;
   /** Words a candidate for `role` is likely to say that a transcriber could get wrong. */
   terms(role: string, meta: Pick<CallMeta, 'interviewId'>, signal?: AbortSignal): Promise<string[]>;
+}
+
+/** What a pasted job posting says the interview should probe. */
+export interface CompetencyExtraction {
+  roleTitle: string | null;
+  competencies: string[];
+}
+
+/**
+ * Reads a job posting into competencies before the interview starts, so the
+ * questions can aim at them. Optional: without it, setup just skips the box.
+ */
+export interface CompetencyExtractor {
+  readonly id: string;
+  readonly promptVersion: string;
+  extract(posting: string, meta: Pick<CallMeta, 'interviewId'>, signal?: AbortSignal): Promise<CompetencyExtraction>;
 }
 
 export interface InterviewContext {
@@ -270,6 +286,14 @@ export interface Repository {
 
   saveReport(r: Report): Promise<void>;
   listReports(interviewId: string): Promise<Report[]>;
+
+  /** The account's story bank, most recently changed first. */
+  listStories(ownerId: string): Promise<Story[]>;
+  getStory(id: string): Promise<Story | null>;
+  /** Inserts a story or updates one; false = that id belongs to another account. */
+  saveStory(s: Story): Promise<boolean>;
+  /** Deletes one story of this owner. False = not there, or not theirs. */
+  deleteStory(id: string, ownerId: string): Promise<boolean>;
 
   saveGrade(g: Grade): Promise<void>;
   /** Many grades in one round trip. */

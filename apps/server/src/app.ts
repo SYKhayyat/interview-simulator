@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type StoryInput, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -401,6 +401,35 @@ export function createApp(d: AppDeps) {
       throw e;
     }
     return speechResponse(await speech);
+  });
+
+  // ---- Job posting and story bank (§4.6, §4.7) ---------------------------------
+
+  // Reads a pasted posting into competencies, before the interview starts. The
+  // posting is not stored: only what was read out of it, with the interview
+  // it shaped (returned to the client and sent back when starting).
+  api.post('/job-posting', async (c) => {
+    const body = await jsonBody<{ posting?: unknown }>(c);
+    return c.json(await d.sim.extractCompetencies(me(c), body.posting));
+  });
+
+  api.get('/stories', async (c) => c.json({ stories: await d.sim.stories(me(c)) }));
+  api.post('/stories', async (c) => {
+    const body = await jsonBody<StoryInput>(c);
+    return c.json({ story: await d.sim.addStory(me(c), body) }, 201);
+  });
+  api.put('/stories/:id', async (c) => {
+    const body = await jsonBody<StoryInput>(c);
+    return c.json({ story: await d.sim.editStory(me(c), c.req.param('id'), body) });
+  });
+  api.delete('/stories/:id', async (c) => {
+    await d.sim.removeStory(me(c), c.req.param('id'));
+    return c.json({ ok: true });
+  });
+  // Saves one answer of a past interview into the story bank. The body is optional.
+  api.post('/interviews/:id/turns/:turnId/story', async (c) => {
+    const body = await c.req.json<StoryInput>().catch((): StoryInput => ({}));
+    return c.json({ story: await d.sim.saveAnswerAsStory(me(c), c.req.param('id'), c.req.param('turnId'), body) }, 201);
   });
 
   // ---- Team -------------------------------------------------------------------

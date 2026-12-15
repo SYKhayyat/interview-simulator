@@ -81,6 +81,31 @@ export interface Interview {
   deletedByUser: boolean;
   failureReason: string | null;
   strategies: StrategyStamp;
+  /**
+   * 4–6 competencies read from the job posting the user pasted, in short phrases:
+   * what this interview should probe. Null when no posting was given, or reading
+   * it failed. Missing on interviews saved before postings existed.
+   */
+  competencies?: string[] | null;
+}
+
+/**
+ * One story from the candidate's story bank: an example they can tell again.
+ * It belongs to the account, not to the interview it may have come from, so
+ * deleting an interview never loses a story.
+ */
+export interface Story {
+  id: string;
+  ownerId: string;
+  title: string;
+  text: string;
+  /** What it can be told for: family 5's theme names, and any of the user's own. */
+  themes: string[];
+  /** The answer it was saved from; both cleared when that interview is deleted. */
+  sourceInterviewId: string | null;
+  sourceTurnId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type TurnKind = 'question' | 'follow_up';
@@ -329,8 +354,11 @@ export interface Grade {
 
 // ---- Logs and events -----------------------------------------------------
 
-/** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. */
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'eval';
+/**
+ * 'eval' is admin reruns and judging: logged, but not counted in an interview's cost.
+ * 'extraction' reads a pasted job posting, which happens before the interview exists.
+ */
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'extraction' | 'eval';
 
 export interface AiCall {
   id: string;

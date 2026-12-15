@@ -508,3 +508,19 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .ring .ring-val { transition: none; }
   .btn, .choice { transition: none; }
 }
+
+/* ---- Job posting box and story bank (family 7) ---------------------------- */
+.posting { border-top: 1px solid var(--line, #e5e7eb); margin-top: .75rem; padding-top: .5rem; }
+.posting-toggle { text-align: left; padding: .25rem 0; font-weight: 600; }
+.posting-body { display: grid; gap: .5rem; margin-top: .5rem; }
+.posting textarea { width: 100%; font: inherit; padding: .6rem .7rem; border: 1px solid var(--line, #d1d5db); border-radius: 10px; resize: vertical; }
+.posting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.posting-aim { background: var(--soft, #f8fafc); border-radius: 10px; padding: .6rem .8rem; }
+.posting-competencies { margin: .25rem 0 .4rem; padding-left: 1.1rem; }
+.stories { display: grid; gap: 1rem; }
+.story-card { display: grid; gap: .4rem; }
+.story-card textarea, .story-card input[type='text'] { width: 100%; font: inherit; padding: .55rem .7rem; border: 1px solid var(--line, #d1d5db); border-radius: 10px; }
+.story-themes { display: flex; flex-wrap: wrap; gap: .4rem; }
+.story-gaps { background: var(--soft, #f8fafc); border-radius: 10px; padding: .7rem .9rem; }
+.story-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 640px) { .posting-actions .btn { flex: 1; } }

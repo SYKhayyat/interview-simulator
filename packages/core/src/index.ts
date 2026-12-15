@@ -4,6 +4,8 @@ export * from './errors.ts';
 export * from './measures.ts';
 export * from './prompts.ts';
 export * from './vocabulary.ts';
+export * from './competencies.ts';
+export * from './stories.ts';
 export * from './interviewers.ts';
 export * from './analyzers.ts';
 export * from './decorators.ts';
