@@ -51,7 +51,7 @@ describe('InterviewController', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     h.lost = [];
-    for (const f of [h.answer, h.view, h.numbers, h.event]) f.mockReset();
+    for (const f of [h.answer, h.view, h.numbers, h.event, h.speak]) f.mockReset();
     h.numbers.mockResolvedValue(true);
     h.recElapsed = 1000;
     h.recCalls = [];
@@ -115,6 +115,68 @@ describe('InterviewController', () => {
     await flush();
     expect(c.state.turn.id).toBe('t2');
     expect(c.state.notice).toBeNull();
+    c.dispose();
+  });
+
+  // The sound wave is the interviewer's voice and nothing else. While the answer is being
+  // recorded there is no voice, and no wave: waiting for someone to speak is not a sound.
+  it('has the voice playing while the question is being asked, not while it listens', async () => {
+    const c = make();
+    const asked = c.ask();
+    expect(c.state.voicePlaying).toBe(true);
+    await asked;
+    expect(c.state.phase).toBe('listening');
+    expect(c.state.voicePlaying).toBe(false);
+    c.dispose();
+  });
+
+  it('has no voice playing when the question could not be read aloud', async () => {
+    h.speak.mockResolvedValue({ ok: false });
+    const c = make();
+    const asked = c.ask();
+    expect(c.state.voicePlaying).toBe(true); // asked, and the voice was still to come
+    await asked;
+    expect(c.state.showQuestion).toBe(true);
+    expect(c.state.voicePlaying).toBe(false);
+    c.dispose();
+  });
+
+  it('lets the next question use the voice again after one that could not play', async () => {
+    h.speak.mockResolvedValueOnce({ ok: false });
+    h.answer.mockResolvedValue({ interview, next: turn('t2') });
+    const c = make();
+    await c.ask();
+    const heard: boolean[] = [];
+    c.subscribe((s) => { if (s.turn.id === 't2' && s.phase === 'speaking') heard.push(s.voicePlaying); });
+    await c.done();
+    await flush();
+    expect(c.state.turn.id).toBe('t2');
+    expect(heard.at(-1)).toBe(true);
+    expect(c.state.voicePlaying).toBe(false);
+    c.dispose();
+  });
+
+  it('has the voice playing for the closing reply, even when the last question could not be read aloud', async () => {
+    h.speak.mockResolvedValueOnce({ ok: false });
+    h.answer.mockResolvedValue({ interview, next: null, answered: { reply: 'We are a team of six.' } });
+    const c = make();
+    await c.ask();
+    h.speak.mockReturnValue(new Promise(() => {})); // the reply is still being said
+    void c.done();
+    await flush();
+    expect(c.state.reply).toBe('We are a team of six.');
+    expect(c.state.voicePlaying).toBe(true);
+    c.dispose();
+  });
+
+  it('has the voice playing while a question is read again, and not once the interview is ended', async () => {
+    const c = make();
+    await c.ask();
+    h.speak.mockReturnValue(new Promise(() => {})); // still being read
+    void c.repeat();
+    expect(c.state.voicePlaying).toBe(true);
+    void c.end();
+    expect(c.state.voicePlaying).toBe(false);
     c.dispose();
   });
 

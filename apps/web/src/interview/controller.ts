@@ -48,6 +48,12 @@ export interface InterviewState {
   oneWay: OneWayClock | null;
   /** The interviewer's answer to the candidate's own questions, being read out before the interview ends. */
   reply: string | null;
+  /**
+   * Whether it is the interviewer's turn to be heard: the question being asked (from
+   * the moment its sound is requested), or the one being read again. The sound wave is this and nothing else — the mic
+   * is not heard by the page, and waiting for an answer is not a sound.
+   */
+  voicePlaying: boolean;
 }
 
 /** Said when the microphone went silent for a second or more of the last answer. */
@@ -89,6 +95,8 @@ export class InterviewController {
   private readonly fillers = new Fillers();
   /** Set while the wait for the next question is still running. */
   private longWait: ReturnType<typeof setTimeout> | null = null;
+  /** The voice did not play for the current turn: the wave stays quiet with it. */
+  private voiceFailed = false;
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
   private pausePing: ReturnType<typeof setInterval> | null = null;
@@ -107,6 +115,7 @@ export class InterviewController {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
+      voicePlaying: false,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
@@ -120,6 +129,10 @@ export class InterviewController {
   private set(patch: Partial<InterviewState>): void {
     if (this.disposed) return;
     this.state = { ...this.state, ...patch };
+    // Derived on every change, so no state has to be told about the voice twice.
+    // Read again only counts while listening: ending the interview mid-repeat stops the voice.
+    const { phase, repeating } = this.state;
+    this.state.voicePlaying = !this.voiceFailed && (phase === 'speaking' || (phase === 'listening' && repeating));
     for (const l of this.listeners) l(this.state);
   }
 
@@ -165,6 +178,7 @@ export class InterviewController {
   async ask(): Promise<void> {
     const { turn } = this.state;
     this.hush();
+    this.voiceFailed = false;
     this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice && (this.oneWay || this.deps.questionText !== false), oneWay: null });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
@@ -207,7 +221,10 @@ export class InterviewController {
 
   /** The question can be hidden, but one that could not be read aloud has to be seen. */
   private showUnspoken(): void {
+    this.voiceFailed = true;
+    // The set() is what recomputes voicePlaying, so it runs even when the text is already up.
     if (!this.state.showQuestion) this.set({ showQuestion: true, notice: 'The voice did not work, so here is the question in writing.' });
+    else this.set({});
   }
 
   /** Put the answer on hold (practice mode). The one-way format has no pause: one take. */
@@ -244,6 +261,7 @@ export class InterviewController {
     if (this.practice || phase !== 'listening' || repeatUsed) return;
     this.hush();
     this.recorder.pause();
+    this.voiceFailed = false;
     this.set({ repeating: true, repeatUsed: true });
     this.event('question_repeated');
     const { ok } = await this.speakQuestion();
@@ -345,6 +363,7 @@ export class InterviewController {
         const answered = this.state.answered + 1;
         const reply = r.answered?.reply;
         // The interview is over, but the interviewer still answers what they were asked.
+        this.voiceFailed = false; // the reply is spoken afresh
         if (reply) this.set({ phase: 'speaking', interview: r.interview, answered, reply, notice: null, showQuestion: this.practice });
         const spoken = reply ? speak(reply, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(reply) } : {}) : null;
         sendNumbers();
