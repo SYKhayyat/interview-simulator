@@ -3,6 +3,7 @@ import { api, ApiError, type Interview, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Steps, Wave } from '../components.tsx';
 import { InterviewController, type InterviewState } from '../interview/controller.ts';
 import { duration } from '../lib/format.ts';
+import { aidOn, mobile, setAid, type PracticeAid } from '../lib/practice-aids.ts';
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
 
@@ -14,13 +15,11 @@ interface Started { interview: Interview; turn: Turn }
 let startedHere: Started | null = null;
 export const markStartedHere = (r: Started) => { startedHere = r; };
 
-/** An on/off choice remembered in this browser. */
-function useRemembered(key: string): [boolean, (on: boolean) => void] {
-  const [on, setOn] = useState(() => { try { return localStorage.getItem(key) !== 'off'; } catch { return true; } });
-  return [on, (v) => { setOn(v); try { localStorage.setItem(key, v ? 'on' : 'off'); } catch { /* private window: this visit only */ } }];
+/** A practice aid that can also be switched during the interview. */
+function useAid(aid: PracticeAid): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => aidOn(aid));
+  return [on, (v) => { setOn(v); setAid(aid, v); }];
 }
-
-const mobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
 
 export function Live(props: { id: string }) {
   const { me } = useSession();
@@ -28,15 +27,18 @@ export function Live(props: { id: string }) {
   const [state, setState] = useState<InterviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsResume, setNeedsResume] = useState(false);
-  const [showLive, setShowLive] = useRemembered('isim.transcript');
-  const [showTimer, setShowTimer] = useRemembered('isim.timer');
+  const [showLive, setShowLive] = useAid('transcript');
+  const [showTimer, setShowTimer] = useAid('timer');
+  // Chosen on the setup screen, and kept for the whole interview.
+  const [canSkip] = useAid('skip');
+  const [canPause] = useAid('pause');
   const ctlRef = useRef<InterviewController | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const open = (interview: Interview, turn: Turn, answered: number, resume: boolean) => {
       if (cancelled) return;
-      const c = new InterviewController(interview, turn, answered, { config: me.config, liveTranscript: !mobile() });
+      const c = new InterviewController(interview, turn, answered, { config: me.config, liveTranscript: !mobile(), questionText: aidOn('question') });
       ctlRef.current = c;
       c.subscribe(setState);
       setState(c.state);
@@ -98,7 +100,7 @@ export function Live(props: { id: string }) {
         <h1>Resume your interview</h1>
         <p>Your earlier answers are saved. The interviewer will ask the current question again.</p>
         <p class="muted">{practice
-          ? 'Practice mode: you see each question and can pause your answer.'
+          ? 'Practice mode, with the help you chose when you set it up.'
           : 'Interview mode: you only hear each question, and you cannot pause.'}</p>
         <button class="btn btn-primary btn-lg" onClick={() => { setNeedsResume(false); void ctl.ask(); }}>Resume</button>
       </div>
@@ -141,10 +143,13 @@ export function Live(props: { id: string }) {
           {speaker}
         </div>
         {s.showQuestion && <p class="question">{s.turn.prompt}</p>}
+        {practice && !s.showQuestion && (
+          <button class="btn-link small" onClick={() => ctl.revealQuestion()}>Show the question</button>
+        )}
         <Wave active={s.phase === 'speaking' || (s.phase === 'listening' && !s.paused)} bars={32} />
 
-        {practice && s.phase === 'speaking' && (
-          <button class="btn-link small" onClick={() => ctl.skipSpeaking()}>Skip reading — I've read the question</button>
+        {practice && canSkip && s.phase === 'speaking' && (
+          <button class="btn-link small" onClick={() => ctl.skipSpeaking()}>{s.showQuestion ? "Skip reading — I've read the question" : 'Skip reading'}</button>
         )}
 
         {s.warned && s.phase === 'listening' && (
@@ -186,7 +191,7 @@ export function Live(props: { id: string }) {
         {s.paused && <div class="alert" role="status">Paused. Nothing is being recorded and the clock has stopped. Press Resume answer when you're ready.</div>}
 
         <div class="live-actions">
-          {s.phase === 'listening' && practice && (
+          {s.phase === 'listening' && practice && canPause && (
             <button class="btn btn-lg" onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
           )}
           {s.phase === 'listening' && !practice && (
