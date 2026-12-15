@@ -44,7 +44,7 @@ export type DrillDirection = 'better' | 'worse' | 'same' | 'neither';
 export interface DrillRow {
   key: DrillMetricKey;
   label: string;
-  /** The attempt before the latest one. */
+  /** The earlier attempt of the two being compared. */
   previous: number | null;
   latest: number | null;
   /** latest − previous; null when either side was not measured. */
@@ -65,9 +65,9 @@ export interface DrillComparison {
   question: string;
   /** Oldest first: the original attempt, then each later one. */
   attempts: DrillAttempt[];
-  /** The last attempt against the one before it. Empty with fewer than two attempts. */
+  /** The opened attempt against the last measured one before it. Empty when it is the first. */
   rows: DrillRow[];
-  /** Which attempts the rows compare, 1-based among `attempts`; null with fewer than two. */
+  /** Which attempts the rows compare, 1-based among `attempts`; null when there is no earlier one. */
   between: { previous: number; latest: number } | null;
 }
 
@@ -92,14 +92,19 @@ export function attemptMeasures(fb: AnswerFeedback | null | undefined): AttemptM
 }
 
 /**
- * Compares the last attempt with the one before it. The value for a missing
- * number is null all the way through: `direction` then says nothing, so a
- * screen cannot show a change that was never measured.
+ * Compares one attempt (the last, unless `latest` says otherwise) with the
+ * nearest earlier attempt that was measured: one that was started and quit, or
+ * whose report failed, has no numbers and must not hide the ones before it. The
+ * value for a missing number is null all the way through: `direction` then says
+ * nothing, so a screen cannot show a change that was never measured.
  */
-export function compareAttempts(attempts: DrillAttempt[]): Pick<DrillComparison, 'rows' | 'between'> {
-  const latest = attempts.length - 1;
+export function compareAttempts(attempts: DrillAttempt[], latest = attempts.length - 1): Pick<DrillComparison, 'rows' | 'between'> {
   if (latest < 1) return { rows: [], between: null };
-  const before = attempts[latest - 1]!;
+  let earlier = latest - 1;
+  while (earlier > 0 && !attempts[earlier]!.measures) earlier--;
+  // None was measured: say so against the attempt just before.
+  if (!attempts[earlier]!.measures) earlier = latest - 1;
+  const before = attempts[earlier]!;
   const now = attempts[latest]!;
   const rows = METRICS.map((metric): DrillRow => {
     const previous = before.measures?.[metric.key] ?? null;
@@ -110,7 +115,7 @@ export function compareAttempts(attempts: DrillAttempt[]): Pick<DrillComparison,
     const change = current - previous;
     return { key: metric.key, label: metric.label, previous, latest: current, change, direction: directionOf(metric, change) };
   });
-  return { rows, between: { previous: latest, latest: latest + 1 } };
+  return { rows, between: { previous: earlier + 1, latest: latest + 1 } };
 }
 
 function directionOf(metric: Metric, change: number): DrillDirection {

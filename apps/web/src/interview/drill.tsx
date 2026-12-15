@@ -50,8 +50,8 @@ export function AnswerAgain(props: { interviewId: string; turnId: string; small?
 }
 
 /**
- * The comparison a drill's report opens with: the last attempt against the one
- * before it, then every earlier attempt at the same question. A number the
+ * The comparison a drill's report opens with: this attempt against the last
+ * measured one before it, then every earlier attempt at the same question. A number the
  * server does not have reads "not measured"; nothing is shown as 0.
  */
 export function DrillComparisonCard(props: { interviewId: string }) {
@@ -137,5 +137,8 @@ function changeText(row: DrillRow): string {
   if (row.direction === null) return 'not measured';
   const word = directionWord(row.direction);
   if (row.direction !== 'better' && row.direction !== 'worse') return word;
-  return `${word} by ${value(row, Math.abs(row.change ?? 0))}`;
+  const by = Math.abs(row.change ?? 0);
+  // "by 1", not "by 1 / 5": the scale is already in the two columns beside it.
+  const bare = row.key === 'score' || row.key === 'starParts';
+  return `${word} by ${bare ? Math.round(by * 10) / 10 : value(row, by)}`;
 }
