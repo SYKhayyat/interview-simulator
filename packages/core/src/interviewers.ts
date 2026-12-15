@@ -13,6 +13,13 @@ export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; 
   const { turns, mainQuestions } = ctx;
   const last = turns[turns.length - 1];
   if (!last) return { ask: 'first_question', nextMain: 0 };
+  // One-way format: a recorded answer and straight on to the next question. A
+  // recorded-video interview never comes back with a second question, so the
+  // follow-up rules below never get to run (formats.ts, §4.9).
+  if (ctx.interview.format === 'one_way') {
+    const nextMain = last.mainIndex + 1;
+    return { ask: nextMain >= mainQuestions ? 'end' : 'next_question', nextMain };
+  }
   const followUps = turns.filter((t) => t.mainIndex === last.mainIndex && t.kind === 'follow_up').length;
   const nextMain = last.mainIndex + 1;
   const isLastMain = nextMain >= mainQuestions;

@@ -6,6 +6,7 @@ import { DomainError, errorMessage } from './errors.ts';
 import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
 import { aggregate } from './aggregate.ts';
+import { formatQuestions, INTERVIEW_FORMATS } from './formats.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
@@ -17,7 +18,7 @@ import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
-  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
+  type Account, type Grade, type GradeTarget, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
   type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
@@ -96,8 +97,10 @@ export interface CapStatus {
 
 export interface StartOptions {
   targetRole?: string | null;
-  /** Default: practice. */
+  /** Default: practice. A one-way interview is always practice: its own rules come from the format. */
   mode?: InterviewMode;
+  /** Default: standard. One-way clamps the questions so the format fits (formats.ts). */
+  format?: InterviewFormat;
   /** Main questions, 1 to 10. Default: 3. */
   questions?: number;
   /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
@@ -244,17 +247,22 @@ export class Simulator {
     await this.checkBudget(account);
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const exempt = isStaff(account) || !!account.dev?.noCap;
-    const mode = opts.mode ?? 'practice';
+    const format = opts.format ?? 'standard';
+    if (!INTERVIEW_FORMATS.includes(format)) throw new DomainError('invalid', 'The format must be "standard" or "one_way".');
+    // A one-way interview shows the question and runs on its own clock, which is
+    // what practice mode does; nothing about it is by ear only.
+    const mode = format === 'one_way' ? 'practice' : opts.mode ?? 'practice';
     if (!INTERVIEW_MODES.includes(mode)) throw new DomainError('invalid', 'The mode must be "practice" or "interview".');
     const asked = opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS;
     if (!Number.isInteger(asked) || asked < 1 || asked > MAX_QUESTIONS) {
       throw new DomainError('invalid', `The number of questions must be from 1 to ${MAX_QUESTIONS}.`);
     }
-    const questions = account.dev?.mainQuestions ?? asked;
+    // The format's own limit, so a four-question one-way interview still fits the 10-minute stop.
+    const questions = formatQuestions(format, account.dev?.mainQuestions ?? asked);
     const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
     const now = this.now();
     const interview: Interview = {
-      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, status: 'in_progress',
+      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, format, questions, status: 'in_progress',
       startedAt: now, endedAt: null, lastActivityAt: now, deletedByUser: false, failureReason: null,
       strategies: {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',

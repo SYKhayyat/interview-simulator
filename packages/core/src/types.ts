@@ -43,6 +43,14 @@ export const DEV_DEFAULTS: DevSettings = { viewAs: 'staff', noCap: true, maxAnsw
 export type InterviewMode = 'practice' | 'interview';
 export const INTERVIEW_MODES: InterviewMode[] = ['practice', 'interview'];
 
+/**
+ * The shape of the interview being practised, which the mode does not say:
+ * standard is the app's own mix of questions and follow-ups; one_way is the
+ * recorded-video style interview (shown and spoken question, a fixed time to
+ * think, one take, no follow-up). See formats.ts for its rules.
+ */
+export type InterviewFormat = 'standard' | 'one_way';
+
 /** Most main questions one interview can have. */
 export const MAX_QUESTIONS = 10;
 export const DEFAULT_QUESTIONS = 3;
@@ -72,6 +80,8 @@ export interface Interview {
   ownerId: string;
   targetRole: string | null;
   mode: InterviewMode;
+  /** Absent (null in the database) on interviews started before formats existed: read as standard. */
+  format: InterviewFormat;
   /** Main questions planned; follow-ups come on top. */
   questions: number;
   status: InterviewStatus;

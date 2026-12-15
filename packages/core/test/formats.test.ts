@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { formatQuestions, formatLabel, ONE_WAY, ONE_WAY_TIPS, oneWayClock, planNext } from '@isim/core';
+import type { Interview, Turn } from '@isim/core';
+
+const interview = (format: Interview['format'], questions = 3): Interview => ({
+  id: 'i', ownerId: 'o', targetRole: null, mode: 'practice', format, questions, status: 'in_progress',
+  startedAt: '', endedAt: null, lastActivityAt: '', deletedByUser: false, failureReason: null,
+  strategies: { interviewer: 'scripted', llm: 'scripted', stt: 'none' },
+});
+
+const answered = (mainIndex: number, kind: Turn['kind']): Turn => ({
+  id: `t${mainIndex}-${kind}`, interviewId: 'i', index: mainIndex, kind, mainIndex, prompt: 'Q', askedAt: '', answer: null,
+});
+
+describe('the one-way format', () => {
+  it('never asks a follow-up, whatever the standard rules would have done', () => {
+    // The standard plan wants a follow-up after every main answer; one-way does not.
+    const ctx = { interview: interview('one_way', 2), turns: [answered(0, 'question')], mainQuestions: 2 };
+    expect(planNext(ctx)).toEqual({ ask: 'next_question', nextMain: 1 });
+    expect(planNext({ ...ctx, turns: [...ctx.turns, answered(1, 'question')] })).toEqual({ ask: 'end', nextMain: 2 });
+  });
+
+  it('still asks the follow-ups in the standard format', () => {
+    const ctx = { interview: interview('standard', 2), turns: [answered(0, 'question')], mainQuestions: 2 };
+    expect(planNext(ctx)).toEqual({ ask: 'follow_up', nextMain: 1 });
+  });
+
+  it('clamps the questions so four fit inside the ten-minute stop', () => {
+    expect(formatQuestions('one_way', 10)).toBe(4);
+    expect(formatQuestions('one_way', 2)).toBe(2);
+    expect(formatQuestions('standard', 10)).toBe(10);
+    expect(ONE_WAY.maxQuestions * (ONE_WAY.thinkingMs + ONE_WAY.answerMs)).toBeLessThanOrEqual(10 * 60_000);
+  });
+
+  it('gives a fixed countdown, then a fixed recording, then no more', () => {
+    const at = 0;
+    expect(oneWayClock(at, 0)).toEqual({ phase: 'thinking', thinkingLeftMs: 30_000, recordingLeftMs: 120_000 });
+    expect(oneWayClock(at, 29_000)).toEqual({ phase: 'thinking', thinkingLeftMs: 1_000, recordingLeftMs: 120_000 });
+    expect(oneWayClock(at, 30_000)).toEqual({ phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: 120_000 });
+    expect(oneWayClock(at, 90_000)).toEqual({ phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: 60_000 });
+    expect(oneWayClock(at, 150_000)).toEqual({ phase: 'over', thinkingLeftMs: 0, recordingLeftMs: 0 });
+  });
+
+  it('never gives back time when the page is loaded again: the same anchor is further on', () => {
+    // A reload re-reads the same anchor (askedAt, or the moment the question was read out),
+    // so the clock carries on instead of starting fresh.
+    const anchor = Date.parse('2026-12-10T15:00:00Z');
+    const before = oneWayClock(anchor, Date.parse('2026-12-10T15:00:20Z'));
+    const afterReload = oneWayClock(anchor, Date.parse('2026-12-10T15:00:24Z'));
+    expect(afterReload.thinkingLeftMs).toBe(before.thinkingLeftMs - 4_000);
+    expect(oneWayClock(anchor, anchor).thinkingLeftMs).toBe(ONE_WAY.thinkingMs);
+    // A clock that has already run out is not reset by a later reading.
+    expect(oneWayClock(anchor, Date.parse('2026-12-10T15:09:00Z')).phase).toBe('over');
+  });
+
+  it('has a name and a checklist for the setup screen', () => {
+    expect(formatLabel('one_way')).toBe('One-way video style');
+    expect(formatLabel('standard')).toBe('Standard');
+    expect(ONE_WAY_TIPS.length).toBeGreaterThan(2);
+    expect(ONE_WAY_TIPS.join(' ')).toMatch(/camera/i);
+  });
+});

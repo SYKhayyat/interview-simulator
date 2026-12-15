@@ -110,7 +110,35 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     const a = await user(sim);
     for (const questions of [0, 11, 2.5, NaN]) expect(await code(sim.start(a, { questions }))).toBe('invalid');
     expect(await code(sim.start(a, { mode: 'exam' as never }))).toBe('invalid');
-    expect((await sim.start(a, {})).interview).toMatchObject({ mode: 'practice', questions: 3 });
+    expect(await code(sim.start(a, { format: 'podcast' as never }))).toBe('invalid');
+    expect((await sim.start(a, {})).interview).toMatchObject({ mode: 'practice', format: 'standard', questions: 3 });
+  });
+
+  it('runs the one-way format: no follow-up, the questions it can fit, and the format stored', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    // Ten asked, four allowed: the format's own limit, so it fits the 10-minute stop.
+    let { interview, turn } = await sim.start(a, { format: 'one_way', questions: 10, mode: 'interview' });
+    expect(interview).toMatchObject({ format: 'one_way', mode: 'practice', questions: 4 });
+    let asked = 0;
+    for (let next: typeof turn | null = turn; next;) {
+      asked++;
+      next = (await sim.answer(a, interview.id, { turnId: next.id, text: ANSWER, recordingMs: 60_000 })).next;
+    }
+    const turns = await repo.listTurns(interview.id);
+    expect(turns.filter((t) => t.kind === 'follow_up')).toEqual([]);
+    expect(turns).toHaveLength(4);
+    expect(asked).toBe(4);
+    expect(await repo.getInterview(interview.id)).toMatchObject({ status: 'completed', format: 'one_way', questions: 4 });
+  });
+
+  it('reads an interview started before formats existed as the standard format', async () => {
+    const { sim, repo, driver } = setup();
+    const a = await user(sim);
+    const { interview } = await sim.start(a, { questions: 1 });
+    // The column is nullable on purpose (rows written before it existed): NULL reads as standard.
+    await driver.run('UPDATE interviews SET format = NULL WHERE id = ?', [interview.id]);
+    expect((await repo.getInterview(interview.id))?.format).toBe('standard');
   });
 
   it('an unfinished interview holds its questions; ending early charges only those asked', async () => {
