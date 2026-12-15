@@ -672,7 +672,7 @@ export class Simulator {
 
   /**
    * Every attempt at the question a drill repeats, oldest first, with the
-   * arithmetic between the last two (docs/plan/3-drill.md). Null when this is
+   * arithmetic between this one and the one before (docs/plan/3-drill.md). Null when this is
    * not a drill, or its source is gone or hidden: a drill outlives its source,
    * and then opens as an ordinary one-question report with no comparison.
    */
@@ -694,7 +694,7 @@ export class Simulator {
       // A drill of a live interview still in progress has no report yet: not measured, not zero.
       measures: attemptMeasures(this.feedbackOf(parts.get(i.id), i.id === sourceId ? turnId : null)),
     }));
-    return { question: sourceTurn.prompt, attempts, ...compareAttempts(attempts) };
+    return { question: sourceTurn.prompt, attempts, ...compareAttempts(attempts, attempts.findIndex((x) => x.interviewId === drill.id)) };
   }
 
   /** The latest ready report's judgement of one attempt's answer, or null when it has none. */

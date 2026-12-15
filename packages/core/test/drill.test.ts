@@ -75,6 +75,20 @@ describe('compareAttempts', () => {
     expect(directionWord('neither')).toBe('changed');
   });
 
+  it('skips an attempt that was never measured, so quitting one does not hide the numbers before it', () => {
+    const { rows, between } = compareAttempts([attempt('a1', { score: 2 }), attempt('a2', null), attempt('a3', { score: 4 })]);
+    expect(between).toEqual({ previous: 1, latest: 3 });
+    expect(rows.find((r) => r.key === 'score')).toMatchObject({ previous: 2, latest: 4, direction: 'better' });
+    // None before it was measured: the attempt just before, shown as not measured.
+    expect(compareAttempts([attempt('a1', null), attempt('a2', null), attempt('a3', { score: 4 })]).between).toEqual({ previous: 2, latest: 3 });
+  });
+
+  it('compares the attempt it is asked about, not always the newest', () => {
+    const list = [attempt('a1', { score: 2 }), attempt('a2', { score: 3 }), attempt('a3', { score: 5 })];
+    expect(compareAttempts(list, 1).between).toEqual({ previous: 1, latest: 2 });
+    expect(compareAttempts(list, 0)).toEqual({ rows: [], between: null });
+  });
+
   it('an attempt with no report is not measured, and shows as such against a measured one', () => {
     const { rows } = compareAttempts([attempt('a1', { score: 3 }), attempt('a2', null)]);
     expect(rows.every((r) => r.change === null && r.direction === null && r.latest === null)).toBe(true);

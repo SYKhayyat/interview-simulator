@@ -162,6 +162,30 @@ describe('Drills (docs/plan/3-drill.md)', () => {
     expect(rows.get('score')).toMatchObject({ change: 2, direction: 'better' });
   });
 
+  it('each report compares its own attempt, and a drill that was quit does not hide the earlier numbers', async () => {
+    const { sim, clock } = setup({ analyzer: new FixedAnalyzer([
+      { fillerPerMinute: 8, answerLengthMs: 60_000, timeToStartMs: 2000, score: 2 },
+      { fillerPerMinute: 4, answerLengthMs: 60_000, timeToStartMs: 2000, score: 4 },
+    ]) });
+    const a = await user(sim);
+    const { interview: source, turn } = await oneQuestion(sim, a);
+    await sim.report(a, source.id);
+    const drillOf = { interviewId: source.id, turnId: turn.id };
+    clock.advance(60_000);
+    const quit = await sim.start(a, { drillOf });
+    clock.advance(60_000);
+    const done = await sim.start(a, { drillOf });
+    await sim.answer(a, done.interview.id, { turnId: done.turn.id, text: ANSWER, recordingMs: 40_000 });
+    await sim.report(a, done.interview.id);
+    clock.advance(60_000);
+    await sim.start(a, { drillOf });
+    const comparison = (await sim.drillComparison(a, done.interview.id))!;
+    expect(comparison.attempts.map((x) => x.interviewId).slice(0, 3)).toEqual([source.id, quit.interview.id, done.interview.id]);
+    // Attempt 4 is newer and empty; this report is still about attempt 3, against attempt 1.
+    expect(comparison.between).toEqual({ previous: 1, latest: 3 });
+    expect(comparison.rows.find((r) => r.key === 'score')).toMatchObject({ previous: 2, latest: 4, direction: 'better' });
+  });
+
   it('opens without the comparison when the source is hidden', async () => {
     const { sim } = setup();
     const a = await user(sim);
