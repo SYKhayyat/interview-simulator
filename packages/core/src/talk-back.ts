@@ -230,7 +230,9 @@ export class LlmReplier implements ReplyStrategy {
       system: talkBackSystem(),
       messages: [{ role: 'user', content: talkBackUser(a) }],
       json: true,
-      maxTokens: 400,
+      // Room for the report model to think first: its thinking counts against this,
+      // and the reply itself is held to about 70 words by the prompt and shortenReply.
+      maxTokens: 2000,
       temperature: 0.3,
       signal: a.signal,
       meta: { step: 'reply', interviewId: a.interviewId, promptVersion: this.promptVersion },
@@ -239,6 +241,8 @@ export class LlmReplier implements ReplyStrategy {
     let raw: Record<string, unknown> | null = null;
     try { raw = parseJsonObject(res.text); } catch { raw = null; }
     const said = typeof raw?.reply === 'string' ? raw.reply : raw ? '' : res.text;
+    // JSON cut off half way is not a reply: showing it would put raw braces on the page.
+    if (!raw && /^\s*(```(json)?\s*)?\{/.test(res.text)) throw new Error('The reply was cut off.');
     const text = shortenReply(said);
     if (!text || words(text) < 2) throw new Error('The reply was empty.');
     const quote = typeof raw?.quote === 'string' && quoteAppearsIn(raw.quote, a.answer) ? raw.quote.trim() : null;

@@ -1,6 +1,13 @@
 // The rule for when the self-rating card is shown, kept out of the component so
 // it can be tested without a browser (§4.2): the owner, a finished interview,
-// a report to read, at least one answer they have not scored yet, and no Skip.
+// an answer they have not scored yet, and no Skip.
+//
+// The report is deliberately allowed to be missing: a report is produced the
+// first time one is opened, so a freshly finished interview — and every drill,
+// whose report is always opened for the first time here — would otherwise skip
+// the step completely and show our scores first (wave-1 found this on drills).
+// A report that exists and failed is a different case: there is nothing to read,
+// so nobody is asked to guess a score before an error message.
 import type { Grade } from '@isim/core';
 
 export interface Askable {
@@ -14,7 +21,7 @@ export function shouldAskSelfRating(view: Askable, accountId: string, skipped: b
   if (skipped) return false;
   if (view.interview.ownerId !== accountId) return false;
   if (view.interview.status === 'in_progress') return false;
-  if (view.report?.status !== 'ready') return false;
+  if (view.report?.status === 'failed') return false;
   const answered = view.turns.filter((t) => t.answer);
   if (answered.length === 0) return false;
   const scored = new Set(view.feedback

@@ -61,17 +61,17 @@ export function ObjectionForm(props: {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [why, setWhy] = useState<string | null>(null);
+  const [why, setWhy] = useState<TalkBackResult['replyFailed']>(null);
   const filed = objectionOf(props.feedback, props.target);
   const answered = repliesUnder(props.feedback, props.turnId).length > 0;
 
-  const send = async (kind: 'disagree' | 'clarify') => {
+  const send = async (kind: 'disagree' | 'clarify', said = comment) => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.talkBack(props.id, { target: props.target, kind, comment: comment.trim() || undefined });
+      const r = await api.talkBack(props.id, { target: props.target, kind, comment: said.trim() || undefined });
       props.onSaved(r);
-      setWhy(noReplyReason(r.replyFailed));
+      setWhy(r.replyFailed);
       setComment('');
       setOpen(null);
     } catch (e) {
@@ -112,7 +112,17 @@ export function ObjectionForm(props: {
           {answered && <a href={`#a-${props.turnId}`}>Our answer is under your answer.</a>}
         </p>
       )}
-      {why && <p class="small muted talk-back-why">{why}</p>}
+      {why && (
+        <p class="small muted talk-back-why">
+          {noReplyReason(why)}{' '}
+          {why === 'model' && filed && (
+            <button class="btn btn-sm" disabled={busy}
+              onClick={() => void send(filed.label === 'clarify' ? 'clarify' : 'disagree', filed.comment ?? '')}>
+              {busy ? <><Spinner /> Asking…</> : 'Try again'}
+            </button>
+          )}
+        </p>
+      )}
       {error && <p class="error-text small" role="alert">{error}</p>}
     </div>
   );
