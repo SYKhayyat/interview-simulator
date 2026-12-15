@@ -1,17 +1,22 @@
-// The interviewer's short acknowledgements ("Mm-hmm.", "Okay.", …), played from
+// The interviewer's short acknowledgements ("Mm-hmm, right.", …), played from
 // files recorded once by `npm run make-fillers`. They are what a person says
-// while they take in an answer, and they cover the wait between Done and the
+// while they take an answer in, and they cover the wait between Done and the
 // next question — a request to the voice provider would start after that wait
 // instead of during it.
-import { FILLER_ALL, type FillerKind } from '@isim/core';
+//
+// A clip takes the interviewer's voice channel (@isim/core), exactly as a
+// spoken question does, so the two can never be audible together: whichever
+// starts second stops the first.
+import { claim, release, type FillerKind, type Sound, FILLER_ALL } from '@isim/core';
 
 /** Where the recorded clips live (apps/web/public/fillers, served as static files). */
 const BASE = '/fillers';
-const FADE_MS = 80;
 
 export class Fillers {
   private readonly els = new Map<FillerKind, HTMLAudioElement>();
-  private current: HTMLAudioElement | null = null;
+  /** The clip holding the voice, if one is. */
+  private token: Sound | null = null;
+  private audio: HTMLAudioElement | null = null;
 
   /** Fetches every clip now, so the first acknowledgement is not the one that waits. */
   preload(speech: boolean): void {
@@ -30,7 +35,12 @@ export class Fillers {
   play(kind: FillerKind): boolean {
     const el = this.els.get(kind);
     if (!el) return false;
-    this.stop();
+    const token: Sound = { stop: () => { this.hush(el); release(token); } };
+    // Takes the voice: if the question were speaking, it stops here, and the
+    // question does the same to this clip when it starts.
+    this.token = token;
+    this.audio = el;
+    claim(token);
     try {
       el.currentTime = 0;
       el.volume = 1;
@@ -38,23 +48,27 @@ export class Fillers {
     } catch {
       return false;
     }
-    this.current = el;
     return true;
   }
 
-  /** Fades out and stops: the next question is about to speak. Safe to call always. */
+  /** Stops the clip now, with no fade: a fade is two voices over each other for as long as it lasts. */
   stop(): void {
-    const el = this.current;
-    this.current = null;
-    if (!el || el.paused) return;
-    const from = el.volume;
-    const startedAt = performance.now();
-    const step = () => {
-      const done = (performance.now() - startedAt) / FADE_MS;
-      el.volume = from * Math.max(0, 1 - done);
-      if (done < 1) requestAnimationFrame(step);
-      else { el.pause(); el.volume = 1; }
-    };
-    requestAnimationFrame(step);
+    const token = this.token;
+    this.token = null;
+    token?.stop();
+  }
+
+  /** Whether a clip is audible right now. */
+  get playing(): boolean {
+    return this.audio !== null && !this.audio.paused;
+  }
+
+  private hush(el: HTMLAudioElement): void {
+    try {
+      el.pause();
+      el.currentTime = 0;
+      el.volume = 1;
+    } catch { /* the element is gone; it cannot be heard either */ }
+    if (this.audio === el) this.audio = null;
   }
 }

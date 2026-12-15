@@ -170,6 +170,7 @@ export class InterviewController {
   async repeat(): Promise<void> {
     const { turn, phase, repeatUsed } = this.state;
     if (this.practice || phase !== 'listening' || repeatUsed) return;
+    this.hush();
     this.recorder.pause();
     this.set({ repeating: true, repeatUsed: true });
     this.event('question_repeated');
@@ -320,10 +321,15 @@ export class InterviewController {
     this.event('filler_spoken', { kind });
   }
 
-  /** Stops an acknowledgement and the wait it was filling: the next question is about to speak. */
+  /**
+   * Stops the acknowledgement and the wait it was filling. `stopSpeaking` takes
+   * up the whole voice channel, so nothing the interviewer was saying can still
+   * be heard under the question that is about to start.
+   */
   private hush(): void {
     if (this.longWait) clearTimeout(this.longWait);
     this.longWait = null;
+    stopSpeaking();
     this.fillers.stop();
   }
 

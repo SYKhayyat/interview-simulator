@@ -1,6 +1,7 @@
 // Browser media: microphone, level meter, recording, speech out, live
 // transcript. Each piece degrades on its own: no live transcript still
 // records, no speech voice still shows the question.
+import { claim, release, silence, speakingNow, type Sound } from '@isim/core';
 import { findLostAudio, normalize, type Span } from '@isim/core/lost-audio';
 import { packPitch, trackPitch } from '@isim/core/prosody';
 import { encodeWav } from '@isim/core/wav';
@@ -168,19 +169,38 @@ function pickVoice(): SpeechSynthesisVoice | null {
 }
 if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { voice = null; pickVoice(); };
 
-let audioEl: HTMLAudioElement | null = null;
-
 /**
  * Speaks text and resolves when done, using the server voice if given and the
  * browser's own voice if there is none or it fails. Never rejects: a broken voice must not
  * block the interview, so it resolves after a time limit instead.
+ *
+ * The sound takes the interviewer's voice channel (see @isim/core), so starting a
+ * question stops an acknowledgement that is still audible, and the other way
+ * round, without either caller knowing about the other.
  */
 export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<{ ok: boolean }> {
   const limit = 4000 + text.length * 90;
   return new Promise((resolve) => {
     let settled = false;
-    const done = (ok: boolean) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ ok }); } };
-    const timer = setTimeout(() => done(false), limit);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // What stopping this particular sound means; set below, once it is made.
+    let stopNow = () => {};
+    const sound: Sound = { stop: () => stopNow() };
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      release(sound);
+      resolve({ ok });
+    };
+    // Too long to be a voice at all: stop it, but say that it failed, so the
+    // question is shown in writing rather than lost.
+    const expire = () => {
+      if (speakingNow() === sound) stopNow();
+      done(false);
+    };
+    // One voice at a time: this stops whatever was speaking before it starts.
+    claim(sound);
 
     const browserVoice = () => {
       if (typeof speechSynthesis === 'undefined') return done(false);
@@ -191,25 +211,31 @@ export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<
       u.rate = 1;
       u.onend = () => done(true);
       u.onerror = () => done(false);
+      // Cut short by us (Skip, End, another question): that went as asked, not wrong.
+      stopNow = () => { speechSynthesis.cancel(); done(true); };
       speechSynthesis.speak(u);
     };
 
-    if (!opts.serverUrl) return browserVoice();
+    if (!opts.serverUrl) {
+      timer = setTimeout(expire, limit);
+      return browserVoice();
+    }
     // Streamed: the browser plays the audio while it is still arriving.
     let started = false;
     const el = new Audio(opts.serverUrl);
-    audioEl = el;
-    const fallback = () => { if (!settled && !started && audioEl === el) { audioEl = null; browserVoice(); } };
+    const fallback = () => { if (!settled && !started) browserVoice(); };
+    stopNow = () => { el.pause(); done(true); };
     el.onplaying = () => { started = true; };
     el.onended = () => done(true);
     el.onerror = () => (started ? done(false) : fallback());
+    timer = setTimeout(expire, limit);
     el.play().catch(fallback);
   });
 }
 
+/** Stops whatever the interviewer is saying, however it is being said. */
 export function stopSpeaking(): void {
-  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
-  if (audioEl) { audioEl.pause(); audioEl.dispatchEvent(new Event('ended')); audioEl = null; }
+  silence();
 }
 
 // ---- Live transcript (preview only; the server transcript is the record) ---

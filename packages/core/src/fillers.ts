@@ -15,14 +15,20 @@ export const FILLER_KINDS = ['mm-hmm', 'okay', 'right', 'sure', 'yeah'] as const
 /** The longer one, for a wait that has already run on. */
 export const FILLER_LONG: FillerKind = 'hmm';
 
-/** What each one says, and so the text that is recorded. */
+/**
+ * What each one says, and so the text that is recorded. These are phrases, not
+ * single words, on purpose: a bare "Okay." lasts half a second and covers a
+ * third of the wait (1.7 s measured), so the silence after it is what the
+ * candidate hears. Two words last about a second and sound like a person
+ * taking the answer in. Nothing here judges the answer — no "good", no "great".
+ */
 export const FILLER_TEXT: Record<FillerKind, string> = {
-  'mm-hmm': 'Mm-hmm.',
-  okay: 'Okay.',
-  right: 'Right.',
-  sure: 'Sure.',
-  yeah: 'Yeah.',
-  hmm: 'Hmm.',
+  'mm-hmm': 'Mm-hmm, right.',
+  okay: 'Okay, thank you.',
+  right: 'Right, okay.',
+  sure: 'Sure, mm-hmm.',
+  yeah: 'Yeah, got it.',
+  hmm: 'Hmm, okay.',
 };
 
 /** Every phrase a recording is needed for. */
