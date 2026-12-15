@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 4,
+  "next_id": 13,
   "tasks": [
     {
       "id": 1,
@@ -45,6 +45,105 @@
       },
       "created": "2026-12-15T02:45:04.113097025Z",
       "updated": "2026-12-15T02:45:04.113097025Z"
+    },
+    {
+      "id": 4,
+      "title": "merge origin/privacy into wave-1",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.161271064Z",
+      "updated": "2026-12-15T11:04:24.161271064Z"
+    },
+    {
+      "id": 5,
+      "title": "merge origin/report-evidence into wave-1",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.180152121Z",
+      "updated": "2026-12-15T11:04:24.180152121Z"
+    },
+    {
+      "id": 6,
+      "title": "merge origin/drill into wave-1",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.198835401Z",
+      "updated": "2026-12-15T11:04:24.198835401Z"
+    },
+    {
+      "id": 7,
+      "title": "merge origin/talk-back into wave-1",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.219433951Z",
+      "updated": "2026-12-15T11:04:24.219433951Z"
+    },
+    {
+      "id": 8,
+      "title": "cross-family: self-rating step on a drill's report",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.256557013Z",
+      "updated": "2026-12-15T11:04:24.256557013Z"
+    },
+    {
+      "id": 9,
+      "title": "cross-family: self-ratings kept out of the drill comparison",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.276707368Z",
+      "updated": "2026-12-15T11:04:24.276707368Z"
+    },
+    {
+      "id": 10,
+      "title": "cross-family: deletion covers all new data",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.302532930Z",
+      "updated": "2026-12-15T11:04:24.302532930Z"
+    },
+    {
+      "id": 11,
+      "title": "cross-family: privacy page covers what talk-back stores",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.318901589Z",
+      "updated": "2026-12-15T11:04:24.318901589Z"
+    },
+    {
+      "id": 12,
+      "title": "push, post hash on the board, open PR replacing PRs 1-4",
+      "state": "todo",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.334131647Z",
+      "updated": "2026-12-15T11:04:24.334131647Z"
     }
   ]
 }
