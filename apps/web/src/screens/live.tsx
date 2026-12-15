@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError } from '../api.ts';
+import { api, ApiError, type Interview, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Steps, Wave } from '../components.tsx';
 import { InterviewController, type InterviewState } from '../interview/controller.ts';
 import { duration } from '../lib/format.ts';
@@ -8,8 +8,11 @@ import { useSession } from '../session.ts';
 
 // Browsers only allow speech after a click on the page. An interview started
 // by the Start button has that; one reopened by address shows a Resume button.
-let startedHere: string | null = null;
-export const markStartedHere = (id: string) => { startedHere = id; };
+// The Start button also already holds the first question, so the live screen
+// takes it from there instead of asking the server for the interview again.
+interface Started { interview: Interview; turn: Turn }
+let startedHere: Started | null = null;
+export const markStartedHere = (r: Started) => { startedHere = r; };
 
 /** An on/off choice remembered in this browser. */
 function useRemembered(key: string): [boolean, (on: boolean) => void] {
@@ -31,22 +34,31 @@ export function Live(props: { id: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    api.view(props.id).then((v) => {
+    const open = (interview: Interview, turn: Turn, answered: number, resume: boolean) => {
       if (cancelled) return;
-      if (v.interview.status !== 'in_progress') { navigate(`/interviews/${props.id}`, { replace: true }); return; }
-      const turn = v.turns[v.turns.length - 1];
-      if (!turn || turn.answer) { setError('This interview has no open question.'); return; }
-      const c = new InterviewController(v.interview, turn, v.turns.filter((t) => t.answer).length, {
-        config: me.config, liveTranscript: !mobile(),
-      });
+      const c = new InterviewController(interview, turn, answered, { config: me.config, liveTranscript: !mobile() });
       ctlRef.current = c;
       c.subscribe(setState);
       setState(c.state);
       setCtl(c);
-      if (startedHere === props.id) void c.ask();
-      else setNeedsResume(true);
-      startedHere = null;
-    }).catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load the interview.'));
+      // Resuming is a click too, but the browser's speech permission was given on
+      // an earlier page load: the Resume button is what it needs now.
+      if (resume) setNeedsResume(true); else void c.ask();
+    };
+    // The started interview's first question came with the Start reply: asking
+    // for it again was one round trip of silence before the interviewer spoke.
+    const fresh = startedHere?.interview.id === props.id ? startedHere : null;
+    startedHere = null;
+    if (fresh) open(fresh.interview, fresh.turn, 0, false);
+    else {
+      api.view(props.id).then((v) => {
+        if (cancelled) return;
+        if (v.interview.status !== 'in_progress') { navigate(`/interviews/${props.id}`, { replace: true }); return; }
+        const turn = v.turns[v.turns.length - 1];
+        if (!turn || turn.answer) { setError('This interview has no open question.'); return; }
+        open(v.interview, turn, v.turns.filter((t) => t.answer).length, true);
+      }).catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load the interview.'));
+    }
     return () => { cancelled = true; ctlRef.current?.dispose(); };
   }, [props.id]);
 

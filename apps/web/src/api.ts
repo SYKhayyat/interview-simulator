@@ -78,12 +78,12 @@ export const api = {
   deletePermanently: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}/permanently`),
   restore: (id: string) => request<{ ok: true }>('POST', `/api/interviews/${encodeURIComponent(id)}/restore`),
 
-  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean; lostAudio?: { startMs: number; endMs: number }[] | null }) => {
+  /** The recording and the answer itself; what the browser works out from it follows in `pitch`. */
+  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean }) => {
     const f = new FormData();
     f.set('turnId', a.turnId);
     f.set('recordingMs', String(Math.round(a.recordingMs)));
     f.set('timedOut', String(a.timedOut));
-    if (a.lostAudio) f.set('lostAudio', JSON.stringify(a.lostAudio));
     f.set('audio', a.audio, `answer.${a.audio.type.includes('mp4') ? 'mp4' : a.audio.type.includes('ogg') ? 'ogg' : 'webm'}`);
     return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f, TIMEOUT_MS.upload);
   },
@@ -154,9 +154,12 @@ export const api = {
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
   exportUrl: '/api/team/export',
 
-  /** Sends the pitch track of an answer after the answer itself; never blocks or fails the interview. */
-  pitch: (id: string, turnId: string, pitch: unknown) => {
-    request('POST', `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/pitch`, { pitch }).catch(() => {});
+  /**
+   * Sends the pitch track of an answer and the stretches its microphone lost,
+   * after the answer itself; never blocks or fails the interview.
+   */
+  pitch: (id: string, turnId: string, pitch: unknown, lostAudio?: { startMs: number; endMs: number }[] | null) => {
+    request('POST', `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/pitch`, { pitch, lostAudio: lostAudio ?? null }).catch(() => {});
   },
 
   evalBoard: (offset = 0) => request<EvalBoard>('GET', `/api/eval?offset=${offset}`),

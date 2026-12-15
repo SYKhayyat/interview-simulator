@@ -232,33 +232,28 @@ export class InterviewController {
     if (this.ending) return;
     if (!timedOut) this.event('answer_done', { ms: Math.round(rec.ms) });
     this.set({ elapsedMs: rec.ms });
-    // Decoding takes a moment; past two seconds the answer goes without the check.
-    const audio = await Promise.race([decodeRecording(rec.blob), new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
-    if (this.ending) return;
-    const lost = audio ? lostAudioOf(audio) : null;
-    if (lost?.length) this.event('audio_lost', { ms: lostMs(lost), spans: lost });
-    await this.upload(rec.blob, rec.ms, timedOut, 0, audio, lost);
+    // Decoding the recording is what finds the lost audio and the pitch track, and
+    // nothing on the server needs either: the answer goes as it is recorded, and
+    // the numbers follow on their own request while the next question is asked.
+    await this.upload(rec.blob, rec.ms, timedOut, 0, decodeRecording(rec.blob));
   }
 
-  private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number, audio: AudioBuffer | null, lost: Span[] | null): Promise<void> {
+  private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number, decoded: Promise<AudioBuffer | null>): Promise<void> {
     const { interview, turn } = this.state;
     try {
-      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut, lostAudio: lost });
+      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
-      const sendPitch = () => {
-        if (!audio) return;
-        setTimeout(() => { try { api.pitch(interview.id, turn.id, pitchOf(audio)); } catch { /* only costs the pitch measures */ } }, 0);
-      };
-      if (this.ending || this.disposed) return sendPitch();
+      const sendNumbers = () => { void this.sendNumbers(decoded, interview.id, turn.id); };
+      if (this.ending || this.disposed) return sendNumbers();
       if (!r.next) {
-        sendPitch();
+        sendNumbers();
         this.set({ phase: 'finished', interview: r.interview, answered: this.state.answered + 1, notice: null });
         return;
       }
-      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: lostNotice(lost) });
+      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1 });
       const asked = this.ask();
-      sendPitch();
+      sendNumbers();
       await asked;
     } catch (e) {
       if (this.ending || this.disposed) return;
@@ -272,12 +267,31 @@ export class InterviewController {
       if (e instanceof ApiError && (e.code === 'network' || e.code === 'timeout') && attempt === 0) {
         this.set({ notice: 'Connection trouble. Trying again…' });
         await new Promise((r) => setTimeout(r, 1500));
-        return this.upload(blob, ms, timedOut, 1, audio, lost);
+        return this.upload(blob, ms, timedOut, 1, decoded);
       }
       const msg = e instanceof ApiError ? e.message : 'Something went wrong while saving your answer.';
       this.event('upload_error', { message: msg });
       this.set({ phase: 'failed', error: msg });
     }
+  }
+
+  /**
+   * Sends what the browser worked out from the recording — where the microphone
+   * lost sound, and the pitch track — on their own request, once the answer is
+   * stored. Both only feed the report, so a failure costs measures, not the turn.
+   */
+  private async sendNumbers(decoded: Promise<AudioBuffer | null>, interviewId: string, turnId: string): Promise<void> {
+    const audio = await decoded;
+    if (!audio || this.disposed) return;
+    const lost = lostAudioOf(audio);
+    if (lost.length) api.event(interviewId, 'audio_lost', turnId, { ms: lostMs(lost), spans: lost });
+    const notice = lostNotice(lost);
+    const live = this.state.phase !== 'finished' && this.state.phase !== 'failed';
+    if (notice && live && this.state.interview.id === interviewId && !this.state.notice) this.set({ notice });
+    // The pitch track is heavy on the page: it goes last, when nothing waits on it.
+    setTimeout(() => {
+      try { api.pitch(interviewId, turnId, pitchOf(audio), lost.length ? lost : null); } catch { /* only costs the pitch measures */ }
+    }, 0);
   }
 
   /** Re-reads the interview and continues from its open turn; false when that is not possible. */

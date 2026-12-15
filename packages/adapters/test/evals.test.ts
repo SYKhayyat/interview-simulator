@@ -150,7 +150,7 @@ describe('Evals', () => {
   });
 });
 
-describe('Pitch tracks', () => {
+describe('Numbers worked out from a recording', () => {
   it('stores the pitch of a recorded answer once and works out prosody from it', async () => {
     const { sim, repo } = setup();
     const a = await user(sim, 'student@example.edu');
@@ -158,12 +158,26 @@ describe('Pitch tracks', () => {
     await sim.answer(a, i.id, { turnId: turn.id, audio: recording(), recordingMs: 60_000 });
     // 20 s of voice rising from 110 to 220 Hz.
     const frames: PitchFrame[] = Array.from({ length: 1000 }, (_, k) => ({ ms: k * 20, hz: 110 + (110 * k) / 1000 }));
-    await sim.addPitch(a, i.id, turn.id, packPitch(frames));
+    await sim.addAnswerNumbers(a, i.id, turn.id, { pitch: packPitch(frames) });
     const stored = (await repo.listTurns(i.id)).find((t) => t.id === turn.id)!.answer!;
     expect(stored.pitch!.hz).toHaveLength(1000);
     expect(stored.prosody!.pitchRange).toBeGreaterThan(2);
-    expect(await code(sim.addPitch(a, i.id, turn.id, { stepMs: 5, hz: [1] }))).toBe('invalid');
+    expect(await code(sim.addAnswerNumbers(a, i.id, turn.id, { pitch: { stepMs: 5, hz: [1] } }))).toBe('invalid');
     const other = await user(sim, 'other@example.edu');
-    expect(await code(sim.addPitch(other, i.id, turn.id, packPitch(frames)))).not.toBe('ok');
+    expect(await code(sim.addAnswerNumbers(other, i.id, turn.id, { pitch: packPitch(frames) }))).not.toBe('ok');
+  });
+
+  it('takes the lost-audio spans on the same request, once, after the answer is stored', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim, 'student@example.edu');
+    const { interview: i, turn } = await sim.start(a, { targetRole: 'Software intern', length: 'short' });
+    const answer = await sim.answer(a, i.id, { turnId: turn.id, audio: recording(), recordingMs: 60_000 });
+    expect(answer.answered.answer!.lostAudio).toBeUndefined();
+    await sim.addAnswerNumbers(a, i.id, turn.id, { lostAudio: [{ startMs: 900, endMs: 4400 }] });
+    const turns = await repo.listTurns(i.id);
+    expect(turns.find((t) => t.id === turn.id)!.answer!.lostAudio).toEqual([{ startMs: 900, endMs: 4400 }]);
+    // A second report of different spans does not overwrite the first.
+    await sim.addAnswerNumbers(a, i.id, turn.id, { lostAudio: [{ startMs: 0, endMs: 9000 }] });
+    expect((await repo.listTurns(i.id)).find((t) => t.id === turn.id)!.answer!.lostAudio).toEqual([{ startMs: 900, endMs: 4400 }]);
   });
 });

@@ -114,7 +114,7 @@ export function Setup() {
         navigate('/dev');
         return;
       }
-      markStartedHere(r.interview.id);
+      markStartedHere({ interview: r.interview, turn: r.turn });
       void refresh();
       navigate(`/interviews/${r.interview.id}/live`);
     } catch (e) {

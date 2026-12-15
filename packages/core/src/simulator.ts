@@ -176,9 +176,21 @@ export class Simulator {
   /** Sink for AI call logs; also used to wrap LLMs before they are given to strategies. */
   readonly aiSink: BackgroundSink;
 
-  /** Waits for AI call log writes still in flight. Call before the runtime may stop. */
+  /** Background work in flight (see `background`), waited for by `drain`. */
+  private readonly pending = new Set<Promise<unknown>>();
+
+  /** Waits for AI call log writes and background work still in flight. Call before the runtime may stop. */
   drain(): Promise<void> {
-    return this.aiSink.drain();
+    return Promise.all([this.aiSink.drain(), ...this.pending]).then(() => undefined);
+  }
+
+  /**
+   * Work nothing waits for that must still finish before the runtime may stop
+   * (a Worker passes this to `ctx.waitUntil`). Failures are not the caller's.
+   */
+  background(p: Promise<unknown>): void {
+    const tracked: Promise<unknown> = p.catch(() => {}).finally(() => this.pending.delete(tracked));
+    this.pending.add(tracked);
   }
 
   /** Wraps an LLM so its calls go to this simulator's AI call log. */
@@ -254,8 +266,11 @@ export class Simulator {
       const freed = await this.endAbandoned(account.id);
       if (!freed || !(await this.repo.createInterview(interview, cap))) throw this.capError(await this.capStatus(account), questions);
     }
-    // Alongside the first question, so it adds little or no waiting.
-    const [turn] = await Promise.all([this.askNext(interview, [], account), this.prepareVocabulary(interview)]);
+    // The word list is only needed by the transcriber, which cannot run before the
+    // first question has been spoken and answered, so nothing waits for it: the
+    // prompt it costs used to be added to the wait before the interviewer spoke.
+    this.background(this.prepareVocabulary(interview));
+    const turn = await this.askNext(interview, [], account);
     if (!turn) throw new DomainError('ai_unavailable', 'The interviewer could not open the interview.');
     return { interview: (await this.repo.getInterview(interview.id))!, turn };
   }
@@ -401,17 +416,26 @@ export class Simulator {
   }
 
   /**
-   * Adds the pitch track of a recorded answer, worked out by the browser while
-   * the answer was being sent. The first one sent is kept.
+   * Adds the numbers the browser works out from a recording after sending it:
+   * its pitch track and the stretches the microphone lost. The answer is
+   * already stored, so they come on their own request and nothing waits for
+   * them. The first of each sent is kept.
    */
-  async addPitch(account: Account, interviewId: string, turnId: string, raw: unknown): Promise<void> {
+  async addAnswerNumbers(account: Account, interviewId: string, turnId: string, numbers: { pitch?: unknown; lostAudio?: unknown }): Promise<void> {
     await this.ownInterview(account, interviewId);
-    const pitch = parsePitchTrack(raw);
-    if (!pitch) throw new DomainError('invalid', 'That is not a pitch track.');
+    const pitch = parsePitchTrack(numbers.pitch);
+    const lostAudio = parseLostAudio(numbers.lostAudio);
+    if (!pitch && !lostAudio) throw new DomainError('invalid', 'That is not a pitch track or a list of lost audio.');
     const turn = (await this.repo.listTurns(interviewId)).find((t) => t.id === turnId);
     if (!turn?.answer?.audioKey) throw new DomainError('not_found', 'No recorded answer for that question.');
-    if (turn.answer.pitch) return;
-    await this.repo.updateAnswer(turnId, { ...turn.answer, pitch, prosody: prosodyOf(pitch, turn.answer.words) });
+    const addPitch = pitch && !turn.answer.pitch;
+    const addLost = !!lostAudio?.length && !turn.answer.lostAudio;
+    if (!addPitch && !addLost) return;
+    await this.repo.updateAnswer(turnId, {
+      ...turn.answer,
+      ...(addPitch ? { pitch, prosody: prosodyOf(pitch, turn.answer.words) } : {}),
+      ...(addLost ? { lostAudio } : {}),
+    });
   }
 
   /** End by the user. Ended before the plan ran out → "ended early". */

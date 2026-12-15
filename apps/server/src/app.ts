@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type StartOptions, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -343,10 +343,11 @@ export function createApp(d: AppDeps) {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });
   });
-  // The pitch track of an answer, sent by the browser after the answer itself so it adds no wait.
+  // What the browser works out from a recording — its pitch track and where the
+  // microphone lost sound — sent after the answer itself so it adds no wait.
   api.post('/interviews/:id/turns/:turnId/pitch', async (c) => {
-    const body = await jsonBody<{ pitch: unknown }>(c);
-    await d.sim.addPitch(me(c), c.req.param('id'), c.req.param('turnId'), body.pitch);
+    const body = await jsonBody<{ pitch?: unknown; lostAudio?: unknown }>(c);
+    await d.sim.addAnswerNumbers(me(c), c.req.param('id'), c.req.param('turnId'), body);
     return c.json({ ok: true });
   });
   api.get('/interviews/:id/turns/:turnId/audio', async (c) => {
@@ -365,15 +366,24 @@ export function createApp(d: AppDeps) {
   // another site's <audio>, so no other page can spend this account's allowance.
   api.get('/tts', async (c) => {
     if (!d.tts) return c.json({ error: { code: 'invalid', message: 'Server speech is off; the browser speaks.' } }, 400);
+    const tts = d.tts;
     const text = (c.req.query('text') ?? '').slice(0, 1000);
     if (!text.trim()) return c.json({ error: { code: 'invalid', message: 'No text to speak.' } }, 400);
-    await d.sim.allowSpeech(me(c));
-    if (!d.tts.stream) {
-      const a = await d.tts.synthesize(text);
-      return new Response(a.bytes as BodyInit, { headers: { 'content-type': a.mime, 'cache-control': 'private, no-store' } });
+    // The daily allowance is a database write; asking the provider for the first
+    // bytes is network. Nothing needs one before the other, so both start now:
+    // the write used to sit in the silence between "thinking" and the first word.
+    const speech: Promise<SpeechAudio | SpeechStream> = tts.stream ? tts.stream(text) : tts.synthesize(text);
+    try {
+      await d.sim.allowSpeech(me(c));
+    } catch (e) {
+      // Over the allowance: drop the clip that was already being made.
+      speech.then((s) => ('body' in s ? s.body.cancel().catch(() => {}) : undefined)).catch(() => {});
+      throw e;
     }
-    const s = await d.tts.stream(text);
-    return new Response(s.body, { headers: { 'content-type': s.mime, 'cache-control': 'private, no-store' } });
+    const s = await speech;
+    return new Response(('body' in s ? s.body : s.bytes) as BodyInit, {
+      headers: { 'content-type': s.mime, 'cache-control': 'private, no-store' },
+    });
   });
 
   // ---- Team -------------------------------------------------------------------
