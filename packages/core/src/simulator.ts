@@ -627,7 +627,10 @@ export class Simulator {
     const [turns, reports, grades] = await Promise.all([this.repo.listTurns(id), this.repo.listReports(id), this.repo.listGrades(id)]);
     const report = latestReport(reports);
     const rating = report ? grades.find((g) => g.metric === 'usefulness' && g.target.kind === 'report' && g.reportId === report.id && g.author === interview.ownerId) ?? null : null;
-    return { interview, turns, report, rating, feedback: grades.filter(isTalkBack) };
+    // Self-ratings are about the answer, so they survive a new report; objections and
+    // replies are about points of one report, so they come from the one on screen.
+    const feedback = grades.filter((g) => isTalkBack(g) && (g.metric === SELF_SCORE_METRIC || g.reportId === (report?.id ?? null)));
+    return { interview, turns, report, rating, feedback };
   }
 
   async audio(account: Account, interviewId: string, turnId: string): Promise<{ bytes: Uint8Array; mime: string }> {

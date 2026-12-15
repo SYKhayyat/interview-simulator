@@ -54,6 +54,7 @@ export function ObjectionForm(props: {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
   const filed = objectionOf(props.feedback, props.target);
   const answered = repliesUnder(props.feedback, props.turnId).length > 0;
 
@@ -61,7 +62,9 @@ export function ObjectionForm(props: {
     setBusy(true);
     setError(null);
     try {
-      props.onSaved(await api.talkBack(props.id, { target: props.target, kind, comment: comment.trim() || undefined }));
+      const r = await api.talkBack(props.id, { target: props.target, kind, comment: comment.trim() || undefined });
+      props.onSaved(r);
+      setWhy(noReplyReason(r.replyFailed));
       setComment('');
       setOpen(null);
     } catch (e) {
@@ -102,9 +105,20 @@ export function ObjectionForm(props: {
           {answered && <a href={`#a-${props.turnId}`}>Our answer is under your answer.</a>}
         </p>
       )}
+      {why && <p class="small muted talk-back-why">{why}</p>}
       {error && <p class="error-text small" role="alert">{error}</p>}
     </div>
   );
+}
+
+/** Said plainly when the coach's answer did not come, because the point itself was saved. */
+function noReplyReason(code: 'cap' | 'budget' | 'model' | null): string | null {
+  switch (code) {
+    case 'cap': return 'Your note is saved. This report has had all the answers to points it can get.';
+    case 'budget': return 'Your note is saved. You have reached today\'s AI limit, so no answer came with it.';
+    case 'model': return 'Your note is saved. The coach could not answer just now.';
+    default: return null;
+  }
 }
 
 /** The replies to one answer, oldest first: the one place they are shown. */
