@@ -9,8 +9,8 @@
 - Code chooses the type and the model writes the words. The plan is a pure function beside
   `planNext`, fully tested.
 - With 3 or more questions, in both modes, the candidate ticks the kinds they want on the
-  setup screen. Behavioral is always in. Untouched, practice is behavioral only and an
-  interview is a mix that grows with its length. Opener and motivation count as main questions.
+  setup screen. Behavioral is always in. Untouched, the app picks a mix that
+  grows with the number of questions. Opener and motivation count as main questions.
 - The closing turn ("what would you like to ask me?") is one of the kinds. It is extra, has
   no follow-up, and gets brief feedback only. The interviewer answers it out loud.
 

@@ -58,8 +58,8 @@ export function Setup() {
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
   /** Off: the app picks the kinds. On: the list is open and its ticks count. */
   const [picking, setPicking] = useState(false);
-  /** The kinds of questions picked, per mode; a mode not touched keeps its default. */
-  const [picks, setPicks] = useState<Partial<Record<InterviewMode, QuestionType[]>>>({});
+  /** The kinds of questions ticked; null until the first change. */
+  const [picks, setPicks] = useState<QuestionType[] | null>(null);
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -102,10 +102,10 @@ export function Setup() {
   const questions = chosen === 'custom' ? Math.min(wanted, most) : preset!;
   const dev = me.account.dev;
   const planned = dev?.mainQuestions ?? questions;
-  const kindsFor = (n: number) => fitKinds(picks[mode] ?? defaultKinds(mode, n), n);
+  const kindsFor = (n: number) => fitKinds(picks ?? defaultKinds(n), n);
   const kinds = kindsFor(planned);
   const kindsFull = extraKinds(kinds).length >= roomForKinds(planned);
-  const toggleKind = (id: QuestionType) => setPicks({ ...picks, [mode]: kinds.includes(id) ? kinds.filter((k) => k !== id) : [...kinds, id] });
+  const toggleKind = (id: QuestionType) => setPicks(kinds.includes(id) ? kinds.filter((k) => k !== id) : [...kinds, id]);
   const micOk = mic.kind === 'listening' && mic.heard;
   // A tested mic is offered, not required: permission is asked when the first answer records,
   // so a returning user does not have to retest on every visit (AUDIT-REFRESH U1).

@@ -2,7 +2,7 @@
 // each main question is, which theme it tries, and whether a closing turn
 // follows. Pure and deterministic, so it is fully testable.
 import {
-  QUESTION_THEMES, QUESTION_TYPES, type Interview, type InterviewMode, type QuestionMix, type QuestionTheme, type QuestionType, type Turn,
+  QUESTION_THEMES, QUESTION_TYPES, type Interview, type QuestionMix, type QuestionTheme, type QuestionType, type Turn,
 } from './types.ts';
 
 /** One main question's kind and, for behavioral or situational, its theme. */
@@ -20,16 +20,8 @@ export interface QuestionPlan {
 /** From this many main questions there is room to choose the kinds; below it every question is behavioral. */
 export const KINDS_FROM = 3;
 
-/**
- * The kinds that are ticked unless the user picks others. Practice is for
- * stories; an interview looks like a real one, as far as its length has room.
- */
-export function defaultKinds(mode: InterviewMode, questions: number): QuestionType[] {
-  if (mode === 'practice' || questions < KINDS_FROM) return ['behavioral'];
-  if (questions === 3) return ['opener', 'behavioral', 'closing'];
-  if (questions === 4) return ['opener', 'motivation', 'behavioral', 'closing'];
-  return [...QUESTION_TYPES];
-}
+/** The kinds picked for the candidate, in either mode: like a real interview, as far as its length has room. */
+export const defaultKinds = (questions: number): QuestionType[] => fitKinds(QUESTION_TYPES, questions);
 
 /** How many kinds fit besides behavioral: never more kinds than questions, with the closing turn counted as a kind. */
 export const roomForKinds = (questions: number): number => Math.max(0, questions - 1);
@@ -86,13 +78,13 @@ export function normalizeTheme(v: unknown): QuestionTheme | null {
 
 /**
  * The shape of an interview of `questions` main questions, from the kinds
- * chosen (`mix`; null is the mode's default): the opener, then motivation, then
+ * chosen (`mix`; null lets the app pick): the opener, then motivation, then
  * stories with a situational question among them, and a closing turn. Every
  * chosen kind is asked at least once. Fewer than 3 questions: behavioral only.
  * `start` is the place in the theme rotation to begin from (see themeStart).
  */
-export function planQuestionTypes(mode: InterviewMode, questions: number, mix: QuestionMix | null | undefined = null, start = 0): QuestionPlan {
-  const kinds = fitKinds(mix ?? defaultKinds(mode, questions), questions);
+export function planQuestionTypes(questions: number, mix: QuestionMix | null | undefined = null, start = 0): QuestionPlan {
+  const kinds = fitKinds(mix ?? defaultKinds(questions), questions);
   const mains: PlannedQuestion[] = [];
   if (kinds.includes('opener')) mains.push({ type: 'opener', theme: null });
   if (kinds.includes('motivation')) mains.push({ type: 'motivation', theme: null });
@@ -120,6 +112,6 @@ export function nextTurnPlan(
   if (kind === 'closing') return { type: 'closing', theme: null };
   const last = turns[turns.length - 1];
   if (kind === 'follow_up') return { type: turnType(last), theme: turnTheme(last) };
-  const { mains } = planQuestionTypes(interview.mode, interview.questions, interview.mix, themeStart(interview.id));
+  const { mains } = planQuestionTypes(interview.questions, interview.mix, themeStart(interview.id));
   return mains[last ? last.mainIndex + 1 : 0] ?? { type: 'behavioral', theme: null };
 }

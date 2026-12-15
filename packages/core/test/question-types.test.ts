@@ -46,21 +46,15 @@ const reportJson = (o: { star?: unknown; minWords?: number } = {}) => ({
 
 describe('question plan', () => {
   for (const questions of [1, 2, 3, 5, 10]) {
-    it(`practice mode with ${questions} questions stays behavioral, with no closing turn`, () => {
-      const p = planQuestionTypes('practice', questions);
-      expect(p.mains).toHaveLength(questions);
-      expect(p.mains.every((m) => m.type === 'behavioral')).toBe(true);
-      expect(p.closing).toBe(false);
-    });
-    it(`interview mode with ${questions} questions plans ${questions} mains`, () => {
-      const p = planQuestionTypes('interview', questions);
+    it(`plans ${questions} mains for ${questions} questions, with a closing turn from 3`, () => {
+      const p = planQuestionTypes(questions);
       expect(p.mains).toHaveLength(questions);
       expect(p.closing).toBe(questions >= 3);
     });
   }
 
   it('a long interview opens with an opener and a motivation question, then mostly behavioral with some situational', () => {
-    const p = planQuestionTypes('interview', 10);
+    const p = planQuestionTypes(10);
     expect(p.mains[0]!.type).toBe('opener');
     expect(p.mains[1]!.type).toBe('motivation');
     const rest = p.mains.slice(2).map((m) => m.type);
@@ -71,24 +65,22 @@ describe('question plan', () => {
 
   it('an interview of 1 or 2 questions stays behavioral, with no closing turn', () => {
     for (const n of [1, 2]) {
-      const p = planQuestionTypes('interview', n);
+      const p = planQuestionTypes(n);
       expect(p.mains.every((m) => m.type === 'behavioral')).toBe(true);
       expect(p.closing).toBe(false);
     }
   });
 
-  it('asks every kind picked, and only those, in either mode', () => {
+  it('asks every kind picked, and only those', () => {
     const extras: QuestionType[] = ['opener', 'motivation', 'situational', 'closing'];
-    for (const mode of ['practice', 'interview'] as const) {
-      for (let questions = 3; questions <= 10; questions++) {
-        for (let bits = 0; bits < 16; bits++) {
-          const kinds = fitKinds(extras.filter((_, i) => bits & (1 << i)), questions);
-          const p = planQuestionTypes(mode, questions, kinds);
-          expect(p.mains).toHaveLength(questions);
-          expect(kinds.length).toBeLessThanOrEqual(questions);
-          const asked = new Set([...p.mains.map((m) => m.type), ...(p.closing ? ['closing'] : [])]);
-          expect([...asked].sort()).toEqual([...kinds].sort());
-        }
+    for (let questions = 3; questions <= 10; questions++) {
+      for (let bits = 0; bits < 16; bits++) {
+        const kinds = fitKinds(extras.filter((_, i) => bits & (1 << i)), questions);
+        const p = planQuestionTypes(questions, kinds);
+        expect(p.mains).toHaveLength(questions);
+        expect(kinds.length).toBeLessThanOrEqual(questions);
+        const asked = new Set([...p.mains.map((m) => m.type), ...(p.closing ? ['closing'] : [])]);
+        expect([...asked].sort()).toEqual([...kinds].sort());
       }
     }
   });
@@ -100,18 +92,18 @@ describe('question plan', () => {
     expect(fitKinds(['opener', 'closing'], 2)).toEqual(['behavioral']);
   });
 
-  it('ticks stories only for practice, and a mix that grows with an interview', () => {
-    expect(defaultKinds('practice', 10)).toEqual(['behavioral']);
-    expect(defaultKinds('interview', 3)).toEqual(['opener', 'behavioral', 'closing']);
-    expect(defaultKinds('interview', 5)).toEqual(['opener', 'motivation', 'behavioral', 'situational', 'closing']);
-    for (const n of [1, 2, 3, 4, 5, 10]) expect(fitKinds(defaultKinds('interview', n), n)).toEqual(defaultKinds('interview', n));
+  it('picks a mix that grows with the number of questions', () => {
+    expect(defaultKinds(2)).toEqual(['behavioral']);
+    expect(defaultKinds(3)).toEqual(['opener', 'behavioral', 'closing']);
+    expect(defaultKinds(5)).toEqual(['opener', 'motivation', 'behavioral', 'situational', 'closing']);
+    expect(defaultKinds(4)).toEqual(['opener', 'motivation', 'behavioral', 'closing']);
   });
 
   it('themes go only on behavioral and situational questions, and rotate so none repeats early', () => {
-    const practice = planQuestionTypes('practice', 6);
+    const practice = planQuestionTypes(6, ['behavioral']);
     expect(practice.mains.every((m) => m.theme)).toBe(true);
     expect(new Set(practice.mains.map((m) => m.theme)).size).toBe(6);
-    const mixed = planQuestionTypes('interview', 5);
+    const mixed = planQuestionTypes(5);
     expect(mixed.mains.slice(0, 2).map((m) => m.theme)).toEqual([null, null]);
     expect(mixed.mains.slice(2).every((m) => m.theme)).toBe(true);
   });
@@ -119,14 +111,14 @@ describe('question plan', () => {
   it('interviews start at different themes, and one interview keeps its own start', () => {
     const ids = Array.from({ length: 60 }, (_, k) => `interview-${k}`);
     expect(new Set(ids.map(themeStart)).size).toBe(6);
-    const i = interview({ id: ids.find((id) => themeStart(id) === 4)! });
+    const i = interview({ id: ids.find((id) => themeStart(id) === 4)!, mix: ['behavioral'] });
     const { plan } = planNext({ interview: i, turns: [], mainQuestions: 3 });
     expect(plan.mains.map((m) => m.theme)).toEqual(['pressure', 'achievement', 'conflict']);
     expect(nextTurnPlan(i, [turn({ kind: 'question', mainIndex: 0 })], 'question').theme).toBe('achievement');
   });
 
   it('keeping a follow-up in its frame does not limit the next main question', () => {
-    const text = interviewerUser('follow_up_or_next', [answered({ type: 'motivation' })], 3, 5, planQuestionTypes('interview', 5));
+    const text = interviewerUser('follow_up_or_next', [answered({ type: 'motivation' })], 3, 5, planQuestionTypes(5));
     expect(text).toContain('If you ask a follow-up, the question it follows was a motivation question');
     expect(text).toContain('This does not limit a new main question.');
   });
@@ -184,8 +176,9 @@ describe('planNext with question types', () => {
     expect(planNext({ ...c, interview: { ...c.interview, mix: ['behavioral', 'closing'] } }).ask).toBe('closing');
   });
 
-  it('does not add a closing turn in practice mode by default, or in an interview of 1 or 2', () => {
-    expect(planNext(ctx('practice', 3, lastMain)).ask).toBe('end');
+  it('does not add a closing turn when it was not picked, or in an interview of 1 or 2', () => {
+    const c = ctx('practice', 3, lastMain);
+    expect(planNext({ ...c, interview: { ...c.interview, mix: ['behavioral'] } }).ask).toBe('end');
     expect(planNext(ctx('interview', 2, [turn({ kind: 'question', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 })])).ask).toBe('end');
   });
 

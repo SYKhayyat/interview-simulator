@@ -13,7 +13,7 @@ import type { QuestionType, Turn } from './types.ts';
  */
 export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; nextMain: number; plan: QuestionPlan } {
   const { turns, mainQuestions, interview } = ctx;
-  const plan = planQuestionTypes(interview.mode, mainQuestions, interview.mix, themeStart(interview.id));
+  const plan = planQuestionTypes(mainQuestions, interview.mix, themeStart(interview.id));
   const last = turns[turns.length - 1];
   if (!last) return { ask: 'first_question', nextMain: 0, plan };
   if (last.kind === 'closing') return { ask: 'end', nextMain: last.mainIndex + 1, plan };

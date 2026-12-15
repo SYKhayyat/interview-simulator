@@ -417,8 +417,8 @@ describe('History trends (idea 14)', () => {
     // Answers are also grouped by theme, each series oldest first.
     expect(summary.themes.length).toBeGreaterThan(0);
     for (const t of summary.themes) expect(t.points.every((p) => p.interviewId === interview.id)).toBe(true);
-    // One point per main question: its follow-ups belong to the same story.
-    expect(summary.themes.flatMap((t) => t.points)).toHaveLength(interview.questions);
+    // One point per main question with a theme (the opener has none): its follow-ups belong to the same story.
+    expect(summary.themes.flatMap((t) => t.points)).toHaveLength(interview.questions - 1);
   });
 });
 
