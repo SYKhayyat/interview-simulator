@@ -137,13 +137,13 @@ export interface InterviewView {
 function simulateFailure(account: Account | undefined, step: 'interviewer' | 'transcription' | 'report'): void {
   if (account?.dev?.fail === step) throw new Error(`Simulated ${step} outage (dev mode)`);
 }
-/** The first question waits for the word list at most this long. */
+/** The word list is made in the background; past this it is given up, and transcribing goes without it. */
 const VOCABULARY_TIMEOUT_MS = 6000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
-  'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'filler_spoken', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
+  'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'filler_spoken', 'audio_lost', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
 ]);
 
 export class Simulator {
@@ -180,8 +180,10 @@ export class Simulator {
   private readonly pending = new Set<Promise<unknown>>();
 
   /** Waits for AI call log writes and background work still in flight. Call before the runtime may stop. */
-  drain(): Promise<void> {
-    return Promise.all([this.aiSink.drain(), ...this.pending]).then(() => undefined);
+  async drain(): Promise<void> {
+    // Background work first: it makes AI calls of its own, whose logs are only then in the sink.
+    while (this.pending.size) await Promise.all([...this.pending]);
+    await this.aiSink.drain();
   }
 
   /**

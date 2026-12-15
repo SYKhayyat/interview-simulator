@@ -63,6 +63,13 @@ async function jsonBody<T>(c: Context): Promise<T> {
 
 const parseJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return undefined; } };
 
+/**
+ * Accounts last seen over their speech allowance. For them /tts asks the
+ * allowance first, so a refused account cannot keep spending at the provider.
+ * Module level because a Worker builds the app anew for every request.
+ */
+const speechRefused = new Set<string>();
+
 export function createApp(d: AppDeps) {
   const app = new Hono<Env>();
   const secure = (c: Context) => new URL(c.req.url).protocol === 'https:';
@@ -369,21 +376,31 @@ export function createApp(d: AppDeps) {
     const tts = d.tts;
     const text = (c.req.query('text') ?? '').slice(0, 1000);
     if (!text.trim()) return c.json({ error: { code: 'invalid', message: 'No text to speak.' } }, 400);
+    const speak = async (): Promise<SpeechAudio | SpeechStream> => (tts.stream ? tts.stream(text) : tts.synthesize(text));
+    const speechResponse = (s: SpeechAudio | SpeechStream) => new Response(('body' in s ? s.body : s.bytes) as BodyInit, {
+      headers: { 'content-type': s.mime, 'cache-control': 'private, no-store' },
+    });
     // The daily allowance is a database write; asking the provider for the first
     // bytes is network. Nothing needs one before the other, so both start now:
     // the write used to sit in the silence between "thinking" and the first word.
-    const speech: Promise<SpeechAudio | SpeechStream> = tts.stream ? tts.stream(text) : tts.synthesize(text);
+    const account = me(c);
+    if (speechRefused.has(account.id)) {
+      await d.sim.allowSpeech(account);
+      speechRefused.delete(account.id);
+      return speechResponse(await speak());
+    }
+    const speech = speak();
+    // It may fail while the allowance is still being written; `await speech` below reports it.
+    speech.catch(() => {});
     try {
-      await d.sim.allowSpeech(me(c));
+      await d.sim.allowSpeech(account);
     } catch (e) {
+      if (isDomainError(e)) speechRefused.add(account.id);
       // Over the allowance: drop the clip that was already being made.
       speech.then((s) => ('body' in s ? s.body.cancel().catch(() => {}) : undefined)).catch(() => {});
       throw e;
     }
-    const s = await speech;
-    return new Response(('body' in s ? s.body : s.bytes) as BodyInit, {
-      headers: { 'content-type': s.mime, 'cache-control': 'private, no-store' },
-    });
+    return speechResponse(await speech);
   });
 
   // ---- Team -------------------------------------------------------------------

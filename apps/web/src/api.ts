@@ -78,7 +78,7 @@ export const api = {
   deletePermanently: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}/permanently`),
   restore: (id: string) => request<{ ok: true }>('POST', `/api/interviews/${encodeURIComponent(id)}/restore`),
 
-  /** The recording and the answer itself; what the browser works out from it follows in `pitch`. */
+  /** The recording and the answer itself; what the browser works out from it follows in `answerNumbers`. */
   answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean }) => {
     const f = new FormData();
     f.set('turnId', a.turnId);
@@ -156,11 +156,10 @@ export const api = {
 
   /**
    * Sends the pitch track of an answer and the stretches its microphone lost,
-   * after the answer itself; never blocks or fails the interview.
+   * after the answer itself. Never rejects: resolves to whether they were stored.
    */
-  pitch: (id: string, turnId: string, pitch: unknown, lostAudio?: { startMs: number; endMs: number }[] | null) => {
-    request('POST', `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/pitch`, { pitch, lostAudio: lostAudio ?? null }).catch(() => {});
-  },
+  answerNumbers: (id: string, turnId: string, numbers: { pitch?: unknown; lostAudio?: { startMs: number; endMs: number }[] }): Promise<boolean> =>
+    request('POST', `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/pitch`, numbers).then(() => true, () => false),
 
   evalBoard: (offset = 0) => request<EvalBoard>('GET', `/api/eval?offset=${offset}`),
   evalRerun: (interviewId: string, kinds: RerunKind[]) =>

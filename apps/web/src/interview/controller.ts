@@ -61,6 +61,8 @@ const PAUSE_PINGS = 12;
  * it, a second sound would only talk over the question.
  */
 const LONG_WAIT_MS = 2500;
+/** How long the end of the interview waits for the last answer's lost audio to be stored. */
+const LOST_AUDIO_WAIT_MS = 3000;
 
 type Listener = (s: InterviewState) => void;
 
@@ -82,6 +84,8 @@ export class InterviewController {
   private pausePing: ReturnType<typeof setInterval> | null = null;
   /** Recorded time at which to next tell the server a long answer is still going. */
   private nextPingMs = PAUSE_PING_MS;
+  /** Settles once the latest answer's lost audio is stored, or there was none. */
+  private lostStored: Promise<void> = Promise.resolve();
   private disposed = false;
   /** Set by end(): replies to an answer still in flight must not move the screen on. */
   private ending = false;
@@ -260,20 +264,25 @@ export class InterviewController {
       this.hush();
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
-      const sendNumbers = () => { void this.sendNumbers(decoded, interview.id, turn.id); };
+      const sendNumbers = () => { this.lostStored = this.sendNumbers(decoded, interview.id, turn.id); };
       if (this.ending || this.disposed) return sendNumbers();
       if (!r.next) {
         sendNumbers();
+        await this.waitForLostAudio();
+        if (this.ending || this.disposed) return;
         this.set({ phase: 'finished', interview: r.interview, answered: this.state.answered + 1, notice: null });
         return;
       }
-      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1 });
+      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null });
       const asked = this.ask();
       sendNumbers();
       await asked;
     } catch (e) {
       this.hush();
       if (this.ending || this.disposed) return;
+      // The first try was stored and only its reply was lost, so its numbers are still to be sent.
+      // (A conflict on a first try is another tab's answer: these are not its numbers.)
+      if (e instanceof ApiError && e.code === 'conflict' && attempt > 0) this.lostStored = this.sendNumbers(decoded, interview.id, turn.id);
       // Already answered (a retry after a lost reply, or another tab): pick up from the server's state.
       if (e instanceof ApiError && e.code === 'conflict' && (await this.resync())) return;
       if (e instanceof ApiError && e.code === 'empty_transcript') {
@@ -337,19 +346,32 @@ export class InterviewController {
    * Sends what the browser worked out from the recording — where the microphone
    * lost sound, and the pitch track — on their own request, once the answer is
    * stored. Both only feed the report, so a failure costs measures, not the turn.
+   * Leaving the page's live screen does not stop it: the report needs them.
+   *
+   * The lost audio goes first and on its own, and this resolves once it is
+   * stored: without it the report would blame the candidate for the gaps.
    */
   private async sendNumbers(decoded: Promise<AudioBuffer | null>, interviewId: string, turnId: string): Promise<void> {
     const audio = await decoded;
-    if (!audio || this.disposed) return;
+    if (!audio) return;
     const lost = lostAudioOf(audio);
     if (lost.length) api.event(interviewId, 'audio_lost', turnId, { ms: lostMs(lost), spans: lost });
     const notice = lostNotice(lost);
     const live = this.state.phase !== 'finished' && this.state.phase !== 'failed';
     if (notice && live && this.state.interview.id === interviewId && !this.state.notice) this.set({ notice });
+    if (lost.length && !(await api.answerNumbers(interviewId, turnId, { lostAudio: lost }))) {
+      await api.answerNumbers(interviewId, turnId, { lostAudio: lost });
+    }
     // The pitch track is heavy on the page: it goes last, when nothing waits on it.
+    // Never alongside the lost audio: both rewrite the same stored answer.
     setTimeout(() => {
-      try { api.pitch(interviewId, turnId, pitchOf(audio), lost.length ? lost : null); } catch { /* only costs the pitch measures */ }
+      try { void api.answerNumbers(interviewId, turnId, { pitch: pitchOf(audio) }); } catch { /* only costs the pitch measures */ }
     }, 0);
+  }
+
+  /** The report starts the moment the interview is finished, and reads the lost audio then. */
+  private waitForLostAudio(): Promise<void> {
+    return Promise.race([this.lostStored.catch(() => {}), new Promise<void>((r) => setTimeout(r, LOST_AUDIO_WAIT_MS))]);
   }
 
   /** Re-reads the interview and continues from its open turn; false when that is not possible. */
@@ -359,6 +381,8 @@ export class InterviewController {
       if (this.ending || this.disposed) return true;
       const answered = v.turns.filter((t) => t.answer).length;
       if (v.interview.status !== 'in_progress') {
+        await this.waitForLostAudio();
+        if (this.ending || this.disposed) return true;
         this.set({ phase: 'finished', interview: v.interview, answered, notice: null });
         return true;
       }
@@ -385,6 +409,7 @@ export class InterviewController {
     this.set({ phase: 'uploading', confirmingEnd: false, notice: 'Ending the interview…' });
     try {
       const { interview } = await api.end(this.state.interview.id);
+      await this.waitForLostAudio();
       this.set({ phase: 'finished', interview, notice: null });
     } catch (e) {
       this.set({ phase: 'failed', error: e instanceof ApiError ? e.message : 'Could not end the interview.' });

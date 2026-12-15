@@ -19,7 +19,7 @@
     {
       "id": 2,
       "title": "Cut the dead air before the interviewer speaks: TTS overlap, upload-first, background vocabulary, no double fetch",
-      "state": "todo",
+      "state": "done",
       "branch": "faster-interviewer-start",
       "location": {
         "file": "apps/web/src/interview/controller.ts",

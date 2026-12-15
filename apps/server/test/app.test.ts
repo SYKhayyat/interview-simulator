@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { DomainError } from '@isim/core';
 import { createNodeSimulator } from '@isim/adapters/node';
 import { createApp } from '../src/app.ts';
 import { configFromEnv } from '../src/config.ts';
@@ -43,6 +44,30 @@ describe('HTTP API', () => {
     await c.signIn('s@example.edu');
     expect((await c.call('GET', '/api/tts?text=Hello')).status).toBe(200);
     expect((await c.call('GET', '/api/tts?text=')).status).toBe(400);
+  });
+
+  it('stops calling the voice provider for an account over its speech allowance', async () => {
+    const env = { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock', AUTH_DEV: '1' };
+    const { sim, repo, strategies } = createNodeSimulator({ env });
+    const synthesize = vi.fn(async () => ({ bytes: new Uint8Array([1]), mime: 'audio/mpeg' }));
+    const app = createApp({ sim, repo, ...configFromEnv(env, strategies), tts: { id: 'fake', synthesize } as never });
+    const c = client(app);
+    await c.signIn('s@example.edu');
+    const allow = vi.spyOn(sim, 'allowSpeech').mockRejectedValue(new DomainError('rate_limited', 'Enough.'));
+    for (let i = 0; i < 3; i++) expect((await c.call('GET', '/api/tts?text=Hi')).status).toBe(429);
+    expect(synthesize).toHaveBeenCalledTimes(1);
+    allow.mockResolvedValue(undefined); // the next day
+    expect((await c.call('GET', '/api/tts?text=Hi')).status).toBe(200);
+  });
+
+  it('survives a voice provider that fails before the allowance is written', async () => {
+    const env = { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock', AUTH_DEV: '1' };
+    const { sim, repo, strategies } = createNodeSimulator({ env });
+    const tts = { id: 'fake', synthesize: async () => { throw new Error('down'); } };
+    const c = client(createApp({ sim, repo, ...configFromEnv(env, strategies), tts: tts as never }));
+    await c.signIn('s@example.edu');
+    vi.spyOn(sim, 'allowSpeech').mockImplementation(() => new Promise((r) => setTimeout(r, 30)));
+    expect((await c.call('GET', '/api/tts?text=Hi')).status).toBe(500); // an unhandled rejection would fail the run
   });
 
   it('runs an interview over HTTP and returns a report', async () => {

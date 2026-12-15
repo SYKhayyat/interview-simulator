@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanTerms, type AudioInput } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 import { buildStrategies, DeepgramStt, DeepgramTts, MockStt } from '../src/index.ts';
@@ -51,6 +51,33 @@ describe('vocabulary', () => {
     expect(await drained).toBe('waiting');
     release();
     await sim.drain();
+  });
+
+  it('keeps the runtime alive for the log of a word list that finishes late', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let logged = false;
+    const { sim } = createNodeSimulator({
+      env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' },
+      overrides: { vocabulary: { id: 'slow', terms: async () => {
+        await gate;
+        void sim.aiSink({} as never);
+        return [];
+      } } },
+    });
+    const save = vi.spyOn((sim as any).repo, 'saveAiCall').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      logged = true;
+    });
+    const a = await sim.acceptNotice(await sim.signIn({ subject: 's', email: 'x@example.edu', name: 'X' }));
+    await sim.start(a, { targetRole: 'rabbi', length: 'short' });
+    await sim.aiSink.drain();
+    logged = false;
+    const drained = sim.drain(); // the sink is empty at this point
+    release();
+    await drained;
+    expect(save).toHaveBeenCalled();
+    expect(logged).toBe(true);
   });
 });
 

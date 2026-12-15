@@ -1,7 +1,7 @@
 // Browser media: microphone, level meter, recording, speech out, live
 // transcript. Each piece degrades on its own: no live transcript still
 // records, no speech voice still shows the question.
-import { claim, release, silence, speakingNow, type Sound } from '@isim/core';
+import { claim, release, silence, type Sound } from '@isim/core';
 import { findLostAudio, normalize, type Span } from '@isim/core/lost-audio';
 import { packPitch, trackPitch } from '@isim/core/prosody';
 import { encodeWav } from '@isim/core/wav';
@@ -194,10 +194,11 @@ export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<
       resolve({ ok });
     };
     // Too long to be a voice at all: stop it, but say that it failed, so the
-    // question is shown in writing rather than lost.
+    // question is shown in writing rather than lost. The failure goes first:
+    // stopping a sound otherwise counts as having spoken it.
     const expire = () => {
-      if (speakingNow() === sound) stopNow();
       done(false);
+      stopNow();
     };
     // One voice at a time: this stops whatever was speaking before it starts.
     claim(sound);
