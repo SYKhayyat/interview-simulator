@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { modeLabel, questionCount } from '@isim/core/labels';
 import { api, ApiError, type Interview, type TrendPoint } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
+import { DrillTag, isDrill } from '../interview/drill.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 
 export function History() {
@@ -78,7 +79,7 @@ export function History() {
             <li key={i.id} class="card hist-item">
               <span class="hist-icon" aria-hidden="true">{i.status === 'in_progress' ? '⏸️' : i.mode === 'practice' ? '🌱' : '🎯'}</span>
               <div class="hist-main">
-                <p class="hist-title">{i.targetRole ?? 'Behavioral interview'}</p>
+                <p class="hist-title">{i.targetRole ?? 'Behavioral interview'}{isDrill(i) && <DrillTag />}</p>
                 <p class="hist-meta">
                   {dateTime(i.startedAt)} · {modeLabel(i.mode)}, {questionCount(i.questions)} ·{' '}
                   <span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span>
@@ -125,7 +126,8 @@ const closeMenu = (e: Event) => (e.currentTarget as HTMLElement).closest('detail
 
 /** Progress over time (idea 14): a small sparkline per measure, newest value first. */
 function Trends(props: { points: TrendPoint[] }) {
-  const pts = props.points;
+  // A drill is one question asked again, so it is not a data point on these lines.
+  const pts = props.points.filter((p) => !p.drill);
   if (pts.length < 2) return null;
   return (
     <div class="card trends">

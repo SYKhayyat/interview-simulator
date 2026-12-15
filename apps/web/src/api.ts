@@ -4,6 +4,8 @@ import type {
   Account, AiCall, DevSettings, Grade, Interview, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
+import type { DrillComparison } from '@isim/core/drill';
+
 import type { TeamRow } from '@isim/core/team';
 import type { EvalBoard, RerunKind } from '@isim/core/evals';
 import type { EvalReview, EvalRun } from '@isim/core';
@@ -68,9 +70,14 @@ export const api = {
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
-  /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole: string; mode: InterviewMode; questions: number }) =>
+  /**
+   * Starts an interview; when the role is the dev password, unlocks dev mode
+   * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md).
+   */
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; drillOf?: { interviewId: string; turnId: string } }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
+  /** Every attempt at the question a drill repeats; null when it is not a drill or its source is gone. */
+  drillComparison: (id: string) => request<{ comparison: DrillComparison | null }>('GET', `/api/interviews/${encodeURIComponent(id)}/drill`),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),

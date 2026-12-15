@@ -20,6 +20,7 @@ export * from './latest.ts';
 export * from './star.ts';
 export * from './delivery.ts';
 export * from './aggregate.ts';
+export * from './drill.ts';
 export * from './verdict.ts';
 export * from './rewrite.ts';
 export * from './fallback.ts';

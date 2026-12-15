@@ -6,6 +6,7 @@ import type { AnswerFeedback } from '@isim/core';
 import { lostMs } from '@isim/core/lost-audio';
 import { api, type Turn } from '../../api.ts';
 import { Spinner } from '../../components.tsx';
+import { AnswerAgain } from '../../interview/drill.tsx';
 import { playable } from '../../lib/media.ts';
 import { PitchAndSpeed } from '../prosody.tsx';
 import { Evidence } from './evidence.tsx';
@@ -33,7 +34,7 @@ function Player(props: { url: string; audio: RefObject<HTMLAudioElement | null> 
  * from and the number behind it. The long explanations wait behind a disclosure,
  * so a phone shows what was measured without a tap.
  */
-export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean }) {
+export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; again?: boolean }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
@@ -50,6 +51,7 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
       </summary>
       {fb && <p class="answer-note">{fb.note}</p>}
       {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers} />}
+      {props.again && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
       {m && <Flags m={m} />}
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}

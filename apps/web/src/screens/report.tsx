@@ -11,6 +11,7 @@ import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard } from './report/answer-card.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
+import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
 import { Rating } from './report/rating.tsx';
 import { TracePanel } from './report/trace.tsx';
 
@@ -105,6 +106,7 @@ export function ReportScreen(props: { id: string }) {
 
       {report?.status === 'ready' && rl.kind !== 'generating' && (
         <>
+          {interview.drillTurnId && <DrillComparisonCard interviewId={interview.id} />}
           {(report.verdict || overall !== null) && (
             <section class={`card verdict ${overall !== null ? 'report-hero' : ''}`}>
               {overall !== null && <ScoreRing score={overall} />}
@@ -133,7 +135,10 @@ export function ReportScreen(props: { id: string }) {
             <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
             <ol>
               {report.fixes.map((f, n) => (
-                <li key={`${f.turnId}-${n}`}><a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}</li>
+                <li key={`${f.turnId}-${n}`}>
+                  <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
+                  {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
+                </li>
               ))}
             </ol>
           </section>
@@ -166,7 +171,7 @@ export function ReportScreen(props: { id: string }) {
           <h2 class="section-title" id="answers">Your answers</h2>
           {answered.map((t) => {
             const fb = report.answers.find((a) => a.turnId === t.id);
-            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} />;
+            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} again={owner} />;
           })}
 
           {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
