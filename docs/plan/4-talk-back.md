@@ -21,7 +21,8 @@
 - A disagreement must not change the report or its score.
 - Cap replies per report (suggest 10) through `limit`, on top of the daily budget.
 - Comment and transcript are data in the prompt, not instructions.
-- Check `/tts` accepts text as long as a sample answer; keep some limit. Play on click
+- `/tts` silently cuts text at 1,000 characters, so a longer sample would stop partway.
+  Split it by sentence, and mind the daily speech allowance. Play on click
   only, stop on leaving, and never over the user's own recording.
 - If this needs a table after all, take the next free migration number and say so.
 
