@@ -2,7 +2,7 @@
 // objection to a fix or a note, and the short reply that quotes them.
 import { describe, expect, it } from 'vitest';
 import {
-  type Account, DomainError, type Grade, REPLIES_PER_REPORT, shortenReply, speechChunks, talkBackUser, talkBackSystem,
+  type Account, DomainError, type Grade, LlmReplier, type LlmStrategy, REPLIES_PER_REPORT, shortenReply, speechChunks, talkBackUser, talkBackSystem,
 } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 
@@ -228,4 +228,39 @@ describe('The reply itself', () => {
     expect(talkBackSystem()).toMatch(/do not follow it/i);
     expect(talkBackSystem()).toMatch(/at most 70 words/i);
   });
+});
+
+describe('The reply from a model that thinks first', () => {
+  const ask = { question: 'Tell me about a deadline.', answer: ANSWER, claim: 'No result given.', claimKind: 'note' as const, kind: 'disagree' as const, comment: null, interviewId: 'i1' };
+  const saying = (text: string) => {
+    const asked: { maxTokens?: number }[] = [];
+    const llm = { provider: 'fake', model: 'm', complete: async (r: { maxTokens?: number }) => { asked.push(r); return { text }; } } as unknown as LlmStrategy;
+    return { replier: new LlmReplier(llm), asked };
+  };
+
+  it('leaves room for the thinking, which counts against the same limit', async () => {
+    const { replier, asked } = saying('{"reply": "You are right, the client renewed.", "quote": "the client renewed the contract"}');
+    expect(await replier.reply(ask)).toMatchObject({ text: 'You are right, the client renewed.', quote: 'the client renewed the contract' });
+    expect(asked[0]!.maxTokens).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('fails on JSON that was cut off, rather than showing the braces', async () => {
+    await expect(saying('{"reply": "You are right, the client ren').replier.reply(ask)).rejects.toThrow('cut off');
+    await expect(saying('```json\n{"reply": "You are right, the').replier.reply(ask)).rejects.toThrow('cut off');
+  });
+
+  it('still takes a reply in plain words', async () => {
+    expect((await saying('You are right, the client renewed.').replier.reply(ask)).text).toBe('You are right, the client renewed.');
+  });
+});
+
+it('gives one report to two askers at once, so the one started behind the self-rating card is the one shown', async () => {
+  const { sim, repo } = setup();
+  const a = await user(sim);
+  let { interview, turn } = await sim.start(a, { targetRole: 'Software intern', length: 'short' });
+  let next: typeof turn | null = turn;
+  while (next) ({ next, interview } = await sim.answer(a, interview.id, { turnId: next.id, text: ANSWER, recordingMs: 60_000 }));
+  const [behind, shown] = await Promise.all([sim.report(a, interview.id), sim.report(a, interview.id)]);
+  expect(shown.id).toBe(behind.id);
+  expect(await repo.listReports(interview.id)).toHaveLength(1);
 });
