@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, DevSettings, Grade, Interview, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, DevSettings, Grade, Interview, InterviewFormat, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
 import type { TeamRow } from '@isim/core/team';
@@ -12,7 +12,7 @@ export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
-export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { Account, AiCall, DevSettings, Grade, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
 
 /** Main questions today: `held` are still to come in an unfinished interview. */
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
@@ -69,7 +69,7 @@ export const api = {
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
   /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole: string; mode: InterviewMode; questions: number }) =>
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; format?: InterviewFormat }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),

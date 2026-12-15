@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { InterviewMode } from '@isim/core';
+import type { InterviewFormat, InterviewMode } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
+import { ONE_WAY, formatLabel } from '@isim/core/formats';
+import { FormatChoice } from '../interview/one-way.tsx';
 import { api, ApiError } from '../api.ts';
 import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
 import { time } from '../lib/format.ts';
@@ -43,6 +45,7 @@ export function Setup() {
   const { me, refresh } = useSession();
   const sup = support();
   const [role, setRole] = useState('');
+  const [format, setFormat] = useState<InterviewFormat>('standard');
   const [mode, setMode] = useState<InterviewMode>('practice');
   const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
@@ -81,7 +84,9 @@ export function Setup() {
 
   const cap = me.cap;
   const capped = !cap.exempt && cap.remaining <= 0;
-  const most = cap.exempt ? MAX_QUESTIONS : Math.max(1, Math.min(MAX_QUESTIONS, cap.remaining));
+  // The one-way format fits four questions inside the 10-minute stop (see @isim/core/formats).
+  const formatMax = format === 'one_way' ? ONE_WAY.maxQuestions : MAX_QUESTIONS;
+  const most = Math.min(cap.exempt ? MAX_QUESTIONS : Math.max(1, Math.min(MAX_QUESTIONS, cap.remaining)), formatMax);
   const preset = LENGTHS.find((l) => l.id === length)!.questions;
   // A preset longer than what is left today falls back to Custom.
   const chosen = preset !== null && preset <= most ? length : 'custom';
@@ -107,7 +112,7 @@ export function Setup() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.start({ targetRole: role.trim(), mode, questions: questionsOverride ?? questions });
+      const r = await api.start({ targetRole: role.trim(), mode: format === 'one_way' ? 'practice' : mode, questions: questionsOverride ?? questions, format });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -150,8 +155,10 @@ export function Setup() {
           <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Behavioral questions, tuned to the role if you give one.</span>
         </label>
 
-        <fieldset class="field">
-          <legend class="field-label"><span class="section-n">2</span>Mode</legend>
+        <FormatChoice format={format} onChange={setFormat} />
+
+        {format === 'standard' && <fieldset class="field">
+          <legend class="field-label"><span class="section-n">3</span>Mode</legend>
           <div class="choice-row">
             {MODES.map((m) => (
               <label key={m.id} class={`choice ${mode === m.id ? 'choice-on' : ''}`}>
@@ -164,10 +171,10 @@ export function Setup() {
             ))}
           </div>
           <p class="muted small">Both modes ask the same kind of questions and give you the same report.</p>
-        </fieldset>
+        </fieldset>}
 
         <fieldset class="field">
-          <legend class="field-label"><span class="section-n">3</span>Length</legend>
+          <legend class="field-label"><span class="section-n">{format === 'standard' ? 4 : 3}</span>Length</legend>
           {dev?.mainQuestions ? <p>{questionCount(dev.mainQuestions)} (set in dev mode)</p> : (
             <>
               <div class="choice-row choice-row-3">
@@ -190,14 +197,16 @@ export function Setup() {
                 </div>
               )}
               <p class="muted small">
-                {questionCount(questions)}, {minutes(questions)}. Each question also gets 1–2 follow-ups, which don't count. An answer can run up to 10 minutes.
+                {format === 'one_way'
+                  ? `${questionCount(questions)}, about ${questions * 3} min: ${Math.round(ONE_WAY.thinkingMs / 1000)} s to think and ${Math.round(ONE_WAY.answerMs / 60_000)} min to answer each one, with no follow-ups.`
+                  : `${questionCount(questions)}, ${minutes(questions)}. Each question also gets 1–2 follow-ups, which don't count. An answer can run up to 10 minutes.`}
               </p>
             </>
           )}
         </fieldset>
 
         <div class="field">
-          <span class="field-label"><span class="section-n">4</span>Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
+          <span class="field-label"><span class="section-n">{format === 'standard' ? 5 : 4}</span>Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
           <div class={`mic-check ${micOk ? 'mic-ok' : ''}`}>
             {mic.kind === 'idle' && (
               <>
@@ -233,7 +242,7 @@ export function Setup() {
             <p class="cap-out">You've used today's {cap.limit} questions. You get {cap.limit} more {time(cap.resetsAt)}.</p>
           ) : (
             <>
-              <strong>{mode === 'practice' ? 'Practice' : 'Interview'} · {questionCount(questions)}</strong>
+              <strong>{format === 'one_way' ? formatLabel('one_way') : mode === 'practice' ? 'Practice' : 'Interview'} · {questionCount(questions)}</strong>
               <span class="muted small">
                 {minutes(questions)}
                 {' · '}

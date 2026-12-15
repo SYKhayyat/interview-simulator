@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   lost: [] as { startMs: number; endMs: number }[],
   answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
+  /** Recorded time the recorder reports; a test moves it on. */
+  recElapsed: 1000,
 }));
 
 vi.mock('../src/api.ts', () => {
@@ -16,7 +18,11 @@ vi.mock('../src/lib/media.ts', () => ({
   microphone: async () => ({}), speak: async () => ({ ok: true }), stopSpeaking: () => {},
   MicError: class extends Error {},
   LiveTranscript: class { start() { return false; } stop() {} },
-  Recorder: class { elapsedMs = 1000; start() {} pause() {} resume() {} cancel() {} async stop() { return { blob: new Blob(['x']), ms: 1000 }; } },
+  Recorder: class {
+    get elapsedMs() { return h.recElapsed; }
+    start() {} pause() {} resume() {} cancel() {}
+    async stop() { return { blob: new Blob(['x']), ms: h.recElapsed }; }
+  },
 }));
 
 import { ApiError } from '../src/api.ts';
@@ -26,6 +32,12 @@ const interview = { id: 'i', mode: 'interview', status: 'in_progress' } as never
 const turn = (id: string) => ({ id, prompt: `Question ${id}` }) as never;
 const make = () => new InterviewController(interview, turn('t1'), 0, {
   config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 }, liveTranscript: false,
+});
+
+const oneWayInterview = { id: 'i', mode: 'practice', format: 'one_way', status: 'in_progress', questions: 2 } as never;
+const oneWayTurn = (askedAt = new Date().toISOString()) => ({ id: 't1', prompt: 'Question', kind: 'question', mainIndex: 0, askedAt }) as never;
+const makeOneWay = (askedAt?: string, resumed = false) => new InterviewController(oneWayInterview, oneWayTurn(askedAt), 0, {
+  config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 600_000, warnAtMs: 570_000 }, liveTranscript: false, resumed,
 });
 const span = { startMs: 0, endMs: 3000 };
 const flush = () => vi.advanceTimersByTimeAsync(10);
@@ -87,6 +99,57 @@ describe('InterviewController', () => {
     void c.done(true);
     await flush();
     expect(c.state.notice).toContain('did not record');
+    c.dispose();
+  });
+
+  /** The one-way ask() runs the whole countdown, so it is not awaited: the timers are what move it. */
+  const start = async (c: InterviewController) => { void c.ask(); await vi.advanceTimersByTimeAsync(20); };
+
+  it('one-way: shows the question, counts down 30 s of thinking, then starts the one take', async () => {
+    h.recElapsed = 0;
+    const c = makeOneWay();
+    await start(c);
+    expect(c.state.phase).toBe('thinking');
+    expect(c.state.showQuestion).toBe(true);
+    expect(Math.round(c.state.oneWay!.thinkingLeftMs / 1000)).toBe(30);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(c.state.phase).toBe('thinking');
+    expect(Math.round(c.state.oneWay!.thinkingLeftMs / 1000)).toBe(20);
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(c.state.phase).toBe('listening');
+    expect(c.state.oneWay!.thinkingLeftMs).toBe(0);
+    expect(c.state.oneWay!.recordingLeftMs).toBeGreaterThan(118_000);
+    c.dispose();
+  });
+
+  it('one-way: the take cannot be paused, and it is sent when the two minutes are up', async () => {
+    h.recElapsed = 0;
+    const c = makeOneWay();
+    let stored!: (v: unknown) => void;
+    h.answer.mockReturnValue(new Promise((r) => { stored = r; }));
+    await start(c);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(c.state.phase).toBe('listening');
+    c.pause();
+    expect(c.state.paused).toBe(false);
+    // Two minutes of the take: the answer goes without anyone pressing Done.
+    h.recElapsed = 120_000;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(h.answer.mock.calls[0]![1]).toMatchObject({ timedOut: true, turnId: 't1' });
+    expect(c.state.notice).toContain('Time is up for this answer (2:00)');
+    stored({ interview: oneWayInterview, next: null });
+    await flush();
+    expect(c.state.phase).toBe('finished');
+    c.dispose();
+  });
+
+  it('one-way: a page loaded again does not get a fresh countdown', async () => {
+    // The question was asked 22 s ago; a reloaded page starts where the clock is, not at 30.
+    const askedAt = new Date(Date.now() - 22_000).toISOString();
+    const c = makeOneWay(askedAt, true);
+    await start(c);
+    expect(c.state.phase).toBe('thinking');
+    expect(Math.round(c.state.oneWay!.thinkingLeftMs / 1000)).toBe(8);
     c.dispose();
   });
 

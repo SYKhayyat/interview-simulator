@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { modeLabel, questionCount } from '@isim/core/labels';
+import { formatLabel } from '@isim/core/formats';
 import { api, ApiError, type Interview, type TrendPoint } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
@@ -76,11 +77,11 @@ export function History() {
         <ul class="hist-list" aria-label="Your interviews">
           {list.map((i) => (
             <li key={i.id} class="card hist-item">
-              <span class="hist-icon" aria-hidden="true">{i.status === 'in_progress' ? '⏸️' : i.mode === 'practice' ? '🌱' : '🎯'}</span>
+              <span class="hist-icon" aria-hidden="true">{i.status === 'in_progress' ? '⏸️' : i.format === 'one_way' ? '🎥' : i.mode === 'practice' ? '🌱' : '🎯'}</span>
               <div class="hist-main">
                 <p class="hist-title">{i.targetRole ?? 'Behavioral interview'}</p>
                 <p class="hist-meta">
-                  {dateTime(i.startedAt)} · {modeLabel(i.mode)}, {questionCount(i.questions)} ·{' '}
+                  {dateTime(i.startedAt)} · {i.format === 'one_way' ? formatLabel('one_way') : modeLabel(i.mode)}, {questionCount(i.questions)} ·{' '}
                   <span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span>
                 </p>
               </div>

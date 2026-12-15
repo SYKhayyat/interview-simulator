@@ -508,3 +508,14 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .ring .ring-val { transition: none; }
   .btn, .choice { transition: none; }
 }
+
+/* ---- 8. Formats: the one-way, recorded-video style interview ------------- */
+.oneway-note { border: 1px solid var(--line); border-radius: 12px; background: #f8fafc; padding: .8rem 1rem; margin-top: .75rem; }
+.oneway-note p { margin: .25rem 0; }
+.oneway-note ul { margin: .5rem 0; padding-left: 1.1rem; color: var(--ink-2); }
+.oneway-note li { margin: .15rem 0; }
+.oneway-clock { display: flex; flex-direction: column; align-items: center; gap: .3rem; margin: 1rem auto 0; }
+.oneway-count { font-size: 2.6rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--blue-d); }
+.oneway-rec .oneway-count { color: var(--ink); }
+.oneway-count.oneway-low { color: var(--red); }
+.oneway-label { color: var(--ink-2); font-size: .92rem; max-width: 30rem; text-align: center; }

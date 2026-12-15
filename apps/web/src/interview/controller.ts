@@ -15,9 +15,11 @@ import { Fillers } from '../lib/fillers.ts';
 import { duration } from '../lib/format.ts';
 import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
 import { FILLER_TEXT, fillerFor, fillerForLongWait, type FillerKind } from '@isim/core';
+import { ONE_WAY, oneWayClock, type OneWayClock } from '@isim/core/formats';
 import { lostMs, type Span } from '@isim/core/lost-audio';
 
-export type Phase = 'speaking' | 'listening' | 'uploading' | 'finished' | 'failed';
+/** 'thinking' is the one-way format's countdown: the question is on screen, nothing is recorded yet. */
+export type Phase = 'speaking' | 'thinking' | 'listening' | 'uploading' | 'finished' | 'failed';
 
 export interface InterviewState {
   phase: Phase;
@@ -42,6 +44,8 @@ export interface InterviewState {
   repeatUsed: boolean;
   /** Whether the question's text is on screen. */
   showQuestion: boolean;
+  /** The one-way format's clock: thinking, then the one take. Null in every other format. */
+  oneWay: OneWayClock | null;
 }
 
 /** Said when the microphone went silent for a second or more of the last answer. */
@@ -70,6 +74,8 @@ export interface ControllerDeps {
   config: ClientConfig;
   /** Off on phones: mobile browsers give the mic to one consumer at a time. */
   liveTranscript: boolean;
+  /** This page picked up an interview someone else's page started (see oneWayAnchor). */
+  resumed?: boolean;
 }
 
 export class InterviewController {
@@ -94,7 +100,7 @@ export class InterviewController {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
-      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice',
+      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice', oneWay: null,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
@@ -117,6 +123,33 @@ export class InterviewController {
 
   private get practice(): boolean { return this.state.interview.mode === 'practice'; }
 
+  /** The recorded-video format: a countdown to think, then one timed take (see @isim/core/formats). */
+  private get oneWay(): boolean { return this.state.interview.format === 'one_way'; }
+
+  /** How long an answer may run: the format's own limit where it has one. */
+  private get answerLimitMs(): number { return this.oneWay ? ONE_WAY.answerMs : this.deps.config.maxAnswerMs; }
+
+  /**
+   * When this answer's thinking began. Written down on the first ask so a page
+   * loaded again carries the clock on instead of starting it again: the one
+   * thing a reload must not do is hand back thinking time. Without a stored
+   * anchor, the question's own ask time is used, which is already in the past.
+   */
+  private oneWayAnchor(turnId: string): number {
+    const key = `isim.oneway.${turnId}`;
+    try {
+      const stored = Number(sessionStorage.getItem(key));
+      if (Number.isFinite(stored) && stored > 0) return stored;
+    } catch { /* a private window may refuse storage; the fallbacks below still hold */ }
+    // A page that did not ask this question itself (an interview resumed by
+    // address) counts from when it was asked, never from now: a fresh 30
+    // seconds there would be time the candidate has already had.
+    const asked = Date.parse(this.state.turn.askedAt);
+    const anchor = this.deps.resumed && Number.isFinite(asked) ? asked : Date.now();
+    try { sessionStorage.setItem(key, String(anchor)); } catch { /* this visit only */ }
+    return anchor;
+  }
+
   private speakQuestion(): Promise<{ ok: boolean }> {
     const { prompt } = this.state.turn;
     return speak(prompt, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(prompt) } : {});
@@ -126,7 +159,7 @@ export class InterviewController {
   async ask(): Promise<void> {
     const { turn } = this.state;
     this.hush();
-    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice });
+    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice, oneWay: null });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
     if (this.disposed || this.state.turn.id !== turn.id) return;
@@ -134,7 +167,29 @@ export class InterviewController {
     if (this.ending) return;
     this.event(ok ? 'question_spoken' : 'tts_error');
     if (!ok) this.showUnspoken();
+    // One-way: the question has been read out, so the clock to think starts here.
+    if (this.oneWay) await this.think(turn.id);
+    if (this.disposed || this.ending || this.state.turn.id !== turn.id) return;
     await this.listen();
+  }
+
+  /**
+   * The one-way format's thinking countdown, run from a fixed anchor so a page
+   * loaded again carries on where it was. When it reaches zero the take starts.
+   */
+  private async think(turnId: string): Promise<void> {
+    const anchor = this.oneWayAnchor(turnId);
+    for (;;) {
+      if (this.disposed || this.ending || this.state.turn.id !== turnId) return;
+      const clock = oneWayClock(anchor, Date.now());
+      if (clock.phase !== 'thinking') {
+        // Already recording time, or out of it: whatever is left of the take.
+        this.set({ phase: 'thinking', oneWay: clock });
+        return;
+      }
+      this.set({ phase: 'thinking', oneWay: clock });
+      await new Promise((r) => setTimeout(r, Math.min(250, clock.thinkingLeftMs)));
+    }
   }
 
   /** Interview mode hides the question, but one that could not be read aloud has to be seen. */
@@ -142,9 +197,9 @@ export class InterviewController {
     if (!this.state.showQuestion) this.set({ showQuestion: true, notice: 'The voice did not work, so here is the question in writing.' });
   }
 
-  /** Put the answer on hold (practice mode). */
+  /** Put the answer on hold (practice mode). The one-way format has no pause: one take. */
   pause(): void {
-    if (!this.practice || this.state.phase !== 'listening' || this.state.paused) return;
+    if (!this.practice || this.oneWay || this.state.phase !== 'listening' || this.state.paused) return;
     this.recorder.pause();
     this.live.stop();
     this.event('answer_paused', { ms: Math.round(this.recorder.elapsedMs) });
@@ -206,7 +261,10 @@ export class InterviewController {
     const liveOn = this.practice && this.deps.liveTranscript && this.live.start();
     // Firefox has no speech recognition at all: say so, as when it has it and it fails.
     const liveFailed = this.practice && this.deps.liveTranscript && !liveOn;
-    this.set({ phase: 'listening', liveAvailable: liveOn, liveFailed, live: '' });
+    this.set({
+      phase: 'listening', liveAvailable: liveOn, liveFailed, live: '',
+      oneWay: this.oneWay ? { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: ONE_WAY.answerMs } : null,
+    });
     this.event('recording_started');
     this.timer = setInterval(() => this.tick(), 200);
   }
@@ -214,8 +272,11 @@ export class InterviewController {
   private tick(): void {
     if (this.state.paused || this.state.repeating) return;
     const ms = this.recorder.elapsedMs;
-    const { maxAnswerMs, warnAtMs } = this.deps.config;
-    if (!this.state.warned && ms >= warnAtMs) {
+    const maxAnswerMs = this.answerLimitMs;
+    // The one-way format puts its own clock on screen instead of the 10-minute warning.
+    if (this.oneWay) this.set({ oneWay: { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: Math.max(0, maxAnswerMs - ms) } });
+    const { warnAtMs } = this.deps.config;
+    if (!this.oneWay && !this.state.warned && ms >= warnAtMs) {
       this.event('warning_shown');
       this.set({ warned: true });
     }
@@ -243,14 +304,15 @@ export class InterviewController {
   async done(timedOut = false): Promise<void> {
     if (this.state.phase !== 'listening' || this.state.repeating) return;
     // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.
-    this.set({ phase: 'uploading', confirmingEnd: false, paused: false,
-      notice: timedOut ? `Time is up for this answer (${duration(this.deps.config.maxAnswerMs)}). Sending it now.` : null });
+    this.set({ phase: 'uploading', confirmingEnd: false, paused: false, oneWay: null,
+      notice: timedOut ? `Time is up for this answer (${duration(this.answerLimitMs)}). Sending it now.` : null });
     this.stopListening();
     const rec = await this.recorder.stop();
     if (this.ending) return;
     if (!timedOut) this.event('answer_done', { ms: Math.round(rec.ms) });
     this.set({ elapsedMs: rec.ms });
-    this.acknowledge();
+    // A one-way interview has nobody listening live: no acknowledgement at all.
+    if (!this.oneWay) this.acknowledge();
     // Decoding the recording is what finds the lost audio and the pitch track, and
     // nothing on the server needs either: the answer goes as it is recorded, and
     // the numbers follow on their own request while the next question is asked.
