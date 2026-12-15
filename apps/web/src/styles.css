@@ -522,3 +522,13 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .answer-more { margin-top: .75rem; }
 .answer-more > summary { cursor: pointer; color: var(--blue); font-size: .9rem; }
 
+/* ---- Warm-up card before an interview ---- */
+.warmup { max-width: 34rem; margin: 0 auto; }
+.warmup-say { font-size: 1.9rem; font-weight: 700; margin: .1rem 0 1rem; color: var(--blue-d); }
+.warmup-clock { display: flex; align-items: center; gap: .75rem; margin: 0 0 1rem; }
+.warmup-bar { flex: 1 1 auto; display: block; height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.warmup-bar > span { display: block; height: 100%; background: var(--grad); transition: width 1s linear; }
+.warmup-left { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 3rem; text-align: right; }
+@media (prefers-reduced-motion: reduce) {
+  .warmup-bar > span { transition: none; }
+}
