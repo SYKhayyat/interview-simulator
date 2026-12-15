@@ -1,4 +1,4 @@
-// Records the interviewer's short acknowledgements ("Mm-hmm.", "Okay.", …) once,
+// Records the interviewer's short acknowledgements ("Mm-hmm, right.", "Hmm, okay.") once,
 // into apps/web/public/fillers/, so the browser can play one the instant the
 // candidate presses Done instead of waiting for the voice provider.
 //
@@ -12,7 +12,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DeepgramTts } from '@isim/adapters';
-import { FILLER_ALL, FILLER_TEXT } from '@isim/core';
+import { FILLER_KINDS, FILLER_TEXT } from '@isim/core';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(here, '../../web/public/fillers');
@@ -35,7 +35,7 @@ function apiKey(): string {
 async function main(): Promise<void> {
   const tts = new DeepgramTts({ apiKey: apiKey(), voice });
   mkdirSync(outDir, { recursive: true });
-  for (const kind of FILLER_ALL) {
+  for (const kind of FILLER_KINDS) {
     const text = FILLER_TEXT[kind];
     const audio = await tts.synthesize(text);
     const ext = audio.mime.includes('mpeg') ? 'mp3' : audio.mime.includes('wav') ? 'wav' : '';

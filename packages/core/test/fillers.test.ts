@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FILLER_KINDS, fillerFor, FILLER_TEXT, FILLER_ALL } from '../src/fillers.ts';
+import { FILLER_KINDS, fillerFor, fillerForLongWait, FILLER_TEXT } from '../src/fillers.ts';
 
 describe('fillerFor', () => {
   it('never says the same word twice in a row', () => {
@@ -9,12 +9,16 @@ describe('fillerFor', () => {
 
   it('says nothing on every fourth answer, so it is not a tic', () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7].map((n) => fillerFor(n))).toEqual([
-      'mm-hmm', 'okay', 'right', null, 'yeah', 'mm-hmm', 'okay', null,
+      'mm-hmm', 'hmm', 'mm-hmm', null, 'hmm', 'mm-hmm', 'hmm', null,
     ]);
   });
 
   it('has a recorded phrase for everything it can return', () => {
-    for (const kind of FILLER_ALL) expect(FILLER_TEXT[kind].length).toBeGreaterThan(2);
-    expect([...FILLER_KINDS]).toEqual(['mm-hmm', 'okay', 'right', 'sure', 'yeah']);
+    for (const kind of FILLER_KINDS) expect(FILLER_TEXT[kind].length).toBeGreaterThan(2);
+    expect([...FILLER_KINDS]).toEqual(['mm-hmm', 'hmm']);
+  });
+
+  it('does not repeat itself when the wait runs on', () => {
+    for (const kind of [...FILLER_KINDS, null]) expect(fillerForLongWait(kind)).not.toBe(kind);
   });
 });

@@ -1,4 +1,4 @@
-// The interviewer's short acknowledgements ("Mm-hmm, right.", …), played from
+// The interviewer's short acknowledgements ("Mm-hmm, right.", "Hmm, okay."), played from
 // files recorded once by `npm run make-fillers`. They are what a person says
 // while they take an answer in, and they cover the wait between Done and the
 // next question — a request to the voice provider would start after that wait
@@ -7,7 +7,7 @@
 // A clip takes the interviewer's voice channel (@isim/core), exactly as a
 // spoken question does, so the two can never be audible together: whichever
 // starts second stops the first.
-import { claim, release, type FillerKind, type Sound, FILLER_ALL } from '@isim/core';
+import { claim, release, type FillerKind, type Sound, FILLER_KINDS } from '@isim/core';
 
 /** Where the recorded clips live (apps/web/public/fillers, served as static files). */
 const BASE = '/fillers';
@@ -21,7 +21,7 @@ export class Fillers {
   /** Fetches every clip now, so the first acknowledgement is not the one that waits. */
   preload(speech: boolean): void {
     if (!speech) return;
-    for (const kind of FILLER_ALL) {
+    for (const kind of FILLER_KINDS) {
       if (this.els.has(kind)) continue;
       const el = new Audio(`${BASE}/${kind}.mp3`);
       el.preload = 'auto';

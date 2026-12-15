@@ -89,7 +89,7 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `DEV_PASSWORD` | off | typed in **Target role**, opens dev mode for that session (set as a secret) |
 | `DATA_DIR` | `apps/server/data` | SQLite file and recordings when running on Node |
 
-With a server voice, the interviewer also says a short acknowledgement ("Mm-hmm, right.", "Okay, thank you.") while the next question is being written. Those are recorded once into `apps/web/public/fillers/` by `npm run make-fillers` (it reads `DEEPGRAM_API_KEY`, or the file named after `--`, and speaks with `TTS_VOICE`), so playing one costs nothing and starts instantly; a request made at the moment it is needed would arrive after the wait instead of covering it. Listen to the clips once after recording them: a voice sometimes spells "Mm-hmm" out loud. Wording lives in `packages/core/src/fillers.ts`.
+With a server voice, the interviewer also says a short acknowledgement ("Mm-hmm, right.", "Hmm, okay.") while the next question is being written. Those are recorded once into `apps/web/public/fillers/` by `npm run make-fillers` (it reads `DEEPGRAM_API_KEY`, or the file named after `--`, and speaks with `TTS_VOICE`), so playing one costs nothing and starts instantly; a request made at the moment it is needed would arrive after the wait instead of covering it. Listen to the clips once after recording them: a voice sometimes spells "Mm-hmm" out loud. Wording lives in `packages/core/src/fillers.ts`; keep it neutral, because a clip plays before anything has read the answer.
 
 API keys only ever live on the server. The browser never sees them.
 

@@ -1,5 +1,5 @@
 // The short acknowledgements the interviewer makes while the next question is
-// being worked out — "Mm-hmm.", "Okay.", "Right." — the sounds a person makes
+// being worked out — "Mm-hmm", "Hmm" — the sounds a person makes
 // when they are listening and thinking.
 //
 // They are recorded once (npm run make-fillers) and played from a file, not
@@ -7,32 +7,24 @@
 // as long to start as the question itself, so it would begin after the wait
 // instead of covering it. One file per phrase, in the interviewer's own voice.
 
-export type FillerKind = 'mm-hmm' | 'okay' | 'right' | 'sure' | 'yeah' | 'hmm';
-
-/** Said one after another, so two answers in a row are not met with the same word. */
-export const FILLER_KINDS = ['mm-hmm', 'okay', 'right', 'sure', 'yeah'] as const;
-
-/** The longer one, for a wait that has already run on. */
-export const FILLER_LONG: FillerKind = 'hmm';
+export type FillerKind = 'mm-hmm' | 'hmm';
 
 /**
- * What each one says, and so the text that is recorded. These are phrases, not
- * single words, on purpose: a bare "Okay." lasts half a second and covers a
- * third of the wait (1.7 s measured), so the silence after it is what the
- * candidate hears. Two words last about a second and sound like a person
- * taking the answer in. Nothing here judges the answer — no "good", no "great".
+ * Said in turn, so two answers in a row are not met with the same sound.
+ * Only neutral ones belong here: a clip plays before anything has read the
+ * answer, so "Okay, thank you." or "Yeah, got it." could follow a death.
+ */
+export const FILLER_KINDS: readonly FillerKind[] = ['mm-hmm', 'hmm'];
+
+/**
+ * What each recording says. Two words on purpose: a single one lasts half a
+ * second and covers a third of the wait (1.7 s measured). Changing the wording
+ * here means recording it again (npm run make-fillers).
  */
 export const FILLER_TEXT: Record<FillerKind, string> = {
   'mm-hmm': 'Mm-hmm, right.',
-  okay: 'Okay, thank you.',
-  right: 'Right, okay.',
-  sure: 'Sure, mm-hmm.',
-  yeah: 'Yeah, got it.',
   hmm: 'Hmm, okay.',
 };
-
-/** Every phrase a recording is needed for. */
-export const FILLER_ALL: FillerKind[] = [...FILLER_KINDS, FILLER_LONG];
 
 /**
  * The acknowledgement after the answer numbered `answered` (0 for the first
@@ -41,5 +33,12 @@ export const FILLER_ALL: FillerKind[] = [...FILLER_KINDS, FILLER_LONG];
  */
 export function fillerFor(answered: number): FillerKind | null {
   if (answered % 4 === 3) return null;
-  return FILLER_KINDS[answered % FILLER_KINDS.length]!;
+  // Counts only the answers that got a sound, so the turns stay alternate across a silent one.
+  const spoken = answered - Math.floor(answered / 4);
+  return FILLER_KINDS[spoken % FILLER_KINDS.length]!;
+}
+
+/** The one for a wait that has run on: never the sound already made for this answer. */
+export function fillerForLongWait(first: FillerKind | null): FillerKind {
+  return first === 'hmm' ? 'mm-hmm' : 'hmm';
 }

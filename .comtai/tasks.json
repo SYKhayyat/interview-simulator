@@ -33,7 +33,7 @@
     },
     {
       "id": 3,
-      "title": "Listen to the six recorded fillers and re-spell any that the voice says wrong",
+      "title": "Listen to the two recorded fillers and re-spell any that the voice says wrong",
       "state": "todo",
       "branch": "faster-interviewer-start",
       "location": {

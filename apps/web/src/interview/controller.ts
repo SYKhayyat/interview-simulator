@@ -14,7 +14,7 @@ import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../
 import { Fillers } from '../lib/fillers.ts';
 import { duration } from '../lib/format.ts';
 import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
-import { FILLER_LONG, FILLER_TEXT, fillerFor, type FillerKind } from '@isim/core';
+import { FILLER_TEXT, fillerFor, fillerForLongWait, type FillerKind } from '@isim/core';
 import { lostMs, type Span } from '@isim/core/lost-audio';
 
 export type Phase = 'speaking' | 'listening' | 'uploading' | 'finished' | 'failed';
@@ -309,10 +309,10 @@ export class InterviewController {
   private acknowledge(): void {
     const kind = fillerFor(this.state.answered);
     if (kind) this.say(kind);
-    // Still nothing after a couple of seconds: a longer "Hmm" rather than dead air.
+    // Still nothing after a couple of seconds: the other sound rather than dead air.
     this.longWait = setTimeout(() => {
       this.longWait = null;
-      if (this.state.phase === 'uploading' && !this.ending && !this.disposed) this.say(FILLER_LONG);
+      if (this.state.phase === 'uploading' && !this.ending && !this.disposed) this.say(fillerForLongWait(kind));
     }, LONG_WAIT_MS);
   }
 
