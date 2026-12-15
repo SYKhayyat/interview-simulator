@@ -1,5 +1,6 @@
-// When the self-rating card is shown (§4.2): the owner, a finished interview, a
-// report to read, an answer they have not scored, and no Skip.
+// When the self-rating card is shown (§4.2): the owner, a finished interview,
+// an answer they have not scored, and no Skip. A report that has not been
+// produced yet counts as "ask me now", because it is produced by opening it.
 import { expect, it } from 'vitest';
 import type { Grade } from '@isim/core';
 import { shouldAskSelfRating, type Askable } from '../src/screens/report/self-rating-rule.ts';
@@ -22,10 +23,20 @@ it('asks the owner once, about a finished interview with a report', () => {
   // Someone else's report, or one still being recorded: never.
   expect(shouldAskSelfRating(view(), 'u2', false)).toBe(false);
   expect(shouldAskSelfRating(view({ interview: { ownerId: 'u1', status: 'in_progress' } }), 'u1', false)).toBe(false);
-  // Nothing to read or nothing to rate: not asked.
-  expect(shouldAskSelfRating(view({ report: null }), 'u1', false)).toBe(false);
+  // Nothing to rate, or a report that failed and can never be read: not asked.
   expect(shouldAskSelfRating(view({ report: { status: 'failed' } }), 'u1', false)).toBe(false);
   expect(shouldAskSelfRating(view({ turns: [{ id: 't1', answer: null }] }), 'u1', false)).toBe(false);
+});
+
+it('asks before the report exists, because opening the page is what produces it', () => {
+  // The bug wave-1 found: the report is made on first view, so a fresh interview
+  // (and every drill, whose report is always new) used to skip the card entirely
+  // and show our scores first.
+  expect(shouldAskSelfRating(view({ report: null }), 'u1', false)).toBe(true);
+  // A one-question drill is the same rule: one answer, no report yet.
+  expect(shouldAskSelfRating(view({ report: null, turns: [{ id: 'd1', answer: {} }] }), 'u1', false)).toBe(true);
+  // And a drill that has already been scored is not asked again.
+  expect(shouldAskSelfRating(view({ report: null, turns: [{ id: 'd1', answer: {} }], feedback: [score('d1')] }), 'u1', false)).toBe(false);
 });
 
 it('stops asking once every answer has a score, or when it was skipped', () => {
