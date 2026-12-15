@@ -93,57 +93,57 @@
     {
       "id": 8,
       "title": "cross-family: self-rating step on a drill's report",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.256557013Z",
-      "updated": "2026-12-15T11:04:24.256557013Z"
+      "updated": "2026-12-15T11:25:40.214348801Z"
     },
     {
       "id": 9,
       "title": "cross-family: self-ratings kept out of the drill comparison",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.276707368Z",
-      "updated": "2026-12-15T11:04:24.276707368Z"
+      "updated": "2026-12-15T11:25:40.271866876Z"
     },
     {
       "id": 10,
       "title": "cross-family: deletion covers all new data",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.302532930Z",
-      "updated": "2026-12-15T11:04:24.302532930Z"
+      "updated": "2026-12-15T11:25:40.324576809Z"
     },
     {
       "id": 11,
       "title": "cross-family: privacy page covers what talk-back stores",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.318901589Z",
-      "updated": "2026-12-15T11:04:24.318901589Z"
+      "updated": "2026-12-15T11:25:40.384535230Z"
     },
     {
       "id": 12,
       "title": "push, post hash on the board, open PR replacing PRs 1-4",
-      "state": "todo",
+      "state": "done",
       "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
       "created": "2026-12-15T11:04:24.334131647Z",
-      "updated": "2026-12-15T11:04:24.334131647Z"
+      "updated": "2026-12-15T11:25:40.452982106Z"
     },
     {
       "id": 13,
