@@ -63,7 +63,8 @@ The limit is enforced in the browser; the server enforces the upload size.
 - **The candidate picks the kinds of questions.** With 3 or more questions, setup
   lists them in both modes. Behavioral questions always stay, and every kind
   ticked is asked, so a short interview has room for fewer. Under 3 questions
-  everything is behavioral.
+  everything is behavioral. Setup shows no sample questions and no order, so the
+  interview stays unpredictable.
 - **The interviewer answers the closing questions.** The answer is spoken, then
   kept in the report. The interviewer is told not to invent facts about a real
   company. If the AI is slow or fails, a stock line is used, so the interview

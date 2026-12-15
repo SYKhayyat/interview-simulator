@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { InterviewMode, QuestionType } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
-import { defaultKinds, extraKinds, fitKinds, KINDS_FROM, planQuestionTypes, roomForKinds } from '@isim/core/question-plan';
+import { defaultKinds, extraKinds, fitKinds, KINDS_FROM, roomForKinds } from '@isim/core/question-plan';
 import { api, ApiError } from '../api.ts';
 import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
 import { time } from '../lib/format.ts';
@@ -26,26 +26,14 @@ const MODES: { id: InterviewMode; title: string; tagline: string; points: string
   ] },
 ];
 
-/** The kinds of questions to choose from, in the order they are asked, and the short name for the order line. */
-const KINDS: { id: QuestionType; title: string; example: string; short: string }[] = [
-  { id: 'opener', title: 'About yourself', example: '“Tell me a little about yourself.”', short: 'about yourself' },
-  { id: 'motivation', title: 'Why this role', example: '“What draws you to this job?”', short: 'why this role' },
-  { id: 'behavioral', title: 'Your stories', example: '“Tell me about a time you…” Always included.', short: 'a story' },
-  { id: 'situational', title: 'What would you do?', example: '“Imagine a teammate quits just before a deadline…”', short: 'what would you do' },
-  { id: 'closing', title: 'Your questions at the end', example: 'You ask the interviewer, and they answer. An extra: it doesn\'t use up a question.', short: 'your questions' },
+/** The kinds of questions to choose from. They say what a kind is about, never a sample question or the order: the interview should not be predictable. */
+const KINDS: { id: QuestionType; title: string; about: string }[] = [
+  { id: 'opener', title: 'About you', about: 'Your background, and how you introduce yourself.' },
+  { id: 'motivation', title: 'Why this role', about: 'What interests you about the work.' },
+  { id: 'behavioral', title: 'Your experience', about: 'Real situations you have been in. Always included.' },
+  { id: 'situational', title: 'What would you do?', about: 'Made-up situations to think through on the spot.' },
+  { id: 'closing', title: 'Your questions at the end', about: 'You ask the interviewer, and they answer. An extra: it doesn\'t use up a question.' },
 ];
-
-/** "About yourself → a story ×2 → your questions": what the choice means, in order. */
-function orderLine(mode: InterviewMode, questions: number, kinds: QuestionType[]): string {
-  const { mains, closing } = planQuestionTypes(mode, questions, kinds);
-  const steps: { id: QuestionType; n: number }[] = [];
-  for (const id of [...mains.map((m) => m.type), ...(closing ? ['closing' as const] : [])]) {
-    const last = steps[steps.length - 1];
-    if (last?.id === id) last.n++; else steps.push({ id, n: 1 });
-  }
-  const line = steps.map((s) => `${KINDS.find((k) => k.id === s.id)!.short}${s.n > 1 ? ` ×${s.n}` : ''}`).join(' → ');
-  return line.charAt(0).toUpperCase() + line.slice(1);
-}
 
 /** Most main questions in one interview (MAX_QUESTIONS in the core). */
 const MAX_QUESTIONS = 10;
@@ -230,7 +218,7 @@ export function Setup() {
         <fieldset class="field">
           <legend class="field-label"><span class="section-n">4</span>Kinds of questions</legend>
           {planned < KINDS_FROM ? (
-            <p class="muted small">With {KINDS_FROM} or more questions you can choose the kinds. For now: “Tell me about a time you…”</p>
+            <p class="muted small">With {KINDS_FROM} or more questions you can choose the kinds. For now, they are about your experience.</p>
           ) : (
             <>
               <div class="kinds">
@@ -240,15 +228,15 @@ export function Setup() {
                   return (
                     <label key={k.id} class={`kind ${on ? 'kind-on' : ''}`}>
                       <input type="checkbox" checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
-                      <span><strong>{k.title}</strong><span class="muted small">{k.example}</span></span>
+                      <span><strong>{k.title}</strong><span class="muted small">{k.about}</span></span>
                     </label>
                   );
                 })}
               </div>
               {kindsFull && extraKinds(kinds).length < 3 && (
-                <p class="muted small">{questionCount(planned)} have room for {roomForKinds(planned)} of these besides your stories. Untick one, or add a question, to pick another.</p>
+                <p class="muted small">{questionCount(planned)} have room for {roomForKinds(planned)} of these besides your experience. Untick one, or add a question, to pick another.</p>
               )}
-              <p class="small" aria-live="polite"><strong>You'll get:</strong> {orderLine(mode, planned, kinds)}</p>
+              <p class="muted small">You pick the kinds. The questions themselves are a surprise.</p>
             </>
           )}
         </fieldset>
