@@ -20,6 +20,8 @@ describe('vocabulary', () => {
       const { sim, repo } = createNodeSimulator({ env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' } });
       const a = await sim.acceptNotice(await sim.signIn({ subject: 's', email: 'x@example.edu', name: 'X' }));
       const { interview, turn } = await sim.start(a, { targetRole: 'rabbi', length: 'short' });
+      // The word list is made in the background: the first question does not wait for it.
+      await sim.drain();
       const terms = ['backlog', 'standup', 'Kubernetes'];
       expect((await repo.getInterview(interview.id))!.strategies.keyterms).toEqual(terms);
       await sim.answer(a, interview.id, { turnId: turn.id, audio: { bytes: new TextEncoder().encode('We shipped it.'), mime: 'text/plain' }, recordingMs: 40_000 });
@@ -31,6 +33,24 @@ describe('vocabulary', () => {
 
   it('can be switched off', () => {
     expect(buildStrategies({ LLM_PROVIDER: 'mock', VOCABULARY: 'off' }, {} as never).vocabulary).toBeUndefined();
+  });
+
+  it('does not hold the first question back while the word list is made', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { sim } = createNodeSimulator({
+      env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' },
+      overrides: { vocabulary: { id: 'slow', terms: async () => { await gate; return ['later']; } } },
+    });
+    const a = await sim.acceptNotice(await sim.signIn({ subject: 's', email: 'x@example.edu', name: 'X' }));
+    const started = sim.start(a, { targetRole: 'rabbi', length: 'short' });
+    const first = await Promise.race([started.then(() => 'started'), new Promise((r) => setTimeout(() => r('waited'), 500))]);
+    expect(first).toBe('started');
+    // The background word list is still waited for before the runtime may stop.
+    const drained = Promise.race([sim.drain().then(() => 'drained'), new Promise((r) => setTimeout(() => r('waiting'), 100))]);
+    expect(await drained).toBe('waiting');
+    release();
+    await sim.drain();
   });
 });
 

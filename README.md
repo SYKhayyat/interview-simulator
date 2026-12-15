@@ -74,6 +74,8 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `STT_MODEL`, `STT_BASE_URL` | provider default | e.g. a local faster-whisper server for `local` |
 | `TTS_PROVIDER` | `browser` | `browser` (free, in the page), `deepgram` (Aura-2, about $0.03 per 1,000 characters), `openai`, `mock` |
 | `TTS_MODEL`, `TTS_VOICE` | provider default | for `deepgram`, `TTS_VOICE` is an Aura-2 voice: `athena` (default), `pluto`, `vesta`, `odysseus`, `hyperion`, `harmonia`, … |
+
+With a server voice, the interviewer also says a short acknowledgement ("Mm-hmm.", "Okay.") while the next question is being written. Those are recorded once into `apps/web/public/fillers/` by `npm run make-fillers` (it reads `DEEPGRAM_API_KEY`, or the file named after `--`, and speaks with `TTS_VOICE`), so playing one costs nothing and starts instantly; a request made at the moment it is needed would arrive after the wait instead of covering it. Listen to the clips once after recording them: a voice sometimes spells "Mm-hmm" out loud. Wording lives in `packages/core/src/fillers.ts`.
 | `VOCABULARY` | `llm` | `llm` asks the model for words likely in the target role and gives them to the transcriber so it spells them right (Deepgram charges about $0.0013 per minute extra); `off` |
 | `INTERVIEWER` | `llm` | `llm` or `scripted` |
 | `ANALYZER` | `hybrid` | `hybrid` (rules + LLM coaching) or `rules` (no LLM) |

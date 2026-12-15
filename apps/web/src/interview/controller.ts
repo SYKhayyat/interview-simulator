@@ -11,8 +11,10 @@
 // shows the question; it can hear each question once more instead. Both hold
 // the recording, so neither the wait nor the repeated question is in the answer.
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
+import { Fillers } from '../lib/fillers.ts';
 import { duration } from '../lib/format.ts';
 import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
+import { FILLER_LONG, FILLER_TEXT, fillerFor, type FillerKind } from '@isim/core';
 import { lostMs, type Span } from '@isim/core/lost-audio';
 
 export type Phase = 'speaking' | 'listening' | 'uploading' | 'finished' | 'failed';
@@ -53,6 +55,12 @@ function lostNotice(lost: Span[] | null): string | null {
 /** While paused, tell the server we are still here (it reads 15 idle minutes as ended), for up to an hour. */
 const PAUSE_PING_MS = 5 * 60_000;
 const PAUSE_PINGS = 12;
+/**
+ * How long the next question may take before the interviewer makes a longer
+ * sound of thinking. Past this the wait is long enough to want filling; before
+ * it, a second sound would only talk over the question.
+ */
+const LONG_WAIT_MS = 2500;
 
 type Listener = (s: InterviewState) => void;
 
@@ -66,6 +74,9 @@ export class InterviewController {
   state: InterviewState;
   private listeners = new Set<Listener>();
   private recorder = new Recorder();
+  private readonly fillers = new Fillers();
+  /** Set while the wait for the next question is still running. */
+  private longWait: ReturnType<typeof setTimeout> | null = null;
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
   private pausePing: ReturnType<typeof setInterval> | null = null;
@@ -82,6 +93,7 @@ export class InterviewController {
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice',
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
+    this.fillers.preload(deps.config.serverTts);
   }
 
   subscribe(fn: Listener): () => void {
@@ -109,6 +121,7 @@ export class InterviewController {
   /** Ask the current turn: show it (practice mode), speak it, then listen. */
   async ask(): Promise<void> {
     const { turn } = this.state;
+    this.hush();
     this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
@@ -232,6 +245,7 @@ export class InterviewController {
     if (this.ending) return;
     if (!timedOut) this.event('answer_done', { ms: Math.round(rec.ms) });
     this.set({ elapsedMs: rec.ms });
+    this.acknowledge();
     // Decoding the recording is what finds the lost audio and the pitch track, and
     // nothing on the server needs either: the answer goes as it is recorded, and
     // the numbers follow on their own request while the next question is asked.
@@ -242,6 +256,7 @@ export class InterviewController {
     const { interview, turn } = this.state;
     try {
       const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
+      this.hush();
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
       const sendNumbers = () => { void this.sendNumbers(decoded, interview.id, turn.id); };
@@ -256,6 +271,7 @@ export class InterviewController {
       sendNumbers();
       await asked;
     } catch (e) {
+      this.hush();
       if (this.ending || this.disposed) return;
       // Already answered (a retry after a lost reply, or another tab): pick up from the server's state.
       if (e instanceof ApiError && e.code === 'conflict' && (await this.resync())) return;
@@ -273,6 +289,42 @@ export class InterviewController {
       this.event('upload_error', { message: msg });
       this.set({ phase: 'failed', error: msg });
     }
+  }
+
+  /**
+   * The interviewer's acknowledgement, said as soon as the answer is in: it is
+   * what a person says while they take an answer in, and it covers the wait for
+   * the next question (the recording has stopped, so it cannot reach the answer).
+   */
+  private acknowledge(): void {
+    const kind = fillerFor(this.state.answered);
+    if (kind) this.say(kind);
+    // Still nothing after a couple of seconds: a longer "Hmm" rather than dead air.
+    this.longWait = setTimeout(() => {
+      this.longWait = null;
+      if (this.state.phase === 'uploading' && !this.ending && !this.disposed) this.say(FILLER_LONG);
+    }, LONG_WAIT_MS);
+  }
+
+  /** Says one acknowledgement: the recorded clip in the interviewer's voice, or the browser's voice.
+   *  There is no server request for the clip on purpose: it would start after the wait, not in it. */
+  private say(kind: FillerKind): void {
+    if (this.deps.config.serverTts) {
+      // No recorded clip (removed, or never made): say nothing rather than ask the
+      // provider, which would arrive too late and could talk over the question.
+      if (!this.fillers.play(kind)) return;
+    } else {
+      // The browser's own voice: ask() cancels it when the question starts.
+      void speak(FILLER_TEXT[kind]);
+    }
+    this.event('filler_spoken', { kind });
+  }
+
+  /** Stops an acknowledgement and the wait it was filling: the next question is about to speak. */
+  private hush(): void {
+    if (this.longWait) clearTimeout(this.longWait);
+    this.longWait = null;
+    this.fillers.stop();
   }
 
   /**
@@ -320,6 +372,7 @@ export class InterviewController {
   /** End interview: the answer in progress is discarded (it was never submitted). */
   async end(): Promise<void> {
     this.ending = true;
+    this.hush();
     this.stopListening();
     this.recorder.cancel();
     stopSpeaking();
@@ -333,6 +386,7 @@ export class InterviewController {
   }
 
   dispose(): void {
+    this.hush();
     this.stopListening();
     this.recorder.cancel();
     stopSpeaking();

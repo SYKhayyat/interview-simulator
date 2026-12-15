@@ -15,6 +15,7 @@
     "check": "npm run typecheck && npm test && npm run build",
     "cli": "tsx apps/agent/src/cli.ts",
     "mcp": "tsx apps/agent/src/mcp.ts",
+    "make-fillers": "tsx apps/agent/src/make-fillers.ts",
     "deploy": "npm run build && npm run deploy -w apps/server",
     "db:migrate": "cd apps/server && wrangler d1 migrations apply interview-simulator --remote"
   },
