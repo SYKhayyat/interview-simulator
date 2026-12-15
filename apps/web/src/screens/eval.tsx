@@ -6,6 +6,7 @@ import { boardQuality } from '@isim/core';
 import { api, ApiError, type EvalBoard, type EvalInterview, type EvalRun, type RerunKind } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { dateTime, usd } from '../lib/format.ts';
+import { UserFeedbackCard } from './talk-back-feedback.tsx';
 
 type GroupBy = 'interview' | 'commit';
 
@@ -100,6 +101,7 @@ export function EvalScreen() {
       </div>
 
       <QualityHeader board={board} />
+      <UserFeedbackCard interviews={board.interviews} />
 
       {groups.length === 0 && <div class="card"><p>No finished interviews to evaluate yet.</p></div>}
       {groups.map(([key, runs]) => (

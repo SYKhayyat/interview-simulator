@@ -4,7 +4,7 @@ import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AnswerFeedback } from '@isim/core';
 import { lostMs } from '@isim/core/lost-audio';
-import { api, type Turn } from '../../api.ts';
+import { api, type TalkBackResult, type Turn } from '../../api.ts';
 import { Spinner } from '../../components.tsx';
 import { AnswerAgain } from '../../interview/drill.tsx';
 import { playable } from '../../lib/media.ts';
@@ -12,6 +12,14 @@ import { PitchAndSpeed } from '../prosody.tsx';
 import { Evidence } from './evidence.tsx';
 import { Flags, highlight, MeasureTiles } from './measures.tsx';
 import { Grade, Signal, StarRow } from './parts.tsx';
+import { ObjectionForm, Replies, SelfBadge, selfScoreOf } from './talk-back.tsx';
+
+/** Present only for the report's owner: their own score, an objection to the note, and the replies. */
+export interface AnswerTalkBack {
+  reportId: string;
+  feedback: Parameters<typeof selfScoreOf>[0];
+  onSaved: (r: TalkBackResult) => void;
+}
 
 function Player(props: { url: string; audio: RefObject<HTMLAudioElement | null> }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -34,7 +42,7 @@ function Player(props: { url: string; audio: RefObject<HTMLAudioElement | null> 
  * from and the number behind it. The long explanations wait behind a disclosure,
  * so a phone shows what was measured without a tap.
  */
-export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; again?: boolean }) {
+export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; again?: boolean; talkBack?: AnswerTalkBack }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
@@ -48,8 +56,14 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
         <span class="answer-label">{props.label}</span>
         <span class="answer-q">{turn.prompt}</span>
         {fb?.score != null && <Grade score={fb.score} />}
+        {fb && props.talkBack && <SelfBadge mine={selfScoreOf(props.talkBack.feedback, turn.id)} ours={fb.score ?? null} />}
       </summary>
       {fb && <p class="answer-note">{fb.note}</p>}
+      {fb && props.talkBack && (
+        <ObjectionForm id={props.interviewId} target={{ kind: 'note', reportId: props.talkBack.reportId, turnId: turn.id }}
+          turnId={turn.id} feedback={props.talkBack.feedback} onSaved={props.talkBack.onSaved} />
+      )}
+      {props.talkBack && <Replies feedback={props.talkBack.feedback} turnId={turn.id} />}
       {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers} />}
       {props.again && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
       {m && <Flags m={m} />}

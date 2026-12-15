@@ -281,6 +281,8 @@ export interface Repository {
   /** Many grades in one round trip. */
   saveGrades(gs: Grade[]): Promise<void>;
   listGrades(interviewId: string): Promise<Grade[]>;
+  /** Every user self-rating and disagreement, and the replies to them, for the read-only staff views (talk-back). */
+  listUserGrades(): Promise<Grade[]>;
   /** For the team view: each interview's latest usefulness rating by its owner. */
   latestRatings(): Promise<Map<string, number>>;
 

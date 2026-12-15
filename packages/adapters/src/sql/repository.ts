@@ -296,6 +296,15 @@ export class SqlRepository implements Repository {
   async listGrades(interviewId: string) {
     return (await this.db.all('SELECT * FROM grades WHERE interview_id = ? ORDER BY created_at, rowid', [interviewId])).map(toGrade);
   }
+  async listUserGrades() {
+    // Only the user's own scores and objections, plus the replies written to them;
+    // the team and eval screens show these read-only (talk-back).
+    const rows = await this.db.all(
+      `SELECT * FROM grades WHERE (source = 'user' AND metric IN ('self_score', 'disagreement'))
+         OR (source = 'ai' AND metric = 'reply') ORDER BY created_at, rowid`,
+    );
+    return rows.map(toGrade);
+  }
 
   async saveAiCall(c: AiCall) {
     await this.db.run(
@@ -392,6 +401,8 @@ export class SqlRepository implements Repository {
         '', [daySinceIso, id, daySinceIso, id]),
       ...['turns', 'reports', 'grades', 'ai_calls', 'events', 'eval_runs'].map((t) => ({ sql: `DELETE FROM ${t} WHERE interview_id = ?`, params: [id] })),
       { sql: 'DELETE FROM rate_limits WHERE key = ?', params: [`events:${id}`] },
+      // Reply counts are keyed 'reply:<reportId>'; the reports are gone by now.
+      { sql: "DELETE FROM rate_limits WHERE key LIKE 'reply:%' AND key NOT IN (SELECT 'reply:' || id FROM reports)", params: [] },
       { sql: 'DELETE FROM interviews WHERE id = ?', params: [id] },
     ]);
   }

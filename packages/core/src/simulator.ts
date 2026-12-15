@@ -10,6 +10,10 @@ import { attemptMeasures, compareAttempts, type DrillComparison } from './drill.
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
+import {
+  cleanComment, DISAGREEMENT_METRIC, parseTalkBackKind, parseTalkBackTarget, REPLY_METRIC, REPLIES_PER_REPORT, selfScore,
+  SELF_SCORE_METRIC, talkBackKey, type ReplyStrategy, type TalkBackTarget,
+} from './talk-back.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
@@ -82,6 +86,8 @@ export interface SimulatorDeps {
   evalAnalyzers?: { transcript?: AnalyzerStrategy; audio?: AnalyzerStrategy };
   /** Grades reports on the eval screen. */
   judge?: JudgeStrategy;
+  /** Writes the short reply to a user's objection (talk-back). Absent: objections are stored without one. */
+  replier?: ReplyStrategy;
 }
 
 /** All counts are main questions. */
@@ -138,6 +144,17 @@ export interface InterviewView {
   turns: Turn[];
   report: Report | null;
   rating: Grade | null;
+  /** The user's self-ratings and disagreements, and the replies to them (talk-back). */
+  feedback: Grade[];
+}
+
+export interface TalkBackResult {
+  /** The disagreement or question they filed. Always saved, even when no reply follows. */
+  grade: Grade;
+  /** The coach's short answer, or null. */
+  reply: Grade | null;
+  /** Why there is no reply: this report's cap, today's budget, or the model failed. */
+  replyFailed: 'cap' | 'budget' | 'model' | null;
 }
 
 /** Dev mode "make this step fail": thrown inside the retry so the real failure path runs. */
@@ -147,6 +164,10 @@ function simulateFailure(account: Account | undefined, step: 'interviewer' | 'tr
 /** The word list is made in the background; past this it is given up, and transcribing goes without it. */
 const VOCABULARY_TIMEOUT_MS = 6000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The user's own grades of this feature (talk-back), which a report screen shows beside ours. */
+const isTalkBack = (g: Grade): boolean =>
+  (g.source === 'user' && (g.metric === SELF_SCORE_METRIC || g.metric === DISAGREEMENT_METRIC)) || (g.source === 'ai' && g.metric === REPLY_METRIC);
 
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
@@ -690,7 +711,10 @@ export class Simulator {
     const [turns, reports, grades] = await Promise.all([this.repo.listTurns(id), this.repo.listReports(id), this.repo.listGrades(id)]);
     const report = latestReport(reports);
     const rating = report ? grades.find((g) => g.metric === 'usefulness' && g.target.kind === 'report' && g.reportId === report.id && g.author === interview.ownerId) ?? null : null;
-    return { interview, turns, report, rating };
+    // Self-ratings are about the answer, so they survive a new report; objections and
+    // replies are about points of one report, so they come from the one on screen.
+    const feedback = grades.filter((g) => isTalkBack(g) && (g.metric === SELF_SCORE_METRIC || g.reportId === (report?.id ?? null)));
+    return { interview, turns, report, rating, feedback };
   }
 
   async audio(account: Account, interviewId: string, turnId: string): Promise<{ bytes: Uint8Array; mime: string }> {
@@ -886,6 +910,117 @@ export class Simulator {
     };
     await this.repo.saveGrade(grade);
     return grade;
+  }
+
+  // ---- Talk back to the feedback (§4.2, §4.14) -------------------------------
+
+  /**
+   * The user's own 1–5 for one answer, asked before our scores are shown.
+   * Owner only: `grade()` is staff-only and takes any metric; this one takes a
+   * single metric and a turn of their own interview, so a student can file it.
+   */
+  async selfRate(account: Account, id: string, input: { turnId?: unknown; score?: unknown }): Promise<Grade> {
+    const interview = await this.ownInterview(account, id);
+    const score = selfScore(input.score);
+    if (score === null) throw new DomainError('invalid', 'Your own score is a whole number from 1 to 5.');
+    const turnId = String(input.turnId ?? '');
+    const turn = (await this.repo.listTurns(id)).find((t) => t.id === turnId);
+    if (!turn?.answer) throw new DomainError('invalid', 'That answer is not part of this interview.');
+    const report = latestReport(await this.repo.listReports(id));
+    // One id per turn and person, so scoring the same answer again replaces it.
+    const grade: Grade = {
+      id: `self:${interview.id}:${turnId}:${account.id}`, interviewId: interview.id, target: { kind: 'turn', turnId },
+      source: 'user', author: account.id, metric: SELF_SCORE_METRIC, score, label: null, comment: null,
+      reportId: report?.id ?? null, createdAt: this.now(),
+    };
+    await this.repo.saveGrade(grade);
+    return grade;
+  }
+
+  /**
+   * "I disagree" or "What do you mean?" on one fix or note, with an optional
+   * comment, and a short reply that quotes their own words. The objection is
+   * saved before the model is asked, so a failed reply costs the user nothing
+   * but the reply. No score, rating or report is touched.
+   */
+  async talkBack(account: Account, id: string, input: { target?: unknown; kind?: unknown; comment?: unknown }): Promise<TalkBackResult> {
+    const interview = await this.ownInterview(account, id);
+    const target = parseTalkBackTarget(input.target);
+    const kind = parseTalkBackKind(input.kind);
+    if (!target || !kind) throw new DomainError('invalid', 'Send a fix or a note of this report, and whether you disagree or want it explained.');
+    const report = await this.reportTargeted(id, target);
+    const fix = target.kind === 'fix' ? report.fixes[target.index]! : null;
+    const turnId = fix ? fix.turnId : (target as { turnId: string }).turnId;
+    const feedback = report.answers.find((a) => a.turnId === turnId)!;
+    const claim = fix ? fix.text : feedback.note;
+    const grade: Grade = {
+      id: `talkback:${report.id}:${talkBackKey(target)}:${account.id}`, interviewId: interview.id, target, source: 'user',
+      author: account.id, metric: DISAGREEMENT_METRIC, score: null, label: kind, comment: cleanComment(input.comment),
+      reportId: report.id, createdAt: this.now(),
+    };
+    await this.repo.saveGrade(grade);
+
+    // Caps: this report's replies, and today's AI budget (a refusal here leaves the objection saved).
+    const key = `reply:${report.id}`;
+    if (!(await this.repo.hit(key, REPLIES_PER_REPORT, ''))) return { grade, reply: null, replyFailed: 'cap' };
+    try {
+      await this.checkBudget(account);
+    } catch {
+      await this.repo.refund(key);
+      return { grade, reply: null, replyFailed: 'budget' };
+    }
+    const replier = this.deps.replier;
+    if (!replier) {
+      await this.repo.refund(key);
+      return { grade, reply: null, replyFailed: 'model' };
+    }
+    const turn = (await this.repo.listTurns(id)).find((t) => t.id === turnId);
+    try {
+      const said = await withTimeout(
+        (signal) => replier.reply({
+          question: turn?.prompt ?? '', answer: turn?.answer?.transcript ?? '', claim, claimKind: target.kind, kind,
+          comment: grade.comment, interviewId: interview.id, signal,
+        }),
+        this.config.aiTimeoutMs, 'The reply',
+      );
+      const reply: Grade = {
+        id: this.deps.ids.next(), interviewId: interview.id, target: { kind: 'turn', turnId }, source: 'ai', author: said.model,
+        metric: REPLY_METRIC, score: null, label: said.quote, comment: said.text, reportId: report.id, createdAt: this.now(),
+      };
+      await this.repo.saveGrade(reply);
+      return { grade, reply, replyFailed: null };
+    } catch (e) {
+      // A reply that was never written gave the user nothing: it does not spend the report's cap.
+      await this.repo.refund(key);
+      console.error(`[talk-back] interview ${interview.id} reply failed: ${errorMessage(e)}`);
+      return { grade, reply: null, replyFailed: 'model' };
+    }
+  }
+
+  /** The stored report a talk-back target points into, checked to be this interview's current one. */
+  private async reportTargeted(id: string, target: TalkBackTarget): Promise<Report> {
+    const report = latestReport(await this.repo.listReports(id));
+    if (!report || report.status !== 'ready') throw new DomainError('conflict', 'There is no report to talk back to yet.');
+    if (report.id !== target.reportId) throw new DomainError('conflict', 'That report has been replaced. Reload the page and try again.');
+    if (target.kind === 'fix') {
+      if (!Number.isInteger(target.index) || target.index < 0 || target.index >= report.fixes.length) {
+        throw new DomainError('invalid', 'That is not one of the report\'s fixes.');
+      }
+    } else if (!report.answers.some((a) => a.turnId === target.turnId)) {
+      throw new DomainError('invalid', 'That is not one of the report\'s notes.');
+    }
+    return report;
+  }
+
+  /**
+   * Every self-rating and disagreement of every interview, and the replies: the team
+   * reads them on the team screen and admins on the eval screen, read-only.
+   */
+  async userFeedback(account: Account): Promise<Grade[]> {
+    if (!isStaff(account) && !this.isAdminEmail(account.email)) {
+      throw new DomainError('forbidden', 'This list is for the team and the eval screen.');
+    }
+    return this.repo.listUserGrades();
   }
 
   /** A grade may only point at a turn or report of the interview it is filed under (AUDIT 3.4). */

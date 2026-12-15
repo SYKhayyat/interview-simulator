@@ -3,12 +3,14 @@
 import { useEffect, useState } from 'preact/hooks';
 import { rewriteDelta } from '@isim/core';
 import { modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
-import { api, ApiError, isStaff, type InterviewView } from '../api.ts';
+import { api, ApiError, isStaff, type InterviewView, type TalkBackResult } from '../api.ts';
 import { ErrorBox, Link, Loading, Steps } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard } from './report/answer-card.tsx';
+import { HearIt } from './report/hear-it.tsx';
+import { ObjectionForm, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
 import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
@@ -73,6 +75,9 @@ export function ReportScreen(props: { id: string }) {
   const owner = interview.ownerId === me.account.id;
   const labels = turnLabels(turns);
   const overall = report?.status === 'ready' ? overallScore(report.answers) : null;
+  // Talking back (§4.2): the owner's own score, objections and the replies, kept in this view.
+  const onTalkBack = (r: TalkBackResult) => setView((v) => (v ? withChangedFeedback(v, r) : v));
+  const talkBack = report?.status === 'ready' && owner ? { reportId: report.id, feedback: view.feedback, onSaved: onTalkBack } : undefined;
 
   return (
     <div class="report">
@@ -138,6 +143,10 @@ export function ReportScreen(props: { id: string }) {
                 <li key={`${f.turnId}-${n}`}>
                   <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
                   {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
+                  {owner && (
+                    <ObjectionForm id={interview.id} target={{ kind: 'fix', reportId: report.id, index: n }} turnId={f.turnId}
+                      feedback={view.feedback} onSaved={onTalkBack} />
+                  )}
                 </li>
               ))}
             </ol>
@@ -153,7 +162,7 @@ export function ReportScreen(props: { id: string }) {
                 <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
                 <div class="diff">
                   {original && <div class="diff-col"><h3>You said</h3><p class="transcript">{original}</p></div>}
-                  <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote></div>
+                  <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote><HearIt text={sample.text} /></div>
                 </div>
                 {changes > 0 && d && (
                   <ul class="small muted what-changed">
@@ -171,7 +180,7 @@ export function ReportScreen(props: { id: string }) {
           <h2 class="section-title" id="answers">Your answers</h2>
           {answered.map((t) => {
             const fb = report.answers.find((a) => a.turnId === t.id);
-            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} again={owner} />;
+            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} again={owner} talkBack={talkBack} />;
           })}
 
           {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
@@ -192,7 +201,7 @@ export function ReportScreen(props: { id: string }) {
       {report?.status !== 'ready' && rl.kind !== 'generating' && answered.length > 0 && (
         <>
           <h2 class="section-title">Your answers</h2>
-          {answered.map((t) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} />)}
+          {answered.map((t) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} talkBack={talkBack} />)}
         </>
       )}
 

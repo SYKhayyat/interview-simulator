@@ -35,6 +35,7 @@ export class MockLlm implements LlmStrategy {
     if (prompt.includes('"decision": "next"')) return { decision: 'next', question: `Thanks. Next: ${q}` };
     if (prompt.includes('Reply as {"question"')) return { question: `Thanks. Next: ${q}` };
     const first = req.messages[0];
+    if (prompt.startsWith('The question they were asked:')) return this.talkBack(prompt);
     if (prompt.includes("The coach's report:")) return this.judge(prompt);
     if (prompt.includes('Fix these problems')) return this.report(String(first?.content ?? ''), !!first?.attachments?.length);
     return this.report(prompt, !!req.messages[req.messages.length - 1]?.attachments?.length);
@@ -48,6 +49,16 @@ export class MockLlm implements LlmStrategy {
       const p = JSON.parse(m[1]!) as { answers?: { id: string; transcript: string }[] };
       return p.answers ?? [];
     } catch { return []; }
+  }
+
+  /** The talk-back reply: short, and quoting the candidate's own words, as the real prompt asks. */
+  private talkBack(prompt: string) {
+    const answer = prompt.match(/<answer>\n([\s\S]*?)\n<\/answer>/)?.[1] ?? '';
+    const quote = representativeQuote(answer);
+    return {
+      quote: quote || null,
+      reply: `Fair question. The point was about "${quote}" — saying it that plainly, and then one line on what changed, is what makes the answer land.`,
+    };
   }
 
   private judge(prompt: string) {
