@@ -31,6 +31,13 @@ const tooLongScore = (m: Measures) => {
   return e?.maxMs ? (m.answerLengthMs ?? 0) / e.maxMs : 1;
 };
 
+/**
+ * A pause to think before answering is not a fault (idea 8), so its fix never
+ * competes for the top: every other measured problem scores 1 or more when it
+ * fires, and this one stays below that whatever the pause was.
+ */
+const SLOW_START_SCORE = 0.5;
+
 /** Fixes that follow from the measured flags alone, worst first. */
 export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[] {
   const out: { score: number; fix: Fix }[] = [];
@@ -40,7 +47,7 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
     if (m.flags.fillers) out.push({ score: (m.fillerPerMinute ?? 0) / THRESHOLDS.fillersPerMinute, fix: { turnId: t.id, text: `${label} you used ${m.fillerCount} filler words (${m.fillerPerMinute}/min, ${m.fillers.slice(0, 3).map((f) => `"${f.phrase}"`).join(', ')}). Pause silently instead of filling the gap.` } });
     if (m.flags.tooLong) out.push({ score: tooLongScore(m), fix: { turnId: t.id, text: `${label} you said ${lengthSaid(m)}. This question needed no more than about ${lengthAllowed(m, 'max')}: situation in one sentence, then your actions and the result.` } });
     if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Add a specific example: what the situation was, what you did, and how it turned out.` } });
-    if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. Prepare four or five stories in advance so you can begin with "One time, at…" right away.` } });
+    if (m.flags.slowStart) out.push({ score: SLOW_START_SCORE, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. A few seconds to think is fine. If it is going to be longer, say so out loud: "Let me think for a moment", then begin.` } });
     if (m.flags.tooFast) out.push({ score: (m.wordsPerMinute ?? 0) / THRESHOLDS.fastWordsPerMinute, fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Slow down to about 140 to 160, and take a breath between points.` } });
     if (m.flags.tooSlow) out.push({ score: THRESHOLDS.slowWordsPerMinute / (m.wordsPerMinute || 1), fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Aim for about 140 to 160 so your energy comes through.` } });
     if (m.flags.longPause) out.push({ score: longest(m).ms / THRESHOLDS.longPauseMs, fix: { turnId: t.id, text: `${label} you stopped for ${seconds(longest(m).ms)} after "${longest(m).after}". Know your story's next step before you start, or say that you need a moment.` } });
