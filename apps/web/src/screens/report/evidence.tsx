@@ -36,13 +36,22 @@ export function evidenceNumbers(m: Measures, keepsFillers: boolean): EvidenceNum
 }
 
 /**
- * A claim's evidence: the quote and the numbers beside it. Only a quote that
- * really is in the transcript is shown, and no empty box stands in for one; a
- * report from before a number was measured simply has one fewer number.
+ * The quotes that really are word for word in the transcript. A report written
+ * before quotes were checked can hold one that is not, and that one is dropped
+ * rather than shown as the candidate's words.
+ */
+export function verifiedQuotes(quotes: string[], transcript: string): string[] {
+  return quotes.filter((q) => quoteAppearsIn(q, transcript));
+}
+
+/**
+ * A claim's evidence: the quote and the numbers beside it. With no quote left
+ * the numbers stand alone; no empty box stands in for a missing one, and a
+ * report from before a number was measured has one fewer number.
  */
 export function Evidence(props: { m?: Measures; quotes: string[]; transcript: string; keepsFillers: boolean }) {
   const numbers = props.m ? evidenceNumbers(props.m, props.keepsFillers) : [];
-  const quotes = props.quotes.filter((q) => quoteAppearsIn(q, props.transcript));
+  const quotes = verifiedQuotes(props.quotes, props.transcript);
   if (quotes.length === 0 && numbers.length === 0) return null;
   return (
     <div class="evidence">
