@@ -39,6 +39,7 @@ const toInterview = (r: Row): Interview => ({
   status: r.status as Interview['status'], startedAt: String(r.started_at), endedAt: s(r.ended_at),
   lastActivityAt: String(r.last_activity_at), deletedByUser: Number(r.deleted_by_user) === 1,
   failureReason: s(r.failure_reason), strategies: json(r.strategies),
+  drillInterviewId: s(r.drill_interview_id), drillTurnId: s(r.drill_turn_id),
 });
 
 const toTurn = (r: Row): Turn => ({
@@ -66,9 +67,10 @@ const toEvent = (r: Row): TraceEvent => ({
   data: json<Record<string, unknown>>(r.data),
 });
 
-const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies';
+const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, drill_interview_id, drill_turn_id';
 const interviewValues = (i: Interview): SqlValue[] => [
   i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
+  i.drillInterviewId ?? null, i.drillTurnId ?? null,
 ];
 /** A day's total carried over from interviews deleted for good (see deleteInterview). Params: key, day start. */
 const CARRIED = 'COALESCE((SELECT count FROM rate_limits WHERE key = ? AND window_start >= ?), 0)';
@@ -150,7 +152,7 @@ export class SqlRepository implements Repository {
 
   async createInterview(i: Interview, cap: CapGuard | null) {
     if (!cap) {
-      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(13)})`, interviewValues(i));
+      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(15)})`, interviewValues(i));
       return true;
     }
     // Count and insert in one statement, so parallel starts cannot all see room.
@@ -158,7 +160,7 @@ export class SqlRepository implements Repository {
     // Same window as questionsUsed (AUDIT-REFRESH §7): an idle in-progress interview
     // counts only the questions it actually asked, so the UI's `remaining` matches.
     const { changes } = await this.db.run(
-      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(13)}
+      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(15)}
        WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN i.questions ELSE ${ASKED} END), 0)
               FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed')
              + ${CARRIED} + ? <= ?`,
@@ -209,6 +211,13 @@ export class SqlRepository implements Repository {
     const sql = `SELECT * FROM interviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`;
     params.push(f.limit ?? 1000, f.offset ?? 0);
     return (await this.db.all(sql, params)).map(toInterview);
+  }
+  async listDrills(sourceInterviewId: string, turnId: string, ownerId: string) {
+    return (await this.db.all(
+      `SELECT * FROM interviews WHERE owner_id = ? AND drill_interview_id = ? AND drill_turn_id = ? AND deleted_by_user = 0
+       ORDER BY started_at, id`,
+      [ownerId, sourceInterviewId, turnId],
+    )).map(toInterview);
   }
   async countInterviews(f: InterviewFilter) {
     const { where, params } = this.interviewWhere(f);

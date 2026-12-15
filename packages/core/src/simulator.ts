@@ -6,6 +6,7 @@ import { DomainError, errorMessage } from './errors.ts';
 import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
 import { aggregate } from './aggregate.ts';
+import { attemptMeasures, compareAttempts, type DrillComparison } from './drill.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
@@ -17,7 +18,7 @@ import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
-  type Account, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
+  type Account, type AnswerFeedback, type Grade, type GradeTarget, type Interview, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
   type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
@@ -102,6 +103,12 @@ export interface StartOptions {
   questions?: number;
   /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
   length?: InterviewLength;
+  /**
+   * Ask one earlier question again: a practice interview of one question, the
+   * source's wording word for word, with no follow-ups. A follow-up drills its
+   * main question. Everything else is worked out here, not by the caller.
+   */
+  drillOf?: { interviewId: string; turnId: string } | null;
 }
 
 export interface AnswerInput {
@@ -241,17 +248,22 @@ export class Simulator {
 
   async start(account: Account, opts: StartOptions): Promise<{ interview: Interview; turn: Turn }> {
     if (!account.noticeAcceptedAt) throw new DomainError('notice_required', 'Please read and accept the recording notice first.');
+    // A drill's source is checked before anything is spent: its owner, and that the turn is its own.
+    const drill = opts.drillOf ? await this.drillSource(account, opts.drillOf) : null;
     await this.checkBudget(account);
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const exempt = isStaff(account) || !!account.dev?.noCap;
-    const mode = opts.mode ?? 'practice';
+    // A drill is practice: the question is on screen, because it is the same question again.
+    const mode: InterviewMode = drill ? 'practice' : (opts.mode ?? 'practice');
     if (!INTERVIEW_MODES.includes(mode)) throw new DomainError('invalid', 'The mode must be "practice" or "interview".');
-    const asked = opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS;
+    const asked = drill ? 1 : (opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS);
     if (!Number.isInteger(asked) || asked < 1 || asked > MAX_QUESTIONS) {
       throw new DomainError('invalid', `The number of questions must be from 1 to ${MAX_QUESTIONS}.`);
     }
-    const questions = account.dev?.mainQuestions ?? asked;
-    const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
+    // One question, whatever the settings say: a drill repeats exactly one.
+    const questions = drill ? 1 : (account.dev?.mainQuestions ?? asked);
+    // The source's role is copied: the same question is about the same job.
+    const role = drill ? drill.interview.targetRole : ((opts.targetRole ?? '').trim().slice(0, 120) || null);
     const now = this.now();
     const interview: Interview = {
       id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, status: 'in_progress',
@@ -260,6 +272,7 @@ export class Simulator {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
         analyzer: this.deps.analyzer.id, commit: this.build.commit, dirty: this.build.dirty,
       },
+      drillInterviewId: drill?.originalInterviewId ?? null, drillTurnId: drill?.originalTurnId ?? null,
     };
     // The insert is the cap check (AUDIT 1.1): it counts and inserts in one statement.
     const cap = exempt ? null : { sinceIso: day.start.toISOString(), activeSinceIso: this.staleBefore(), limit: this.config.dailyQuestions };
@@ -272,9 +285,44 @@ export class Simulator {
     // first question has been spoken and answered, so nothing waits for it: the
     // prompt it costs used to be added to the wait before the interviewer spoke.
     this.background(this.prepareVocabulary(interview));
+    if (drill) {
+      // The wording is copied, not asked: the same question word for word, with no call to the interviewer.
+      const copied = await this.copyTurn(interview, drill.turn.prompt);
+      if (!copied) throw new DomainError('conflict', 'That question could not be asked again.');
+      return { interview: (await this.repo.getInterview(interview.id))!, turn: copied };
+    }
     const turn = await this.askNext(interview, [], account);
     if (!turn) throw new DomainError('ai_unavailable', 'The interviewer could not open the interview.');
     return { interview: (await this.repo.getInterview(interview.id))!, turn };
+  }
+
+  /**
+   * What a drill repeats: the source interview (the caller must own it) and its
+   * main question — a follow-up drills the question it followed up. The pointers
+   * stored on the new drill are the original's, so a drill of a drill joins the
+   * same list of attempts.
+   */
+  private async drillSource(account: Account, of: { interviewId: string; turnId: string }): Promise<{
+    interview: Interview; turn: Turn; originalInterviewId: string; originalTurnId: string;
+  }> {
+    const source = await this.ownInterview(account, String(of.interviewId));
+    const turns = await this.repo.listTurns(source.id);
+    const turn = turns.find((t) => t.id === of.turnId);
+    if (!turn) throw new DomainError('not_found', 'That question is not part of the interview it names.');
+    const main = turn.kind === 'question' ? turn : (turns.find((t) => t.kind === 'question' && t.mainIndex === turn.mainIndex) ?? turn);
+    return {
+      interview: source, turn: main,
+      originalInterviewId: source.drillInterviewId ?? source.id, originalTurnId: source.drillTurnId ?? main.id,
+    };
+  }
+
+  /** The drill's one question as its only turn: stored, so nothing ever asks the model for it. */
+  private async copyTurn(interview: Interview, prompt: string): Promise<Turn | null> {
+    const turn: Turn = {
+      id: this.deps.ids.next(), interviewId: interview.id, index: 0, kind: 'question', mainIndex: 0,
+      prompt, askedAt: this.now(), answer: null,
+    };
+    return (await this.repo.addTurn(turn)) ? turn : null;
   }
 
   private staleBefore(): string {
@@ -590,7 +638,7 @@ export class Simulator {
       const agg = answers.length ? aggregate(answers) : null;
       const scores = answers.map((a) => a.score).filter((x): x is number => typeof x === 'number');
       return {
-        id: i.id, startedAt: i.startedAt, mode: i.mode,
+        id: i.id, startedAt: i.startedAt, mode: i.mode, drill: !!(i.drillInterviewId || i.drillTurnId),
         score: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
         fillerPerMinute: agg?.fillerPerMinute ?? null,
         answerLengthMs: agg?.medianAnswerLengthMs ?? null,
@@ -599,6 +647,42 @@ export class Simulator {
       };
     });
     return points.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  }
+
+  /**
+   * Every attempt at the question a drill repeats, oldest first, with the
+   * arithmetic between the last two (docs/plan/3-drill.md). Null when this is
+   * not a drill, or its source is gone or hidden: a drill outlives its source,
+   * and then opens as an ordinary one-question report with no comparison.
+   */
+  async drillComparison(account: Account, id: string): Promise<DrillComparison | null> {
+    const drill = await this.visibleInterview(account, id);
+    const sourceId = drill.drillInterviewId;
+    const turnId = drill.drillTurnId;
+    if (!sourceId || !turnId) return null;
+    const source = await this.repo.getInterview(sourceId);
+    if (!source || source.deletedByUser || source.ownerId !== drill.ownerId) return null;
+    const sourceTurn = (await this.repo.listTurns(sourceId)).find((t) => t.id === turnId);
+    if (!sourceTurn) return null;
+    const later = await this.repo.listDrills(sourceId, turnId, drill.ownerId);
+    const list = [source, ...later.filter((i) => i.id !== source.id)];
+    const parts = await this.repo.turnsAndReports(list.map((i) => i.id));
+    const attempts = list.map((i) => ({
+      interviewId: i.id, startedAt: i.startedAt,
+      // The source answers that turn; a drill has one turn, its own copy of the question.
+      // A drill of a live interview still in progress has no report yet: not measured, not zero.
+      measures: attemptMeasures(this.feedbackOf(parts.get(i.id), i.id === sourceId ? turnId : null)),
+    }));
+    return { question: sourceTurn.prompt, attempts, ...compareAttempts(attempts) };
+  }
+
+  /** The latest ready report's judgement of one attempt's answer, or null when it has none. */
+  private feedbackOf(part: { turns: Turn[]; reports: Report[] } | undefined, turnId: string | null): AnswerFeedback | null {
+    if (!part) return null;
+    const turn = turnId ? part.turns.find((t) => t.id === turnId) : part.turns[0];
+    const report = latestReport(part.reports);
+    if (!turn || report?.status !== 'ready') return null;
+    return report.answers.find((a) => a.turnId === turn.id) ?? null;
   }
 
   async view(account: Account, id: string): Promise<InterviewView> {

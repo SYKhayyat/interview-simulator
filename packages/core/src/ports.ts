@@ -236,6 +236,12 @@ export interface Repository {
   createInterview(i: Interview, cap: CapGuard | null): Promise<boolean>;
   getInterview(id: string): Promise<Interview | null>;
   listInterviews(f: InterviewFilter): Promise<Interview[]>;
+  /**
+   * The drills of one question (its owner's, not hidden), oldest first, without
+   * the source interview itself. A drill of a drill stores the original, so one
+   * call finds every later attempt.
+   */
+  listDrills(sourceInterviewId: string, turnId: string, ownerId: string): Promise<Interview[]>;
   /** How many interviews match the filter, ignoring limit/offset (for accurate counts at scale). */
   countInterviews(f: InterviewFilter): Promise<number>;
   /**
