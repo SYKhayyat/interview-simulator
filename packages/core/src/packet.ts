@@ -1,7 +1,7 @@
 // The interview as one tagged, versioned JSON document: what analyzers read
 // and what an eval run keeps. Everything measured goes in, so a change to the
 // code that measures more shows up in every rerun.
-import { measureAnswer } from './measures.ts';
+import { measureTurn } from './measures.ts';
 import { isThemedType, turnType } from './question-plan.ts';
 import type { Interview, Packet, PacketAnswer, Turn } from './types.ts';
 
@@ -20,7 +20,7 @@ export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | '
     questions: interview.questions,
     answers: turns.map((t, i): PacketAnswer => {
       const a = t.answer!;
-      const m = measureAnswer(a);
+      const m = measureTurn(t);
       const questionType = turnType(t);
       return {
         id: ids[i]!, turnId: t.id, kind: t.kind, mainQuestion: t.mainIndex + 1, questionType,

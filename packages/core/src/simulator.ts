@@ -591,7 +591,8 @@ export class Simulator {
   /**
    * What History charts: one trend point per interview (idea 14, oldest
    * first, from its latest ready report), and one series per theme with a
-   * point per answered behavioral or situational question (oldest first).
+   * point per answered main question (oldest first). Follow-ups are part of the
+   * same story, so they are not points of their own.
    */
   async historySummary(account: Account): Promise<HistorySummary> {
     const list = (await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 500 })).map((i) => this.settle(i));
@@ -618,9 +619,9 @@ export class Simulator {
       const feedback = new Map((report?.status === 'ready' ? report.answers : []).map((a) => [a.turnId, a]));
       for (const t of part?.turns ?? []) {
         const type = turnType(t);
-        // Only a behavioral or situational question has a theme; an old one without reads as 'other'.
-        if (!t.answer || !isThemedType(type)) continue;
-        const theme = t.theme ?? 'other';
+        // Answers from before themes existed have none: they belong to no series.
+        if (!t.answer || t.kind !== 'question' || !isThemedType(type) || !t.theme) continue;
+        const theme = t.theme;
         const fb = feedback.get(t.id);
         const series = byTheme.get(theme) ?? [];
         series.push({ turnId: t.id, interviewId: i.id, startedAt: i.startedAt, score: fb?.score ?? null, fillerPerMinute: fb?.measures.fillerPerMinute ?? null });

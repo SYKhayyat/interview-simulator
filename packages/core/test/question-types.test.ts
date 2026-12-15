@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { RuleAnalyzer, HybridAnalyzer } from '../src/analyzers.ts';
 import { planNext } from '../src/interviewers.ts';
-import { isStarType, nextTurnPlan, normalizeTheme, planQuestionTypes, turnType } from '../src/question-plan.ts';
+import { isStarType, nextTurnPlan, normalizeTheme, planQuestionTypes, themeStart, turnType } from '../src/question-plan.ts';
+import { buildPacket } from '../src/packet.ts';
+import { interviewerUser } from '../src/prompts.ts';
 import type { LlmRequest, LlmResponse, LlmStrategy } from '../src/ports.ts';
 import type { Answer, Interview, Turn } from '../src/types.ts';
 
@@ -90,6 +92,21 @@ describe('question plan', () => {
     expect(mixed.mains.slice(2).every((m) => m.theme)).toBe(true);
   });
 
+  it('interviews start at different themes, and one interview keeps its own start', () => {
+    const ids = Array.from({ length: 60 }, (_, k) => `interview-${k}`);
+    expect(new Set(ids.map(themeStart)).size).toBe(6);
+    const i = interview({ id: ids.find((id) => themeStart(id) === 4)! });
+    const { plan } = planNext({ interview: i, turns: [], mainQuestions: 3 });
+    expect(plan.mains.map((m) => m.theme)).toEqual(['pressure', 'achievement', 'conflict']);
+    expect(nextTurnPlan(i, [turn({ kind: 'question', mainIndex: 0 })], 'question').theme).toBe('achievement');
+  });
+
+  it('keeping a follow-up in its frame does not limit the next main question', () => {
+    const text = interviewerUser('follow_up_or_next', [answered({ type: 'motivation' })], 3, 5, planQuestionTypes('interview', 5));
+    expect(text).toContain('If you ask a follow-up, the question it follows was a motivation question');
+    expect(text).toContain('This does not limit a new main question.');
+  });
+
   it('reads an old turn without a type as behavioral, and only behavioral gets STAR', () => {
     expect(turnType(turn())).toBe('behavioral');
     expect(turnType(undefined)).toBe('behavioral');
@@ -163,6 +180,25 @@ describe('analyzers judge each question type on its own terms', () => {
     expect(closing.answers[0]!.measures.flags.tooShort).toBe(false);
     const behavioral = await new RuleAnalyzer().analyze({ interview: interview(), turns: [turn({ answer: brief })] });
     expect(behavioral.answers[0]!.measures.flags.tooShort).toBe(true);
+  });
+
+  it('a brief closing answer is not called short in the packet, or by a range from the model', async () => {
+    const t = turn({ kind: 'closing', type: 'closing', answer: { ...ANSWER, answerLengthMs: 5_000 } });
+    expect(JSON.stringify(buildPacket(interview(), [t]))).not.toContain('tooShort');
+    expect(JSON.stringify(buildPacket(interview(), [{ ...t, kind: 'question', type: 'behavioral' }]))).toContain('tooShort');
+    const r = await new HybridAnalyzer(fakeLlm(reportJson({ minWords: 100 }))).analyze({ interview: interview(), turns: [t] });
+    expect(r.answers[0]!.measures.flags.tooShort).toBe(false);
+  });
+
+  it('rule advice asks for a story only after a behavioral question', async () => {
+    const brief = { ...ANSWER, answerLengthMs: 5_000, timeToStartMs: 20_000 };
+    const text = async (type: Turn['type']) => {
+      const r = await new RuleAnalyzer().analyze({ interview: interview(), turns: [turn({ type, answer: brief })] });
+      return [r.answers[0]!.note, ...r.fixes.map((f) => f.text)].join(' ');
+    };
+    const story = /One time|stories|the situation|the result|measurable result|own actions/;
+    expect(await text('opener')).not.toMatch(story);
+    expect(await text('behavioral')).toMatch(story);
   });
 
   it('a model STAR score is kept for a behavioral answer and dropped for a situational one', async () => {

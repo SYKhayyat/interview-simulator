@@ -1,5 +1,5 @@
 import { deliverySignals } from './delivery.ts';
-import { formatMs, measureAnswer, normalizeForQuote, quoteAppearsIn, THRESHOLDS } from './measures.ts';
+import { formatMs, measureTurn, normalizeForQuote, quoteAppearsIn, THRESHOLDS } from './measures.ts';
 import { isStarType, turnType } from './question-plan.ts';
 import { normalizeStar, starFromRules } from './star.ts';
 import { answerIds, buildPacket } from './packet.ts';
@@ -39,27 +39,31 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
     const m = measures.get(t.id)!;
     const label = `In answer ${i + 1}`;
     if (m.flags.fillers) out.push({ score: (m.fillerPerMinute ?? 0) / THRESHOLDS.fillersPerMinute, fix: { turnId: t.id, text: `${label} you used ${m.fillerCount} filler words (${m.fillerPerMinute}/min, ${m.fillers.slice(0, 3).map((f) => `"${f.phrase}"`).join(', ')}). Pause silently instead of filling the gap.` } });
-    if (m.flags.tooLong) out.push({ score: tooLongScore(m), fix: { turnId: t.id, text: `${label} you said ${lengthSaid(m)}. This question needed no more than about ${lengthAllowed(m, 'max')}: situation in one sentence, then your actions and the result.` } });
+    if (m.flags.tooLong) out.push({ score: tooLongScore(m), fix: { turnId: t.id, text: `${label} you said ${lengthSaid(m)}. This question needed no more than about ${lengthAllowed(m, 'max')}${isStarType(turnType(t)) ? ': situation in one sentence, then your actions and the result.' : '. Pick the two points that matter most, say them, then stop.'}` } });
     if (m.flags.tooShort) out.push({ score: 1.2, fix: { turnId: t.id, text: isStarType(turnType(t))
       ? `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Add a specific example: what the situation was, what you did, and how it turned out.`
-      : `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Say a little more: what you know, and why it matters for the role.` } });
-    if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. Prepare four or five stories in advance so you can begin with "One time, at…" right away.` } });
+      : `${label} you said only ${lengthSaid(m)}. This question needed at least ${lengthAllowed(m, 'min')}. Say a little more: one concrete detail, and your reason for it.` } });
+    if (m.flags.slowStart) out.push({ score: (m.timeToStartMs ?? 0) / THRESHOLDS.maxTimeToStartMs, fix: { turnId: t.id, text: `${label} you took ${formatMs(m.timeToStartMs)} to start. ${isStarType(turnType(t)) ? 'Prepare four or five stories in advance so you can begin with "One time, at…" right away.' : 'Have your first sentence ready in advance, so you can begin right away.'}` } });
     if (m.flags.tooFast) out.push({ score: (m.wordsPerMinute ?? 0) / THRESHOLDS.fastWordsPerMinute, fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Slow down to about 140 to 160, and take a breath between points.` } });
     if (m.flags.tooSlow) out.push({ score: THRESHOLDS.slowWordsPerMinute / (m.wordsPerMinute || 1), fix: { turnId: t.id, text: `${label} you spoke at ${m.wordsPerMinute} words per minute. Aim for about 140 to 160 so your energy comes through.` } });
     if (m.flags.longPause) out.push({ score: longest(m).ms / THRESHOLDS.longPauseMs, fix: { turnId: t.id, text: `${label} you stopped for ${seconds(longest(m).ms)} after "${longest(m).after}". Know your story's next step before you start, or say that you need a moment.` } });
     if (m.flags.repeats) out.push({ score: (m.repeats?.length ?? 0) / THRESHOLDS.repeats, fix: { turnId: t.id, text: `${label} you restarted ${m.repeats!.length} times (${m.repeats!.slice(0, 3).map((r) => `"${r} ${r}"`).join(', ')}). Pause, then say the sentence once.` } });
-    if (m.flags.rambling) out.push({ score: 1.1, fix: { turnId: t.id, text: `${label} the answer circled without landing${m.rambling.quote ? ` ("${m.rambling.quote}")` : ''}. Finish with the result in one sentence, then stop.` } });
+    if (m.flags.rambling) out.push({ score: 1.1, fix: { turnId: t.id, text: `${label} the answer circled without landing${m.rambling.quote ? ` ("${m.rambling.quote}")` : ''}. ${isStarType(turnType(t)) ? 'Finish with the result in one sentence, then stop.' : 'Finish with your main point in one sentence, then stop.'}` } });
   });
   out.sort((a, b) => b.score - a.score);
   const fixes = out.map((o) => o.fix);
   // Never fewer than three: fill with structure advice tied to the shortest answers.
-  // STAR advice is for behavioral answers; if there are none, any answer will do.
+  // Story advice is for behavioral answers; without any, the advice is about plain answers.
   const starring = turns.filter((t) => isStarType(turnType(t)));
   const byLength = [...(starring.length ? starring : turns)].sort((a, b) => (a.answer?.answerLengthMs ?? 0) - (b.answer?.answerLengthMs ?? 0));
-  const generic = [
+  const generic = starring.length ? [
     (n: number) => `In answer ${n}, end with a measurable result: a number, a deadline met, or what changed because of you.`,
     (n: number) => `In answer ${n}, say "I" for your own actions instead of "we", so the interviewer can tell what you did.`,
     (n: number) => `In answer ${n}, open with one sentence of context, then go straight to the action you took.`,
+  ] : [
+    (n: number) => `In answer ${n}, lead with your main point, then give the reason for it.`,
+    (n: number) => `In answer ${n}, add one concrete detail: a name, a number or an example.`,
+    (n: number) => `In answer ${n}, end on one clear sentence that ties it to the role.`,
   ];
   let g = 0;
   while (fixes.length < 3 && turns.length > 0) {
@@ -73,14 +77,6 @@ export function ruleFixes(turns: Turn[], measures: Map<string, Measures>): Fix[]
 function dedupe(fixes: Fix[]): Fix[] {
   const seen = new Set<string>();
   return fixes.filter((f) => !seen.has(f.text) && (seen.add(f.text), true));
-}
-
-/**
- * Measures one answered turn. The closing question is judged without the
- * length floor, since one short question to the interviewer is a full answer.
- */
-function measureTurn(t: Turn, rambling?: Measures['rambling'], expected?: Measures['expectedLength']): Measures {
-  return measureAnswer(t.answer!, rambling, expected, { floorMs: turnType(t) === 'closing' ? null : undefined });
 }
 
 function measureAll(turns: Turn[]): Map<string, Measures> {
@@ -119,7 +115,7 @@ export class RuleAnalyzer implements AnalyzerStrategy {
       const words = t.answer!.transcript.split(/\s+/).filter(Boolean).length;
       const issues = Object.entries(m.flags).filter(([, v]) => v).map(([k]) => k);
       const note = issues.length === 0
-        ? `A ${words}-word answer with no delivery flags. Check that it names your own actions and a concrete result.`
+        ? `A ${words}-word answer with no delivery flags.${isStarType(turnType(t)) ? ' Check that it names your own actions and a concrete result.' : ''}`
         : `A ${words}-word answer flagged for ${issues.join(', ').replace('tooShort', 'being short').replace('tooLong', 'running long').replace('slowStart', 'a slow start').replace('tooFast', 'fast speech').replace('tooSlow', 'slow speech').replace('longPause', 'a long pause').replace('repeats', 'repeated words')}.`;
       return {
         turnId: t.id, note, quotes: [representativeQuote(t.answer!.transcript)], measures: m,

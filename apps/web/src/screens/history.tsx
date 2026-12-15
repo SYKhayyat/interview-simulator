@@ -153,14 +153,14 @@ function Trend(props: { label: string; values: (number | null)[]; format: (v: nu
   );
 }
 
-/** Progress per kind of question (idea 14 with question types): a trend per theme, from two answers up. */
+/** Progress per kind of question (idea 14 with question types): a trend per theme, from two main questions up. */
 function ThemeTrends(props: { themes: ThemeTrend[] }) {
   const ready = props.themes.filter((t) => t.points.length >= 2);
   if (!ready.length) return null;
   return (
     <div class="card trends">
       <h2>By kind of question</h2>
-      <p class="small muted">Your result and fillers on each theme, over the answers you gave it.</p>
+      <p class="small muted">Your score and filler words each time you were asked about a theme. Follow-ups are not counted.</p>
       <div class="trend-grid">
         {ready.flatMap((t) => [
           <Trend key={`${t.theme}-score`} label={`${themeLabel(t.theme)} (${t.points.length}) · score`} values={t.points.map((p) => p.score)} format={(v) => `${v}/5`} />,
@@ -170,6 +170,7 @@ function ThemeTrends(props: { themes: ThemeTrend[] }) {
     </div>
   );
 }
+
 function Spark(props: { values: (number | null)[] }) {
   const pts: [number, number][] = [];
   props.values.forEach((v, i) => { if (typeof v === 'number') pts.push([i, v]); });

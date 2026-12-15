@@ -1,7 +1,8 @@
 // The four measures from the spec, plus pace, pauses and repeats, computed by
 // rules so they are cheap, instant and testable. Only rambling needs judgement; the analyzer adds it.
 import { lostBetween, lostMs, type Span } from './lost-audio.ts';
-import type { Answer, FillerHit, Measures, Word } from './types.ts';
+import { turnType } from './question-plan.ts';
+import type { Answer, FillerHit, Measures, Turn, Word } from './types.ts';
 
 export const THRESHOLDS = {
   fillersPerMinute: 5,
@@ -178,6 +179,16 @@ export interface MeasureOptions {
    * null turns the floor off: the closing question, where one sentence is enough.
    */
   floorMs?: number | null;
+}
+
+/**
+ * Measures one answered turn. The closing turn has no shortest length, from
+ * the rules or from the model: one short question to the interviewer is a
+ * full answer.
+ */
+export function measureTurn(t: Turn, rambling?: Measures['rambling'], expected?: Measures['expectedLength']): Measures {
+  if (turnType(t) !== 'closing') return measureAnswer(t.answer!, rambling, expected);
+  return measureAnswer(t.answer!, rambling, expected ? { ...expected, minWords: null, minMs: null } : expected, { floorMs: null });
 }
 
 export function measureAnswer(

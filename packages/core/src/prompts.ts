@@ -88,7 +88,7 @@ function followLine(turns: Turn[]): string {
   const t = turnType(turns[turns.length - 1]);
   if (t === 'behavioral') return '';
   const what = t === 'opener' ? 'an opener' : t === 'motivation' ? 'a motivation question' : t === 'closing' ? 'the closing turn' : 'a situational question';
-  return `The question it follows was ${what}: stay in that frame, and do not ask for a past story or a result it never asked for.`;
+  return `If you ask a follow-up, the question it follows was ${what}: keep the follow-up in that frame, and do not ask it for a past story or a result. This does not limit a new main question.`;
 }
 
 export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumber: number, mainQuestions: number, plan: QuestionPlan = { mains: [], closing: false }): string {

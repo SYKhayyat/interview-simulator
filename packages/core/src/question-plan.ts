@@ -27,6 +27,17 @@ export const hasClosing = (mode: InterviewMode, questions: number): boolean => m
 /** Themes rotate so one interview covers several, and a theme repeats only after all the others. */
 const ROTATION = QUESTION_THEMES.filter((t) => t !== 'other');
 
+/**
+ * Where an interview starts in the rotation, from its id: the same for every
+ * turn of one interview, different between interviews, so a short practice
+ * does not bring the same three themes every time.
+ */
+export function themeStart(interviewId: string): number {
+  let h = 0;
+  for (const c of interviewId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % ROTATION.length;
+}
+
 /** A turn's type: an older turn, saved before types existed, is behavioral. */
 export const turnType = (t: Turn | undefined | null): QuestionType => t?.type ?? 'behavioral';
 
@@ -56,21 +67,23 @@ export function normalizeTheme(v: unknown): QuestionTheme | null {
  * - Practice mode: behavioral only, or the same full mix (without closing)
  *   when asked for.
  * - Fewer than 3 in interview mode: behavioral only, as before.
+ * `start` is the place in the theme rotation to begin from (see themeStart).
  */
-export function planQuestionTypes(mode: InterviewMode, questions: number, mix: QuestionMix | null | undefined = null): QuestionPlan {
+export function planQuestionTypes(mode: InterviewMode, questions: number, mix: QuestionMix | null | undefined = null, start = 0): QuestionPlan {
   const closing = hasClosing(mode, questions);
   const full = isFullMix(mode, questions, mix);
   const mains: PlannedQuestion[] = [];
+  const themeAt = (n: number) => ROTATION[(start + n) % ROTATION.length] ?? null;
   for (let i = 0; i < questions; i++) {
     if (!full) {
-      mains.push({ type: 'behavioral', theme: ROTATION[i % ROTATION.length] ?? null });
+      mains.push({ type: 'behavioral', theme: themeAt(i) });
     } else if (i === 0) {
       mains.push({ type: 'opener', theme: null });
     } else if (i === 1) {
       mains.push({ type: 'motivation', theme: null });
     } else {
       const rest = i - 2;
-      mains.push({ type: rest % 3 === 2 ? 'situational' : 'behavioral', theme: ROTATION[rest % ROTATION.length] ?? null });
+      mains.push({ type: rest % 3 === 2 ? 'situational' : 'behavioral', theme: themeAt(rest) });
     }
   }
   return { mains, closing };
@@ -83,13 +96,13 @@ export function planQuestionTypes(mode: InterviewMode, questions: number, mix: Q
  * closing turn is its own.
  */
 export function nextTurnPlan(
-  interview: Pick<Interview, 'mode' | 'questions' | 'mix'>,
+  interview: Pick<Interview, 'id' | 'mode' | 'questions' | 'mix'>,
   turns: Turn[],
   kind: 'question' | 'follow_up' | 'closing',
 ): PlannedQuestion {
   if (kind === 'closing') return { type: 'closing', theme: null };
   const last = turns[turns.length - 1];
   if (kind === 'follow_up') return { type: turnType(last), theme: turnTheme(last) };
-  const { mains } = planQuestionTypes(interview.mode, interview.questions, interview.mix);
+  const { mains } = planQuestionTypes(interview.mode, interview.questions, interview.mix, themeStart(interview.id));
   return mains[last ? last.mainIndex + 1 : 0] ?? { type: 'behavioral', theme: null };
 }
