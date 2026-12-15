@@ -1,27 +1,44 @@
 // The interview as one tagged, versioned JSON document: what analyzers read
 // and what an eval run keeps. Everything measured goes in, so a change to the
 // code that measures more shows up in every rerun.
-import { measureAnswer } from './measures.ts';
-import type { Interview, Packet, PacketAnswer, Turn } from './types.ts';
+import { measureTurn } from './measures.ts';
+import { isThemedType, planInterview, turnType } from './question-plan.ts';
+import type { Interview, InterviewFormat, Packet, PacketAnswer, PacketSkill, Turn } from './types.ts';
 
-export const PACKET_VERSION = 'packet-v2';
+export const PACKET_VERSION = 'packet-v4';
 
 /** Packet ids: A1, A2… in answer order. */
 export const answerIds = (turns: Turn[]) => turns.map((_, i) => `A${i + 1}`);
 
+/** Each skill of the posting, with the answers to the main question planned for it and its follow-ups. */
+function packetSkills(i: Partial<Pick<Interview, 'id' | 'mix' | 'format' | 'competencies'>> & Pick<Interview, 'questions'>, turns: Turn[], ids: string[]): PacketSkill[] {
+  if (!i.competencies?.length) return [];
+  const { mains } = planInterview({ id: i.id ?? '', mix: i.mix, format: i.format ?? 'standard', competencies: i.competencies }, i.questions);
+  return i.competencies.map((name, n) => ({
+    id: `S${n + 1}`, name,
+    askedIn: ids.filter((_, t) => turns[t]!.kind !== 'closing' && mains[turns[t]!.mainIndex]?.competency === name),
+  }));
+}
+
 /** `turns`: answered turns, in order. `withAudio`: turn ids whose recording is attached. */
-export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | 'questions'>, turns: Turn[], withAudio: Set<string> = new Set()): Packet {
+export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | 'questions'> & { format?: InterviewFormat } & Partial<Pick<Interview, 'id' | 'mix' | 'competencies'>>, turns: Turn[], withAudio: Set<string> = new Set()): Packet {
   const ids = answerIds(turns);
+  const skills = packetSkills(interview, turns, ids);
   return {
     version: PACKET_VERSION,
     targetRole: interview.targetRole?.trim() || null,
     mode: interview.mode,
+    ...(interview.format === 'one_way' ? { format: interview.format } : {}),
     questions: interview.questions,
+    ...(skills.length ? { skills } : {}),
     answers: turns.map((t, i): PacketAnswer => {
       const a = t.answer!;
-      const m = measureAnswer(a);
+      const m = measureTurn(t);
+      const questionType = turnType(t);
       return {
-        id: ids[i]!, turnId: t.id, kind: t.kind, mainQuestion: t.mainIndex + 1, question: t.prompt, transcript: a.transcript,
+        id: ids[i]!, turnId: t.id, kind: t.kind, mainQuestion: t.mainIndex + 1, questionType,
+        ...(isThemedType(questionType) ? { theme: t.theme ?? 'other' } : {}),
+        question: t.prompt, transcript: a.transcript,
         timedOut: a.timedOut,
         timing: { timeToStartMs: a.timeToStartMs, answerLengthMs: a.answerLengthMs, durationMs: a.durationMs },
         ...(a.lostAudio?.length ? { lostAudio: a.lostAudio } : {}),

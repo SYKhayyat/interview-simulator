@@ -43,6 +43,14 @@ export const DEV_DEFAULTS: DevSettings = { viewAs: 'staff', noCap: true, maxAnsw
 export type InterviewMode = 'practice' | 'interview';
 export const INTERVIEW_MODES: InterviewMode[] = ['practice', 'interview'];
 
+/**
+ * The shape of the interview being practised, which the mode does not say:
+ * standard is the app's own mix of questions and follow-ups; one_way is the
+ * recorded-video style interview (shown and spoken question, a fixed time to
+ * think, one take, no follow-up). See formats.ts for its rules.
+ */
+export type InterviewFormat = 'standard' | 'one_way';
+
 /** Most main questions one interview can have. */
 export const MAX_QUESTIONS = 10;
 export const DEFAULT_QUESTIONS = 3;
@@ -50,6 +58,22 @@ export const DEFAULT_QUESTIONS = 3;
 /** The older way to choose the number of questions; still accepted when starting. */
 export type InterviewLength = 'short' | 'standard';
 export const MAIN_QUESTIONS: Record<InterviewLength, number> = { short: 3, standard: 5 };
+
+/**
+ * What a turn is asking: `opener` (who they are), `motivation` (why this role),
+ * `behavioral` (a past situation), `situational` (a hypothetical one), or
+ * `closing` (their turn to ask the interviewer). A turn without one, from before
+ * types existed, reads as behavioral.
+ */
+export type QuestionType = 'opener' | 'motivation' | 'behavioral' | 'situational' | 'closing';
+/** The subject of a behavioral or situational question; only those two have one. */
+export type QuestionTheme = 'conflict' | 'failure' | 'leadership' | 'teamwork' | 'pressure' | 'achievement' | 'other';
+export const QUESTION_THEMES: QuestionTheme[] = ['conflict', 'failure', 'leadership', 'teamwork', 'pressure', 'achievement', 'other'];
+
+export const QUESTION_TYPES: QuestionType[] = ['opener', 'motivation', 'behavioral', 'situational', 'closing'];
+
+/** The kinds of questions chosen at setup, in the order they are asked; always includes behavioral. */
+export type QuestionMix = QuestionType[];
 
 export type InterviewStatus = 'in_progress' | 'completed' | 'ended_early' | 'failed';
 
@@ -72,8 +96,14 @@ export interface Interview {
   ownerId: string;
   targetRole: string | null;
   mode: InterviewMode;
+  /** Absent (null in the database) on interviews started before formats existed: read as standard. */
+  format: InterviewFormat;
   /** Main questions planned; follow-ups come on top. */
   questions: number;
+  /** The kinds of questions chosen at setup (3 or more questions only); null: the default for the mode. */
+  mix?: QuestionMix | null;
+  /** Skills read from a pasted job posting, which some questions aim at; null: no posting was given. */
+  competencies?: string[] | null;
   status: InterviewStatus;
   startedAt: string;
   endedAt: string | null;
@@ -82,33 +112,16 @@ export interface Interview {
   failureReason: string | null;
   strategies: StrategyStamp;
   /**
-   * 4–6 competencies read from the job posting the user pasted, in short phrases:
-   * what this interview should probe. Null when no posting was given, or reading
-   * it failed. Missing on interviews saved before postings existed.
+   * Set when this interview is a drill: the interview that holds the original
+   * attempt at the same question. A drill of a drill points at the original.
    */
-  competencies?: string[] | null;
+  drillInterviewId?: string | null;
+  /** The original main question a drill asks again; null on every other interview. */
+  drillTurnId?: string | null;
 }
 
-/**
- * One story from the candidate's story bank: an example they can tell again.
- * It belongs to the account, not to the interview it may have come from, so
- * deleting an interview never loses a story.
- */
-export interface Story {
-  id: string;
-  ownerId: string;
-  title: string;
-  text: string;
-  /** What it can be told for: family 5's theme names, and any of the user's own. */
-  themes: string[];
-  /** The answer it was saved from; both cleared when that interview is deleted. */
-  sourceInterviewId: string | null;
-  sourceTurnId: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type TurnKind = 'question' | 'follow_up';
+/** `closing` is the extra turn where the candidate asks the interviewer; it is not a main question. */
+export type TurnKind = 'question' | 'follow_up' | 'closing';
 
 export interface Word {
   text: string;
@@ -170,9 +183,15 @@ export interface Turn {
   kind: TurnKind;
   /** 0-based index of the main question this turn belongs to. */
   mainIndex: number;
+  /** What this turn asks. Absent on older turns, which read as behavioral. */
+  type?: QuestionType | null;
+  /** Subject of a behavioral or situational question; null for every other type. */
+  theme?: QuestionTheme | null;
   prompt: string;
   askedAt: string;
   answer: Answer | null;
+  /** Closing turn only: what the interviewer answered to the candidate's questions. */
+  reply?: string | null;
 }
 
 export interface FillerHit {
@@ -264,11 +283,35 @@ export interface TrendPoint {
   id: string;
   startedAt: string;
   mode: InterviewMode;
+  /** One question, asked again: kept in the data so History can mark it, not drawn as a trend point. */
+  drill?: boolean;
   score: number | null;
   fillerPerMinute: number | null;
   answerLengthMs: number | null;
   wpm: number | null;
   timeToStartMs: number | null;
+}
+
+/** One answer in a theme's trend: the result of one interview question on that theme. */
+export interface ThemePoint {
+  turnId: string;
+  interviewId: string;
+  startedAt: string;
+  /** The answer's 1–5 score, when its report has one. */
+  score: number | null;
+  fillerPerMinute: number | null;
+}
+
+/** A theme's answers over time, oldest first. Shown from two answers up. */
+export interface ThemeTrend {
+  theme: QuestionTheme;
+  points: ThemePoint[];
+}
+
+/** What the History screen charts: one point per interview, and one series per theme. */
+export interface HistorySummary {
+  points: TrendPoint[];
+  themes: ThemeTrend[];
 }
 
 export interface AnswerFeedback {
@@ -321,7 +364,22 @@ export interface Report {
   /** Data-derived band and confidence beside the prose verdict (idea 4). */
   band?: { label: string; reason: string } | null;
   confidence?: { level: 'low' | 'medium' | 'high'; reason: string } | null;
+  /** What came of each skill the job posting asked for; absent when no posting was given. */
+  skills?: SkillResult[] | null;
   error: string | null;
+}
+
+/**
+ * `shown`: an answer showed it, and `quote` is from that answer. `asked`: a
+ * question aimed at it was answered, and it did not come through. `not_asked`:
+ * no question got to it, which is never the candidate's fault.
+ */
+export interface SkillResult {
+  name: string;
+  status: 'shown' | 'asked' | 'not_asked';
+  /** The answer that showed it, or the first one that was asked about it. */
+  turnId?: string | null;
+  quote?: string | null;
 }
 
 // ---- Grades: one shape for every judgement, human or machine -------------
@@ -354,11 +412,8 @@ export interface Grade {
 
 // ---- Logs and events -----------------------------------------------------
 
-/**
- * 'eval' is admin reruns and judging: logged, but not counted in an interview's cost.
- * 'extraction' reads a pasted job posting, which happens before the interview exists.
- */
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'extraction' | 'eval';
+/** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. 'reply' is a talk-back answer to one objection. */
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'extraction' | 'reply' | 'eval';
 
 export interface AiCall {
   id: string;
@@ -408,9 +463,21 @@ export interface Packet {
   targetRole: string | null;
   /** packet-v1 had `length` instead of these two. */
   mode?: InterviewMode;
+  /** Since packet-v3, and only when it is not the standard format. */
+  format?: InterviewFormat;
   questions?: number;
   length?: InterviewLength;
+  /** Since packet-v4, and only with a job posting: each skill, and the answers to questions that aimed at it. */
+  skills?: PacketSkill[];
   answers: PacketAnswer[];
+}
+
+export interface PacketSkill {
+  /** "S1", "S2"…: the id the analyzer refers to. */
+  id: string;
+  name: string;
+  /** Answer ids ("A1") of the questions that aimed at it; empty: it never came up. */
+  askedIn: string[];
 }
 
 export interface PacketAnswer {
@@ -420,6 +487,10 @@ export interface PacketAnswer {
   kind: TurnKind;
   /** 1-based main question this answer belongs to. */
   mainQuestion: number;
+  /** What the question asked; packet-v2 and older have no field, so read it as behavioral. */
+  questionType?: QuestionType;
+  /** Subject of a behavioral or situational question. */
+  theme?: QuestionTheme | null;
   question: string;
   transcript: string;
   timedOut: boolean;

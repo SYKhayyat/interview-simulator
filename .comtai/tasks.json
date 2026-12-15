@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 9,
+  "next_id": 19,
   "tasks": [
     {
       "id": 1,
@@ -48,67 +48,190 @@
     },
     {
       "id": 4,
-      "title": "Migration 0009 (stories, interviews.competencies) + repository and deletion paths",
+      "title": "merge origin/privacy into wave-1",
       "state": "done",
-      "branch": "tailoring",
-      "location": {
-        "file": "migrations/0009_tailoring.sql"
-      },
+      "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
-      "created": "2026-12-15T11:07:36.594163544Z",
-      "updated": "2026-12-15T11:13:15.330060096Z"
+      "created": "2026-12-15T11:04:24.161271064Z",
+      "updated": "2026-12-15T11:23:52.597861988Z"
     },
     {
       "id": 5,
-      "title": "Core: competency extraction prompt + pure rules, story bank rules",
+      "title": "merge origin/report-evidence into wave-1",
       "state": "done",
-      "branch": "tailoring",
-      "location": {
-        "file": "packages/core/src/competencies.ts"
-      },
+      "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
-      "created": "2026-12-15T11:07:36.608461928Z",
-      "updated": "2026-12-15T11:13:15.371338588Z"
+      "created": "2026-12-15T11:04:24.180152121Z",
+      "updated": "2026-12-15T11:23:52.638290326Z"
     },
     {
       "id": 6,
-      "title": "Simulator + routes: extraction, story CRUD, save answer as story",
+      "title": "merge origin/drill into wave-1",
       "state": "done",
-      "branch": "tailoring",
-      "location": {
-        "file": "apps/server/src/app.ts"
-      },
+      "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
-      "created": "2026-12-15T11:07:36.623728565Z",
-      "updated": "2026-12-15T11:13:15.408359335Z"
+      "created": "2026-12-15T11:04:24.198835401Z",
+      "updated": "2026-12-15T11:23:52.678326476Z"
     },
     {
       "id": 7,
-      "title": "Tests: failed extraction, posting with instructions, unknown themes, both deletion paths",
+      "title": "merge origin/talk-back into wave-1",
       "state": "done",
-      "branch": "tailoring",
+      "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
-      "created": "2026-12-15T11:07:36.637481263Z",
-      "updated": "2026-12-15T11:13:15.459929608Z"
+      "created": "2026-12-15T11:04:24.219433951Z",
+      "updated": "2026-12-15T11:23:52.713949058Z"
     },
     {
       "id": 8,
-      "title": "After merges: aim plan at competencies, feed vocabulary, report section, story UI",
-      "state": "todo",
-      "branch": "tailoring",
+      "title": "cross-family: self-rating step on a drill's report",
+      "state": "done",
+      "branch": "wave-1",
       "origin": {
         "kind": "manual"
       },
-      "created": "2026-12-15T11:07:36.654080124Z",
-      "updated": "2026-12-15T11:07:36.654080124Z"
+      "created": "2026-12-15T11:04:24.256557013Z",
+      "updated": "2026-12-15T11:25:40.214348801Z"
+    },
+    {
+      "id": 9,
+      "title": "cross-family: self-ratings kept out of the drill comparison",
+      "state": "done",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.276707368Z",
+      "updated": "2026-12-15T11:25:40.271866876Z"
+    },
+    {
+      "id": 10,
+      "title": "cross-family: deletion covers all new data",
+      "state": "done",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.302532930Z",
+      "updated": "2026-12-15T11:25:40.324576809Z"
+    },
+    {
+      "id": 11,
+      "title": "cross-family: privacy page covers what talk-back stores",
+      "state": "done",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.318901589Z",
+      "updated": "2026-12-15T11:25:40.384535230Z"
+    },
+    {
+      "id": 12,
+      "title": "push, post hash on the board, open PR replacing PRs 1-4",
+      "state": "done",
+      "branch": "wave-1",
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:04:24.334131647Z",
+      "updated": "2026-12-15T11:25:40.452982106Z"
+    },
+    {
+      "id": 13,
+      "title": "split report.tsx into component files with no change in behaviour",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "apps/web/src/screens/report.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T03:29:56.417596522Z",
+      "updated": "2026-12-15T03:30:06.722456691Z"
+    },
+    {
+      "id": 14,
+      "title": "show evidence beside every claim in the report, long explanations behind a disclosure",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "apps/web/src/screens/report.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "fb48c9050ea3603eeea11754635d679660cc99c9",
+      "created": "2026-12-15T03:29:56.483416350Z",
+      "updated": "2026-12-15T03:45:40.263802122Z"
+    },
+    {
+      "id": 15,
+      "title": "reword the slow-start fix and rank it below any other measured problem",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "packages/core/src/analyzers.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "222da337039ad23316c32aa43c0680b9a1090065",
+      "created": "2026-12-15T03:29:56.551073957Z",
+      "updated": "2026-12-15T03:45:40.263802122Z"
+    },
+    {
+      "id": 16,
+      "title": "optional 30-second I-am-excited warm-up before interview mode",
+      "state": "done",
+      "branch": "report-evidence",
+      "location": {
+        "file": "apps/web/src/screens/setup.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "0b90f4a8057cf39bb85c9619e80a649deb0b2fc1",
+      "created": "2026-12-15T03:29:56.631635094Z",
+      "updated": "2026-12-15T03:45:40.263802122Z"
+    },
+    {
+      "id": 17,
+      "title": "merge origin/privacy 07b09d6 (opt-out removal) into wave-1 and re-run the check",
+      "state": "done",
+      "branch": "wave-1",
+      "location": {
+        "file": "packages/adapters/src/speech/stt.ts",
+        "line": 20
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T12:03:01.347232804Z",
+      "updated": "2026-12-15T12:08:25.339667594Z"
+    },
+    {
+      "id": 18,
+      "title": "One-way video format (§4.9): setup choice, 30 s countdown, 2-minute take, no follow-ups",
+      "state": "done",
+      "branch": "formats",
+      "location": {
+        "file": "packages/core/src/formats.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T11:32:55.443942969Z",
+      "updated": "2026-12-15T11:32:58.538435058Z"
     }
   ]
 }

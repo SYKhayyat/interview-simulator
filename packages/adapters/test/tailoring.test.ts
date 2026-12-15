@@ -21,13 +21,6 @@ async function user(sim: ReturnType<typeof setup>['sim'], email = 'student@examp
 
 const code = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return e instanceof DomainError ? e.code : String(e); } };
 
-/** An interviewer-free way to reach an answer: one question, one answer. */
-async function answered(sim: ReturnType<typeof setup>['sim'], a: Account) {
-  const started = await sim.start(a, { questions: 1 });
-  const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: ANSWER });
-  return { interview: r.interview, answered: r.answered };
-}
-
 /** A model that replies with exactly this text, and keeps every request it was sent. */
 class FixedLlm implements LlmStrategy {
   readonly provider = 'fixed';
@@ -136,6 +129,22 @@ describe('reading a job posting (extraction)', () => {
     expect(input).toContain(competencies[1]!);
   });
 
+  it('from posting to report: some questions aim at it, and the report says what came of each skill', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { roleTitle, competencies } = await sim.extractCompetencies(a, POSTING);
+    const started = await sim.start(a, { questions: 1, roleTitle, competencies });
+    let turn: { id: string } | null = started.turn;
+    while (turn) turn = (await sim.answer(a, started.interview.id, { turnId: turn.id, text: ANSWER })).next;
+    const report = await sim.report(a, started.interview.id);
+    expect(report.skills!.map((s) => s.name)).toEqual(competencies);
+    expect(report.skills![0]).toMatchObject({ status: 'shown', turnId: started.turn.id });
+    expect(ANSWER).toContain(report.skills![0]!.quote!);
+    expect(report.skills!.slice(1).every((s) => s.status === 'not_asked')).toBe(true);
+    // It is in the saved report, not only in the reply.
+    expect((await sim.report(a, started.interview.id)).skills).toEqual(report.skills);
+  });
+
   it('stops reading postings after a day of them, so one box cannot run up a bill', async () => {
     const { sim } = setup();
     const a = await user(sim);
@@ -167,110 +176,5 @@ describe('rows saved before these columns existed', () => {
     const loaded = await repo.getInterview('old-1');
     expect(loaded).toMatchObject({ id: 'old-1', targetRole: 'Nurse', competencies: null });
     expect((await sim.history(a)).map((i) => i.id)).toContain('old-1');
-  });
-
-  it('a story with unreadable themes reads as none rather than breaking the bank', async () => {
-    const { sim, repo, driver } = setup();
-    const a = await user(sim);
-    await driver.run(
-      `INSERT INTO stories (id, owner_id, title, text, themes, created_at, updated_at)
-       VALUES ('s-1', ?, 'Odd row', 'A story stored by an older version.', 'not json', '2026-01-01T10:00:00.000Z', '2026-01-01T10:00:00.000Z')`,
-      [a.id],
-    );
-    expect(await repo.getStory('s-1')).toMatchObject({ id: 's-1', themes: [] });
-    expect(await sim.stories(a)).toHaveLength(1);
-  });
-});
-
-describe('story bank', () => {
-  it('adds, edits and deletes a story, with the title taken from its first words', async () => {
-    const { sim } = setup();
-    const a = await user(sim);
-    const story = await sim.addStory(a, { text: 'We missed a deadline because nobody owned the build. I took it over and fixed it.' });
-    expect(story.title).toBe('We missed a deadline because nobody owned the build');
-    expect(story.sourceInterviewId).toBeNull();
-    expect((await sim.stories(a)).map((s) => s.id)).toEqual([story.id]);
-
-    const edited = await sim.editStory(a, story.id, { title: 'The build nobody owned', text: story.text, themes: ['conflict'] });
-    expect(edited).toMatchObject({ id: story.id, title: 'The build nobody owned', themes: ['conflict'] });
-    expect(edited.createdAt).toBe(story.createdAt);
-
-    await sim.removeStory(a, story.id);
-    expect(await sim.stories(a)).toEqual([]);
-  });
-
-  it('a story filed under more than five themes is cut down, not refused', async () => {
-    const { sim } = setup();
-    const a = await user(sim);
-    const story = await sim.addStory(a, {
-      text: 'One story that could answer almost anything, which is why the list is capped.',
-      themes: ['conflict', 'failure', 'leadership', 'teamwork', 'pressure', 'achievement'],
-    });
-    expect(story.themes).toHaveLength(5);
-    expect(story.themes).not.toContain('achievement');
-  });
-
-  it('keeps a theme the known list does not have', async () => {
-    const { sim } = setup();
-    const a = await user(sim);
-    const story = await sim.addStory(a, { text: 'I taught a night class in statistics for a term.', themes: ['teaching adults', 'conflict'] });
-    expect(story.themes).toEqual(['teaching adults', 'conflict']);
-  });
-
-  it('is the account\'s own: no other account can read, edit or delete it', async () => {
-    const { sim, repo } = setup();
-    const a = await user(sim);
-    const b = await user(sim, 'other@example.edu');
-    const story = await sim.addStory(a, { text: 'A story that belongs to the first account only.' });
-    expect(await sim.stories(b)).toEqual([]);
-    expect(await code(sim.editStory(b, story.id, { text: 'Taken over by someone else entirely.' }))).toBe('not_found');
-    expect(await code(sim.removeStory(b, story.id))).toBe('not_found');
-    // The write itself refuses an id that is not the caller's.
-    expect(await repo.saveStory({ ...story, ownerId: b.id, title: 'Hijacked', updatedAt: story.updatedAt })).toBe(false);
-    expect((await repo.getStory(story.id))!.title).toBe(story.title);
-  });
-
-  it('saves a past answer as a story, with a link to the answer it came from', async () => {
-    const { sim } = setup();
-    const a = await user(sim);
-    const { interview, answered: first } = await answered(sim, a);
-    const story = await sim.saveAnswerAsStory(a, interview.id, first.id, { themes: ['failure'] });
-    expect(story.text).toBe(ANSWER);
-    expect(story).toMatchObject({ sourceInterviewId: interview.id, sourceTurnId: first.id, themes: ['failure'] });
-  });
-
-  it('refuses to save an answer from an interview that is not the caller\'s, or one with no answer', async () => {
-    const { sim } = setup();
-    const a = await user(sim);
-    const b = await user(sim, 'other@example.edu');
-    const { interview, answered: answeredTurn } = await answered(sim, a);
-    expect(await code(sim.saveAnswerAsStory(b, interview.id, answeredTurn.id))).toBe('not_found');
-    expect(await code(sim.saveAnswerAsStory(a, interview.id, 'no-such-turn'))).toBe('not_found');
-  });
-
-  it('deleting an interview for good keeps the story and clears only the link', async () => {
-    const { sim, repo } = setup();
-    const a = await user(sim);
-    const { interview, answered: answeredTurn } = await answered(sim, a);
-    const story = await sim.saveAnswerAsStory(a, interview.id, answeredTurn.id);
-
-    await sim.deletePermanently(a, interview.id);
-    expect(await repo.getInterview(interview.id)).toBeNull();
-    const kept = await repo.getStory(story.id);
-    expect(kept).toMatchObject({ id: story.id, text: ANSWER, sourceInterviewId: null, sourceTurnId: null });
-    expect(await sim.stories(a)).toHaveLength(1);
-  });
-
-  it('erasing the account deletes its stories with everything else (purgeOwner)', async () => {
-    const { sim, repo, driver } = setup();
-    const a = await user(sim);
-    const b = await user(sim, 'other@example.edu');
-    await sim.addStory(a, { text: 'A story for the account that is about to be erased.' });
-    const otherStory = await sim.addStory(b, { text: 'A story of the account that stays behind.' });
-
-    await sim.erase(a);
-    const left = await driver.all<Record<string, unknown>>('SELECT id FROM stories');
-    expect(left.map((r) => r.id)).toEqual([otherStory.id]);
-    expect(await repo.getAccount(a.id)).toBeNull();
   });
 });

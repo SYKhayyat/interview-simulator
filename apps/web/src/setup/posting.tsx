@@ -1,81 +1,90 @@
-// Setup step 1b: paste the job posting you are applying for, and the interview
-// aims its questions at what the posting asks for (§4.6). The posting is read
-// on the server, before Start, and only the competencies come back: the text
-// itself is never stored.
-import { useState } from 'preact/hooks';
+// One closed line under the role on setup: paste a job posting, and some of the
+// questions aim at what it asks for. It is read on the server as soon as it is
+// pasted, and only the skills come back: the text is not saved with the interview (the AI call log has it for 90 days).
+import { useRef, useState } from 'preact/hooks';
 import { type CompetencyExtraction, MAX_POSTING_CHARS, MIN_POSTING_CHARS } from '@isim/core';
 import { api, ApiError } from '../api.ts';
 import { Spinner } from '../components.tsx';
 
-type State = { kind: 'idle' } | { kind: 'reading' } | { kind: 'done' } | { kind: 'error'; message: string };
+const UNREADABLE = 'We could not read this posting. You can still start without it.';
 
 /**
- * `value` is what Start will send: null until something was read, empty
- * competencies when the read failed (the interview then starts without it).
+ * `value` is what Start sends: null until a posting was read. `onReading` tells
+ * setup to hold Start meanwhile, so a pasted posting is never silently left out.
  */
-export function PostingBox(props: { value: CompetencyExtraction | null; onChange: (v: CompetencyExtraction | null) => void }) {
+export function PostingBox(props: {
+  value: CompetencyExtraction | null; reading: boolean;
+  onChange: (v: CompetencyExtraction | null) => void; onReading: (reading: boolean) => void;
+}) {
+  const { value, reading } = props;
   const [open, setOpen] = useState(false);
   const [posting, setPosting] = useState('');
-  const [state, setState] = useState<State>({ kind: 'idle' });
-  const value = props.value;
+  const [problem, setProblem] = useState<string | null>(null);
+  /** The text last sent, so leaving the box does not read it twice. */
+  const sent = useRef('');
+  /** Goes up whenever the text changes: a reply to older text is dropped. */
+  const turn = useRef(0);
 
-  const read = async () => {
-    const text = posting.trim();
+  const edit = (text: string) => {
+    turn.current++;
+    sent.current = '';
+    setPosting(text);
+    setProblem(null);
+    props.onChange(null);
+    props.onReading(false);
+  };
+
+  const read = async (raw: string) => {
+    const text = raw.trim();
+    if (!text || text === sent.current) return;
     if (text.length < MIN_POSTING_CHARS) {
-      setState({ kind: 'error', message: 'Paste the posting first, or leave the box closed and start without it.' });
+      setProblem('That is too short to be a job posting. Paste more of it, or start without it.');
       return;
     }
-    setState({ kind: 'reading' });
+    sent.current = text;
+    const mine = ++turn.current;
+    setProblem(null);
+    props.onReading(true);
+    let out: CompetencyExtraction | null = null;
+    let failed: string | null = null;
     try {
-      const out = await api.readPosting(text);
-      props.onChange(out);
-      setState({ kind: out.competencies.length ? 'done' : 'error', message: out.competencies.length ? '' : 'We could not read this posting. You can still start without it.' });
+      out = await api.readPosting(text);
+      if (!out.competencies.length) failed = UNREADABLE;
     } catch (e) {
-      props.onChange({ roleTitle: null, competencies: [] });
-      setState({ kind: 'error', message: e instanceof ApiError ? e.message : 'We could not read this posting. You can still start without it.' });
+      failed = e instanceof ApiError ? e.message : UNREADABLE;
     }
+    if (mine !== turn.current) return;
+    // A posting that only gave its job title still helps with that.
+    props.onChange(out);
+    setProblem(failed);
+    props.onReading(false);
   };
 
-  const clear = () => {
-    props.onChange(null);
-    setPosting('');
-    setState({ kind: 'idle' });
-  };
-
+  const skills = value?.competencies ?? [];
   return (
     <div class="posting">
-      <button type="button" class="btn btn-link posting-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? '−' : '+'} I am applying for a job: aim the questions at the posting <span class="muted">(optional)</span>
+      <button type="button" class="btn-link posting-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {skills.length ? 'Job posting added' : 'Have a job posting? Paste it'}
       </button>
 
       {open && (
         <div class="posting-body">
-          <label class="field">
-            <span class="muted small">Paste the job posting. We read what it asks for and ask about that. Only those points are kept, not the posting.</span>
-            <textarea rows={6} maxLength={MAX_POSTING_CHARS} value={posting}
-              placeholder="Paste the job description here…"
-              onInput={(e) => { setPosting((e.target as HTMLTextAreaElement).value); if (state.kind !== 'reading') setState({ kind: 'idle' }); }} />
-          </label>
-          <div class="posting-actions">
-            <button type="button" class="btn" disabled={state.kind === 'reading' || !posting.trim()} onClick={() => void read()}>
-              {state.kind === 'reading' ? <><Spinner /> Reading…</> : 'Read the posting'}
-            </button>
-            {(posting || value) && <button type="button" class="btn-link" onClick={clear}>Clear</button>}
-            <span class="muted small">This takes a few seconds. If it fails, start anyway: you lose nothing.</span>
+          <textarea rows={5} maxLength={MAX_POSTING_CHARS} value={posting} aria-label="Job posting"
+            placeholder="Paste the job posting here"
+            onInput={(e) => edit((e.target as HTMLTextAreaElement).value)}
+            onPaste={(e) => { const box = e.currentTarget as HTMLTextAreaElement; setTimeout(() => void read(box.value)); }}
+            onBlur={(e) => void read((e.target as HTMLTextAreaElement).value)} />
+          <div class="small" role="status">
+            {reading ? <><Spinner /> Reading what the job asks for…</>
+              : problem ? problem
+              : skills.length ? (
+                <>
+                  Some of your questions will be about these, and your report will say how each one came through:
+                  <ul class="posting-skills">{skills.map((c) => <li key={c}>{c}</li>)}</ul>
+                </>
+              ) : <span class="muted">Some of your questions will be about what the job asks for.</span>}
           </div>
-
-          {state.kind === 'error' && <p class="muted small" role="status">{state.message}</p>}
-
-          {value && value.competencies.length > 0 && (
-            <div class="posting-aim" role="status">
-              {value.roleTitle && <p class="small"><strong>{value.roleTitle}</strong></p>}
-              <p class="small muted">Your questions will aim at:</p>
-              <ul class="posting-competencies small">
-                {value.competencies.map((c) => <li key={c}>{c}</li>)}
-              </ul>
-              <p class="muted small">Your report will say which of these your answers showed, and which never came up.</p>
-            </div>
-          )}
+          {(posting || value) && <button type="button" class="btn-link small" onClick={() => edit('')}>Remove the posting</button>}
         </div>
       )}
     </div>

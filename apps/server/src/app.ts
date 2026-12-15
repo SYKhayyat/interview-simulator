@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type StoryInput, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -285,8 +285,10 @@ export function createApp(d: AppDeps) {
     return c.json({ ...r, cap: await d.sim.capStatus(me(c)) }, 201);
   });
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));
-  api.get('/history/summary', async (c) => c.json({ points: await d.sim.historySummary(me(c)) }));
+  api.get('/history/summary', async (c) => c.json(await d.sim.historySummary(me(c))));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
+  // The attempts at the question a drill repeats; null when it is not a drill or its source is gone.
+  api.get('/interviews/:id/drill', async (c) => c.json({ comparison: await d.sim.drillComparison(me(c), c.req.param('id')) }));
   api.delete('/interviews/:id', async (c) => { await d.sim.delete(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.delete('/interviews/:id/permanently', async (c) => { await d.sim.deletePermanently(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.post('/interviews/:id/restore', async (c) => { await d.sim.restore(me(c), c.req.param('id')); return c.json({ ok: true }); });
@@ -350,6 +352,16 @@ export function createApp(d: AppDeps) {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });
   });
+  // Talking back to the feedback (§4.2, §4.14): the owner scores themselves, and
+  // may object to a fix or a note. Both are the owner's alone; staff have /team.
+  api.post('/interviews/:id/self-rating', async (c) => {
+    const body = await jsonBody<{ turnId?: unknown; score?: unknown }>(c);
+    return c.json({ grade: await d.sim.selfRate(me(c), c.req.param('id'), body) });
+  });
+  api.post('/interviews/:id/talk-back', async (c) => {
+    const body = await jsonBody<{ target?: unknown; kind?: unknown; comment?: unknown }>(c);
+    return c.json(await d.sim.talkBack(me(c), c.req.param('id'), body));
+  });
   // What the browser works out from a recording — its pitch track and where the
   // microphone lost sound — sent after the answer itself so it adds no wait.
   api.post('/interviews/:id/turns/:turnId/pitch', async (c) => {
@@ -403,7 +415,7 @@ export function createApp(d: AppDeps) {
     return speechResponse(await speech);
   });
 
-  // ---- Job posting and story bank (§4.6, §4.7) ---------------------------------
+  // ---- Job posting ----------------------------------------------------------------
 
   // Reads a pasted posting into competencies, before the interview starts. The
   // posting is not stored: only what was read out of it, with the interview
@@ -413,28 +425,11 @@ export function createApp(d: AppDeps) {
     return c.json(await d.sim.extractCompetencies(me(c), body.posting));
   });
 
-  api.get('/stories', async (c) => c.json({ stories: await d.sim.stories(me(c)) }));
-  api.post('/stories', async (c) => {
-    const body = await jsonBody<StoryInput>(c);
-    return c.json({ story: await d.sim.addStory(me(c), body) }, 201);
-  });
-  api.put('/stories/:id', async (c) => {
-    const body = await jsonBody<StoryInput>(c);
-    return c.json({ story: await d.sim.editStory(me(c), c.req.param('id'), body) });
-  });
-  api.delete('/stories/:id', async (c) => {
-    await d.sim.removeStory(me(c), c.req.param('id'));
-    return c.json({ ok: true });
-  });
-  // Saves one answer of a past interview into the story bank. The body is optional.
-  api.post('/interviews/:id/turns/:turnId/story', async (c) => {
-    const body = await c.req.json<StoryInput>().catch((): StoryInput => ({}));
-    return c.json({ story: await d.sim.saveAnswerAsStory(me(c), c.req.param('id'), c.req.param('turnId'), body) }, 201);
-  });
-
   // ---- Team -------------------------------------------------------------------
 
   api.get('/team/interviews', async (c) => c.json({ rows: await d.sim.teamList(me(c)) }));
+  // Read-only: what people said about their own reports (talk-back).
+  api.get('/team/user-feedback', async (c) => c.json({ grades: await d.sim.userFeedback(me(c)) }));
   api.get('/team/summary', async (c) => c.json(await d.sim.teamSummary(me(c))));
   api.get('/team/export', async (c) => {
     const lines = d.sim.exportLines(me(c)); // throws forbidden before streaming starts

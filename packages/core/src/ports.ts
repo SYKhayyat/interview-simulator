@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, Role, Story, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, QuestionTheme, Report, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -115,8 +115,8 @@ export interface CompetencyExtraction {
 }
 
 /**
- * Reads a job posting into competencies before the interview starts, so the
- * questions can aim at them. Optional: without it, setup just skips the box.
+ * Reads a job posting into skills before the interview starts, so some
+ * questions can aim at them. Optional: without it, no posting can be read.
  */
 export interface CompetencyExtractor {
   readonly id: string;
@@ -133,7 +133,8 @@ export interface InterviewContext {
 }
 
 export type NextTurn =
-  | { kind: 'question' | 'follow_up'; text: string }
+  | { kind: 'question' | 'follow_up'; text: string; theme?: QuestionTheme | null }
+  | { kind: 'closing'; text: string }
   | { kind: 'end' };
 
 /** Decides and words what the interviewer says next. */
@@ -141,6 +142,8 @@ export interface InterviewerStrategy {
   readonly id: string;
   readonly promptVersion: string;
   next(ctx: InterviewContext): Promise<NextTurn>;
+  /** Answers what the candidate asked in the closing turn (the last of `turns`), and says goodbye. */
+  reply(ctx: InterviewContext): Promise<string>;
 }
 
 export interface AnalyzerInput {
@@ -156,7 +159,7 @@ export interface AnalyzerInput {
   onToken?: (text: string) => void;
 }
 
-export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'promptVersion' | 'model'> & {
+export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'skills' | 'promptVersion' | 'model'> & {
   /** Optional 1–5 quality judgement per answered turn id; saved as grades. */
   quality?: Record<string, number>;
   /** What was sent to the model. */
@@ -252,6 +255,12 @@ export interface Repository {
   createInterview(i: Interview, cap: CapGuard | null): Promise<boolean>;
   getInterview(id: string): Promise<Interview | null>;
   listInterviews(f: InterviewFilter): Promise<Interview[]>;
+  /**
+   * The drills of one question (its owner's, not hidden), oldest first, without
+   * the source interview itself. A drill of a drill stores the original, so one
+   * call finds every later attempt.
+   */
+  listDrills(sourceInterviewId: string, turnId: string, ownerId: string): Promise<Interview[]>;
   /** How many interviews match the filter, ignoring limit/offset (for accurate counts at scale). */
   countInterviews(f: InterviewFilter): Promise<number>;
   /**
@@ -280,6 +289,8 @@ export interface Repository {
   answerTurn(turnId: string, answer: Answer): Promise<boolean>;
   /** Replaces the answer of a turn already answered (e.g. to add its pitch track). False = it is not answered. */
   updateAnswer(turnId: string, answer: Answer): Promise<boolean>;
+  /** Saves what the interviewer answered in the closing turn. */
+  setReply(turnId: string, reply: string): Promise<void>;
   listTurns(interviewId: string): Promise<Turn[]>;
   /** Turns and reports of many interviews in two queries (per chunk). */
   turnsAndReports(ids: string[]): Promise<Map<string, { turns: Turn[]; reports: Report[] }>>;
@@ -287,18 +298,12 @@ export interface Repository {
   saveReport(r: Report): Promise<void>;
   listReports(interviewId: string): Promise<Report[]>;
 
-  /** The account's story bank, most recently changed first. */
-  listStories(ownerId: string): Promise<Story[]>;
-  getStory(id: string): Promise<Story | null>;
-  /** Inserts a story or updates one; false = that id belongs to another account. */
-  saveStory(s: Story): Promise<boolean>;
-  /** Deletes one story of this owner. False = not there, or not theirs. */
-  deleteStory(id: string, ownerId: string): Promise<boolean>;
-
   saveGrade(g: Grade): Promise<void>;
   /** Many grades in one round trip. */
   saveGrades(gs: Grade[]): Promise<void>;
   listGrades(interviewId: string): Promise<Grade[]>;
+  /** Every user self-rating and disagreement, and the replies to them, for the read-only staff views (talk-back). */
+  listUserGrades(): Promise<Grade[]>;
   /** For the team view: each interview's latest usefulness rating by its owner. */
   latestRatings(): Promise<Map<string, number>>;
 

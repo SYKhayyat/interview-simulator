@@ -5,7 +5,7 @@
 // is the answer (docs/AUDIT.md §1): the write is the check.
 import type {
   Account, AiCall, Answer, CapGuard, DevSettings, EvalRun, FinishInterview, Grade, Interview, InterviewFilter, Report, Repository,
-  Story, TraceEvent, TraceParts, Turn,
+  TraceEvent, TraceParts, Turn,
 } from '@isim/core';
 
 export type SqlValue = string | number | null;
@@ -29,7 +29,6 @@ const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
 const json = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 /** A JSON column holding a list of strings; anything else reads as empty, never as a crash. */
 const stringList = (v: unknown): string[] => {
-  if (v === null || v === undefined) return [];
   try {
     const parsed: unknown = JSON.parse(String(v));
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
@@ -43,24 +42,22 @@ const toAccount = (r: Row): Account => ({
 
 const toInterview = (r: Row): Interview => ({
   id: String(r.id), ownerId: String(r.owner_id), targetRole: s(r.target_role),
-  mode: r.mode as Interview['mode'], questions: Number(r.questions),
+  mode: r.mode as Interview['mode'],
+  // Written before formats existed: those were all standard interviews.
+  format: (s(r.format) as Interview['format']) ?? 'standard', questions: Number(r.questions), mix: r.mix ? json(r.mix) : null,
+  // Null, not an empty list: "no posting was given" is not "a posting said nothing".
+  competencies: r.competencies ? stringList(r.competencies) : null,
   status: r.status as Interview['status'], startedAt: String(r.started_at), endedAt: s(r.ended_at),
   lastActivityAt: String(r.last_activity_at), deletedByUser: Number(r.deleted_by_user) === 1,
   failureReason: s(r.failure_reason), strategies: json(r.strategies),
-  // Null, not an empty list: "no posting was given" is not "a posting said nothing".
-  competencies: r.competencies ? stringList(r.competencies) : null,
+  drillInterviewId: s(r.drill_interview_id), drillTurnId: s(r.drill_turn_id),
 });
 
 const toTurn = (r: Row): Turn => ({
   id: String(r.id), interviewId: String(r.interview_id), index: Number(r.idx), kind: r.kind as Turn['kind'],
-  mainIndex: Number(r.main_index), prompt: String(r.prompt), askedAt: String(r.asked_at),
-  answer: r.answer ? json(r.answer) : null,
-});
-
-const toStory = (r: Row): Story => ({
-  id: String(r.id), ownerId: String(r.owner_id), title: String(r.title), text: String(r.text),
-  themes: stringList(r.themes), sourceInterviewId: s(r.source_interview_id), sourceTurnId: s(r.source_turn_id),
-  createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+  mainIndex: Number(r.main_index), type: (r.question_type as Turn['type']) ?? null, theme: (r.theme as Turn['theme']) ?? null,
+  prompt: String(r.prompt), askedAt: String(r.asked_at),
+  answer: r.answer ? json(r.answer) : null, reply: s(r.reply),
 });
 
 const toEvalRun = (r: Row): EvalRun => ({
@@ -82,9 +79,12 @@ const toEvent = (r: Row): TraceEvent => ({
   data: json<Record<string, unknown>>(r.data),
 });
 
-const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, competencies';
+// Columns are appended in merge order (drill, then the interview formats), so old rows and
+// every branch's own additions stay in the same order.
+const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, drill_interview_id, drill_turn_id, format, mix, competencies';
 const interviewValues = (i: Interview): SqlValue[] => [
   i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
+  i.drillInterviewId ?? null, i.drillTurnId ?? null, i.format, i.mix ? JSON.stringify(i.mix) : null,
   i.competencies?.length ? JSON.stringify(i.competencies) : null,
 ];
 /** A day's total carried over from interviews deleted for good (see deleteInterview). Params: key, day start. */
@@ -167,7 +167,7 @@ export class SqlRepository implements Repository {
 
   async createInterview(i: Interview, cap: CapGuard | null) {
     if (!cap) {
-      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(14)})`, interviewValues(i));
+      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(18)})`, interviewValues(i));
       return true;
     }
     // Count and insert in one statement, so parallel starts cannot all see room.
@@ -175,7 +175,7 @@ export class SqlRepository implements Repository {
     // Same window as questionsUsed (AUDIT-REFRESH §7): an idle in-progress interview
     // counts only the questions it actually asked, so the UI's `remaining` matches.
     const { changes } = await this.db.run(
-      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(14)}
+      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(18)}
        WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN i.questions ELSE ${ASKED} END), 0)
               FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed')
              + ${CARRIED} + ? <= ?`,
@@ -227,6 +227,13 @@ export class SqlRepository implements Repository {
     params.push(f.limit ?? 1000, f.offset ?? 0);
     return (await this.db.all(sql, params)).map(toInterview);
   }
+  async listDrills(sourceInterviewId: string, turnId: string, ownerId: string) {
+    return (await this.db.all(
+      `SELECT * FROM interviews WHERE owner_id = ? AND drill_interview_id = ? AND drill_turn_id = ? AND deleted_by_user = 0
+       ORDER BY started_at, id`,
+      [ownerId, sourceInterviewId, turnId],
+    )).map(toInterview);
+  }
   async countInterviews(f: InterviewFilter) {
     const { where, params } = this.interviewWhere(f);
     const sql = `SELECT COUNT(*) AS n FROM interviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
@@ -246,16 +253,19 @@ export class SqlRepository implements Repository {
 
   async addTurn(t: Turn) {
     const { changes } = await this.db.run(
-      `INSERT INTO turns (id, interview_id, idx, kind, main_index, prompt, asked_at, answer) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      `INSERT INTO turns (id, interview_id, idx, kind, main_index, question_type, theme, prompt, asked_at, answer) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM interviews WHERE id = ? AND status = 'in_progress')
        ON CONFLICT DO NOTHING`,
-      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null, t.interviewId],
+      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.type ?? null, t.theme ?? null, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null, t.interviewId],
     );
     return changes === 1;
   }
   async answerTurn(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NULL', [JSON.stringify(answer), turnId]);
     return changes === 1;
+  }
+  async setReply(turnId: string, reply: string) {
+    await this.db.run('UPDATE turns SET reply = ? WHERE id = ?', [reply, turnId]);
   }
   async updateAnswer(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NOT NULL', [JSON.stringify(answer), turnId]);
@@ -288,31 +298,6 @@ export class SqlRepository implements Repository {
     return (await this.db.all('SELECT body FROM reports WHERE interview_id = ? ORDER BY created_at', [interviewId])).map((r) => json<Report>(r.body));
   }
 
-  async listStories(ownerId: string) {
-    return (await this.db.all('SELECT * FROM stories WHERE owner_id = ? ORDER BY updated_at DESC, id DESC', [ownerId])).map(toStory);
-  }
-  async getStory(id: string) {
-    const [r] = await this.db.all('SELECT * FROM stories WHERE id = ?', [id]);
-    return r ? toStory(r) : null;
-  }
-  async saveStory(st: Story) {
-    // The WHERE on the update makes the write itself the ownership check: an id
-    // that belongs to another account changes no row and is reported as refused.
-    const { changes } = await this.db.run(
-      `INSERT INTO stories (id, owner_id, title, text, themes, source_interview_id, source_turn_id, created_at, updated_at)
-       VALUES (${marks(9)})
-       ON CONFLICT(id) DO UPDATE SET title = excluded.title, text = excluded.text, themes = excluded.themes,
-         source_interview_id = excluded.source_interview_id, source_turn_id = excluded.source_turn_id, updated_at = excluded.updated_at
-       WHERE stories.owner_id = excluded.owner_id`,
-      [st.id, st.ownerId, st.title, st.text, JSON.stringify(st.themes), st.sourceInterviewId, st.sourceTurnId, st.createdAt, st.updatedAt],
-    );
-    return changes === 1;
-  }
-  async deleteStory(id: string, ownerId: string) {
-    const { changes } = await this.db.run('DELETE FROM stories WHERE id = ? AND owner_id = ?', [id, ownerId]);
-    return changes === 1;
-  }
-
   async saveGrade(g: Grade) {
     const st = gradeStatement(g);
     await this.db.run(st.sql, st.params);
@@ -328,6 +313,15 @@ export class SqlRepository implements Repository {
   }
   async listGrades(interviewId: string) {
     return (await this.db.all('SELECT * FROM grades WHERE interview_id = ? ORDER BY created_at, rowid', [interviewId])).map(toGrade);
+  }
+  async listUserGrades() {
+    // Only the user's own scores and objections, plus the replies written to them;
+    // the team and eval screens show these read-only (talk-back).
+    const rows = await this.db.all(
+      `SELECT * FROM grades WHERE (source = 'user' AND metric IN ('self_score', 'disagreement'))
+         OR (source = 'ai' AND metric = 'reply') ORDER BY created_at, rowid`,
+    );
+    return rows.map(toGrade);
   }
 
   async saveAiCall(c: AiCall) {
@@ -423,26 +417,31 @@ export class SqlRepository implements Repository {
         " AND started_at >= ? AND status != 'failed'", [daySinceIso, id, id, daySinceIso]),
       carry('spent', "(SELECT CAST(ROUND(COALESCE(SUM(cost_usd), 0) * 1000000) AS INTEGER) FROM ai_calls WHERE interview_id = ? AND created_at >= ? AND step != 'eval')",
         '', [daySinceIso, id, daySinceIso, id]),
-      // A saved story outlives the interview it came from; only the link to that answer goes.
-      { sql: 'UPDATE stories SET source_interview_id = NULL, source_turn_id = NULL WHERE source_interview_id = ?', params: [id] },
       ...['turns', 'reports', 'grades', 'ai_calls', 'events', 'eval_runs'].map((t) => ({ sql: `DELETE FROM ${t} WHERE interview_id = ?`, params: [id] })),
       { sql: 'DELETE FROM rate_limits WHERE key = ?', params: [`events:${id}`] },
+      // Reply counts are keyed 'reply:<reportId>'; the reports are gone by now.
+      { sql: "DELETE FROM rate_limits WHERE key LIKE 'reply:%' AND key NOT IN (SELECT 'reply:' || id FROM reports)", params: [] },
       { sql: 'DELETE FROM interviews WHERE id = ?', params: [id] },
     ]);
   }
 
   async purgeOwner(ownerId: string) {
+    // Counters that are keyed on the rows about to go are cleared first: a rule
+    // that names the reports or the interviews no longer matches once they are
+    // deleted. 'events:<interviewId>' comes from events, 'reply:<reportId>' from
+    // talk-back's reply cap, and the rest are keyed on the account itself.
     await this.db.batch([
+      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
+      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'reply:' || id FROM reports WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?))", params: [ownerId] },
+      { sql: 'DELETE FROM rate_limits WHERE key IN (?, ?, ?, ?)', params: [`deleted:${ownerId}`, `spent:${ownerId}`, `report:${ownerId}`, `tts:${ownerId}`] },
+      // A claim names the account that held it ('turn:<turnId>').
+      { sql: 'DELETE FROM claims WHERE owner = ?', params: [ownerId] },
       { sql: 'DELETE FROM turns WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM reports WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM grades WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM ai_calls WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM events WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM eval_runs WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
-      // Event counters are keyed 'events:<interviewId>'; clear them before the interviews are gone.
-      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
-      { sql: 'DELETE FROM rate_limits WHERE key IN (?, ?)', params: [`deleted:${ownerId}`, `spent:${ownerId}`] },
-      { sql: 'DELETE FROM stories WHERE owner_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM interviews WHERE owner_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM sessions WHERE account_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM dev_sessions WHERE token NOT IN (SELECT token FROM sessions)' },

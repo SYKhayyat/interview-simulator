@@ -10,7 +10,9 @@ Built for MCON 368. [docs/DECISIONS.md](docs/DECISIONS.md) lists where the app d
 
 - **Voice interview.** The interviewer speaks (browser speech by default, or a Deepgram Aura or OpenAI voice; if that fails, the browser voice takes over). You answer by voice, with a live mic level. An answer stops at 10 minutes, with a warning first.
 - **Real follow-ups.** You pick Short (3 main questions), Standard (5) or your own number up to 10, and each one can get a follow-up based on what you actually said.
-- **Two modes.** *Practice* shows each question and lets you skip the reading, pause your answer, and hide the timer or the live transcript. *Interview* is like real life: you only hear the question (and can ask to hear it once more), with no pause, skip, timer or transcript.
+- **Three kinds of interview.** *Practice* shows each question and lets you skip the reading, pause your answer, and see a timer and a live transcript, with a 30-second warm-up first; each of these can be turned off before you start. *Interview* is like real life: you only hear the question (and can ask to hear it once more), with no pause, skip, timer or transcript.
+  *One-way video style*: the question is shown and read out, 30 seconds to think, then one take of up to two minutes, with no follow-ups and no second try. It is audio only, and says so: the point is knowing the format before you meet it.
+- **Kinds of questions.** The app picks them for you, or with 3 or more questions you can tick your own, in either mode: about you, why this role, your experience (always included), what would you do, and your own questions at the end, which the interviewer answers out loud.
 - **Grounded report.** Every quote in the report is checked against the transcript. Measures such as word count, filler rate and rambling come from rules, so they stay the same from one run to the next. The LLM writes the coaching.
 - **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and either hide an interview from your history or delete it permanently.
 - **Daily cap.** Each person gets a limited number of main questions per day (10 by default), counted in a fixed time zone. Follow-ups are free, ending early only costs the questions that were asked, and an unfinished interview holds its questions.
@@ -75,6 +77,7 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `TTS_PROVIDER` | `browser` | `browser` (free, in the page), `deepgram` (Aura-2, about $0.03 per 1,000 characters), `openai`, `mock` |
 | `TTS_MODEL`, `TTS_VOICE` | provider default | for `deepgram`, `TTS_VOICE` is an Aura-2 voice: `athena` (default), `pluto`, `vesta`, `odysseus`, `hyperion`, `harmonia`, … |
 | `VOCABULARY` | `llm` | `llm` asks the model for words likely in the target role and gives them to the transcriber so it spells them right (Deepgram charges about $0.0013 per minute extra); `off` |
+| `EXTRACTOR` | `llm` | `llm` reads a pasted job posting for the skills it asks for (one short call, at most 20 a day per person); `off` |
 | `INTERVIEWER` | `llm` | `llm` or `scripted` |
 | `ANALYZER` | `hybrid` | `hybrid` (rules + LLM coaching) or `rules` (no LLM) |
 | `DAILY_QUESTIONS` | `10` | main questions per person per day |
