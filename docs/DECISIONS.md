@@ -51,6 +51,12 @@ The limit is enforced in the browser; the server enforces the upload size.
   answer), and the report then blamed them for a slow start and a cut-off
   sentence. Nothing plays while we record, so there is no echo to cancel.
   Levels are evened out after recording, for playback and pitch.
+- **The sound wave is the interviewer's voice and nothing else.** It is drawn while
+  a question is being spoken or read again, and never while the answer records.
+  The page does not meter the microphone, so a wave during listening would be an
+  animation about nothing — and it would contradict the line telling people that
+  silences are fine. The wait for the next question is filled by the recorded
+  "Hmm"/"Mm-hmm" clips instead, which are the interviewer's voice too.
 - **Lost audio is caught, not blamed.** The browser marks stretches where the
   microphone sent no sound (most samples exactly zero for 0.4 s or more) and
   sends them with the answer. The candidate is told right away; measures skip

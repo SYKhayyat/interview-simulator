@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 4,
+  "next_id": 5,
   "tasks": [
     {
       "id": 1,
@@ -45,6 +45,21 @@
       },
       "created": "2026-12-15T02:45:04.113097025Z",
       "updated": "2026-12-15T02:45:04.113097025Z"
+    },
+    {
+      "id": 4,
+      "title": "The sound wave shows only while the interviewer's voice is playing",
+      "state": "doing",
+      "branch": "wave-voice",
+      "location": {
+        "file": "apps/web/src/screens/live.tsx",
+        "line": 144
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T12:12:18.365758821Z",
+      "updated": "2026-12-15T13:24:25.367092177Z"
     }
   ]
 }

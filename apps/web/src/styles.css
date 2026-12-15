@@ -226,7 +226,7 @@ textarea { resize: vertical; margin-top: .75rem; }
 .timer { font-variant-numeric: tabular-nums; font-weight: 600; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: .2rem .75rem; }
 .timer-warn { color: var(--amber); border-color: #fbbf24; background: var(--amber-l); }
 .live-card { padding: 2rem 1.75rem; border-radius: 20px; box-shadow: var(--shadow-lg); text-align: center; }
-.live-card .question { text-align: center; }
+.live-card .question { text-align: center; margin-bottom: 1rem; }
 .live-card .transcript-box { text-align: left; }
 .live-card .wave { height: 72px; }
 .progress-dots { display: inline-flex; gap: 5px; align-items: center; margin-left: .5rem; vertical-align: middle; }

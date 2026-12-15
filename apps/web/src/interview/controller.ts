@@ -42,6 +42,12 @@ export interface InterviewState {
   repeatUsed: boolean;
   /** Whether the question's text is on screen. */
   showQuestion: boolean;
+  /**
+   * Whether the interviewer's voice is audible right now: the question being asked,
+   * or the one being read again. The sound wave is this and nothing else — the mic
+   * is not heard by the page, and waiting for an answer is not a sound.
+   */
+  voicePlaying: boolean;
 }
 
 /** Said when the microphone went silent for a second or more of the last answer. */
@@ -79,6 +85,8 @@ export class InterviewController {
   private readonly fillers = new Fillers();
   /** Set while the wait for the next question is still running. */
   private longWait: ReturnType<typeof setTimeout> | null = null;
+  /** The voice did not play for the current turn: the wave stays quiet with it. */
+  private voiceFailed = false;
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
   private pausePing: ReturnType<typeof setInterval> | null = null;
@@ -95,6 +103,7 @@ export class InterviewController {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice',
+      voicePlaying: false,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
@@ -108,6 +117,8 @@ export class InterviewController {
   private set(patch: Partial<InterviewState>): void {
     if (this.disposed) return;
     this.state = { ...this.state, ...patch };
+    // Derived on every change, so no state has to be told about the voice twice.
+    this.state.voicePlaying = !this.voiceFailed && (this.state.phase === 'speaking' || this.state.repeating);
     for (const l of this.listeners) l(this.state);
   }
 
@@ -126,6 +137,7 @@ export class InterviewController {
   async ask(): Promise<void> {
     const { turn } = this.state;
     this.hush();
+    this.voiceFailed = false;
     this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
@@ -139,7 +151,10 @@ export class InterviewController {
 
   /** Interview mode hides the question, but one that could not be read aloud has to be seen. */
   private showUnspoken(): void {
+    this.voiceFailed = true;
+    // The set() is what recomputes voicePlaying, so it runs even when the text is already up.
     if (!this.state.showQuestion) this.set({ showQuestion: true, notice: 'The voice did not work, so here is the question in writing.' });
+    else this.set({});
   }
 
   /** Put the answer on hold (practice mode). */
@@ -176,6 +191,7 @@ export class InterviewController {
     if (this.practice || phase !== 'listening' || repeatUsed) return;
     this.hush();
     this.recorder.pause();
+    this.voiceFailed = false;
     this.set({ repeating: true, repeatUsed: true });
     this.event('question_repeated');
     const { ok } = await this.speakQuestion();

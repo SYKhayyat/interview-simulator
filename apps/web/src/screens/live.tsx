@@ -141,7 +141,10 @@ export function Live(props: { id: string }) {
           {speaker}
         </div>
         {s.showQuestion && <p class="question">{s.turn.prompt}</p>}
-        <Wave active={s.phase === 'speaking' || (s.phase === 'listening' && !s.paused)} bars={32} />
+        {/* The wave follows the interviewer's voice only. While the mic is listening there
+            is nothing to draw: the wait for the candidate is not a sound, and a wave
+            dancing through it says the opposite of the "silences are fine" line below. */}
+        {s.voicePlaying && <Wave active bars={32} />}
 
         {practice && s.phase === 'speaking' && (
           <button class="btn-link small" onClick={() => ctl.skipSpeaking()}>Skip reading — I've read the question</button>

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   lost: [] as { startMs: number; endMs: number }[],
-  answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
+  answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(), speak: vi.fn(),
 }));
 
 vi.mock('../src/api.ts', () => {
@@ -13,7 +13,7 @@ vi.mock('../src/api.ts', () => {
 });
 vi.mock('../src/lib/media.ts', () => ({
   decodeRecording: async () => ({}), lostAudioOf: () => h.lost, pitchOf: () => 'pitch',
-  microphone: async () => ({}), speak: async () => ({ ok: true }), stopSpeaking: () => {},
+  microphone: async () => ({}), speak: h.speak, stopSpeaking: () => {},
   MicError: class extends Error {},
   LiveTranscript: class { start() { return false; } stop() {} },
   Recorder: class { elapsedMs = 1000; start() {} pause() {} resume() {} cancel() {} async stop() { return { blob: new Blob(['x']), ms: 1000 }; } },
@@ -34,8 +34,9 @@ describe('InterviewController', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     h.lost = [];
-    for (const f of [h.answer, h.view, h.numbers, h.event]) f.mockReset();
+    for (const f of [h.answer, h.view, h.numbers, h.event, h.speak]) f.mockReset();
     h.numbers.mockResolvedValue(true);
+    h.speak.mockResolvedValue({ ok: true });
   });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -76,6 +77,42 @@ describe('InterviewController', () => {
     await flush();
     expect(c.state.turn.id).toBe('t2');
     expect(c.state.notice).toBeNull();
+    c.dispose();
+  });
+
+  // The sound wave is the interviewer's voice and nothing else. While the answer is being
+  // recorded there is no voice, and no wave: waiting for someone to speak is not a sound.
+  it('has the voice playing while the question is being asked, not while it listens', async () => {
+    const c = make();
+    await c.ask();
+    expect(c.state.phase).toBe('listening');
+    expect(c.state.voicePlaying).toBe(false);
+    c.dispose();
+  });
+
+  it('has no voice playing when the question could not be read aloud', async () => {
+    h.speak.mockResolvedValue({ ok: false });
+    const c = make();
+    const asked = c.ask();
+    expect(c.state.voicePlaying).toBe(true); // asked, and the voice was still to come
+    await asked;
+    expect(c.state.showQuestion).toBe(true);
+    expect(c.state.voicePlaying).toBe(false);
+    c.dispose();
+  });
+
+  it('lets the next question use the voice again after one that could not play', async () => {
+    h.speak.mockResolvedValueOnce({ ok: false });
+    h.answer.mockResolvedValue({ interview, next: turn('t2') });
+    const c = make();
+    await c.ask();
+    await c.done();
+    await flush();
+    expect(c.state.turn.id).toBe('t2');
+    expect(c.state.voicePlaying).toBe(false);
+    h.speak.mockResolvedValue({ ok: false });
+    await c.repeat();
+    expect(c.state.voicePlaying).toBe(false);
     c.dispose();
   });
 
