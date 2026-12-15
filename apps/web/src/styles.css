@@ -112,6 +112,7 @@ textarea { resize: vertical; margin-top: .75rem; }
 .pill { display: inline-block; padding: .35rem .9rem; border: 1px solid var(--blue); background: var(--blue-xl); color: var(--blue-d); border-radius: 999px; font-weight: 500; }
 .choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .choice-row-3 { grid-template-columns: repeat(3, 1fr); }
+.choice-row-styles { grid-template-columns: repeat(3, 1fr); }
 .choice {
   position: relative; display: flex; flex-direction: column; gap: .15rem; border: 1.5px solid var(--line); border-radius: 14px;
   padding: 1rem 1.1rem; cursor: pointer; background: #fff; transition: border-color .15s, box-shadow .15s, background .15s;
@@ -125,12 +126,25 @@ textarea { resize: vertical; margin-top: .75rem; }
 }
 .choice:focus-within { outline: 3px solid #93c5fd; }
 .choice:has(input:disabled) { opacity: .5; cursor: not-allowed; }
-.choice-icon { font-size: 1.4rem; line-height: 1; margin-bottom: .35rem; }
 .choice-title { font-weight: 700; font-size: 1.02rem; }
 .choice-sub { color: var(--ink-2); font-size: .92rem; }
 
-.choice-points { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--ink-2); }
-.choice-points li { margin: .15rem 0; }
+.kinds { display: grid; gap: .5rem; margin-bottom: .6rem; }
+.kind { display: flex; align-items: flex-start; gap: .7rem; border: 1.5px solid var(--line); border-radius: 12px; padding: .6rem .9rem; cursor: pointer; }
+.kind-on { border-color: var(--blue); background: var(--blue-xl); }
+.kind input { margin-top: .3rem; }
+.kind strong, .kind .small { display: block; }
+.kind:has(input:disabled) { cursor: default; }
+.kind:not(.kind-on):has(input:disabled) { opacity: .5; }
+.options { border: 1.5px solid var(--line); border-radius: 14px; }
+.option + .option { border-top: 1px solid var(--line); }
+.option > summary { display: flex; align-items: baseline; gap: .6rem; padding: .8rem 1.1rem; cursor: pointer; list-style: none; }
+.option > summary::-webkit-details-marker { display: none; }
+.option > summary::before { content: '▸'; color: var(--ink-2); transition: transform .15s; }
+.option[open] > summary::before { transform: rotate(90deg); }
+.option-name { font-weight: 650; }
+.option-value { margin-left: auto; text-align: right; color: var(--ink-2); font-size: .92rem; }
+.option-body { padding: 0 1.1rem 1rem; }
 .stepper { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 .stepper .btn { width: 44px; padding: 0; font-size: 1.25rem; }
 .stepper output { min-width: 2ch; text-align: center; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -184,11 +198,9 @@ textarea { resize: vertical; margin-top: .75rem; }
 
 /* ---- Notice ---- */
 .notice-head { display: flex; align-items: center; gap: .85rem; margin-bottom: .75rem; }
-.icon-badge { flex: none; display: inline-flex; width: 44px; height: 44px; border-radius: 14px; align-items: center; justify-content: center; background: var(--blue-xl); font-size: 1.35rem; }
 .notice-head h1 { margin: 0; }
 .notice-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: .6rem; }
-.notice-list li { display: flex; gap: .75rem; align-items: flex-start; padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: #fbfcfe; }
-.notice-list .ni { flex: none; font-size: 1.15rem; line-height: 1.4; }
+.notice-list li { padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: #fbfcfe; }
 
 /* ---- Steps: Set up → Interview → Report ---- */
 .steps { display: flex; align-items: center; gap: .5rem; list-style: none; padding: 0; margin: 0 0 1.25rem; font-size: .88rem; color: var(--ink-2); flex-wrap: wrap; }
@@ -466,7 +478,6 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .hist-list { display: grid; gap: .6rem; list-style: none; padding: 0; margin: 0 0 1rem; }
 .hist-item { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.15rem; margin: 0; flex-wrap: wrap; }
 .hist-item:hover { border-color: #c7d2fe; }
-.hist-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; background: var(--blue-xl); display: flex; align-items: center; justify-content: center; font-size: 1.15rem; }
 .hist-main { flex: 1 1 14rem; min-width: 0; }
 .hist-title { font-weight: 650; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-meta { margin: 0; font-size: .88rem; color: var(--ink-2); }
@@ -481,7 +492,20 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .more-menu button:hover { background: #f1f5f9; }
 .more-menu .danger { color: var(--red); }
 .empty { text-align: center; padding: 3rem 1.5rem; }
-.empty-icon { font-size: 2.5rem; margin-bottom: .5rem; }
+
+/* ---- Drills: one question, asked again ---- */
+.drill-tag { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 6px; background: var(--blue-xl); color: var(--blue); border: 1px solid #bfdbfe; font-size: .72rem; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
+.answer-again { display: inline-flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.drill-compare .drill-question { font-weight: 600; margin: .1rem 0 .75rem; }
+.drill-table { width: 100%; border-collapse: collapse; margin: .5rem 0 .75rem; font-size: .92rem; }
+.drill-table th, .drill-table td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #eef2f7; }
+.drill-table thead th { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.drill-table tbody th { font-weight: 600; }
+.drill-change.drill-better { color: var(--green); }
+.drill-change.drill-worse { color: var(--red); }
+.drill-change.drill-same, .drill-change.drill-neither, .drill-change.drill-unmeasured { color: var(--ink-2); }
+.drill-earlier { margin-top: .5rem; }
+.drill-attempts { margin: .5rem 0 0; padding-left: 1.25rem; display: grid; gap: .25rem; }
 
 /* ---- Help ---- */
 .help-steps { list-style: none; padding: 0; counter-reset: s; display: grid; gap: .75rem; }
@@ -489,6 +513,7 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .help-steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 10px; background: var(--grad); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: .9rem; }
 
 @media (max-width: 760px) {
+  .choice-row-styles { grid-template-columns: 1fr; }
   .landing { grid-template-columns: 1fr; gap: 2rem; }
   .features { grid-template-columns: 1fr; margin-top: 2rem; }
   .preview-card + .preview-card { margin-left: 1.25rem; }
@@ -509,17 +534,87 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .btn, .choice { transition: none; }
 }
 
-/* Print the report cleanly: no chrome, no audio, each answer kept whole. The
-   share panel opens the answer <details> before printing (see share-panel.tsx). */
+/* ---- 8. Formats: the one-way, recorded-video style interview ------------- */
+.oneway-note { border: 1px solid var(--line); border-radius: 12px; background: #f8fafc; padding: .8rem 1rem; margin-top: .75rem; }
+.oneway-note p { margin: .25rem 0; }
+.oneway-note ul { margin: .5rem 0; padding-left: 1.1rem; color: var(--ink-2); }
+.oneway-note li { margin: .15rem 0; }
+.oneway-clock { display: flex; flex-direction: column; align-items: center; gap: .3rem; margin: 1rem auto 0; }
+.oneway-count { font-size: 2.6rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--blue-d); }
+.oneway-rec .oneway-count { color: var(--ink); }
+.oneway-count.oneway-low { color: var(--red); }
+.oneway-label { color: var(--ink-2); font-size: .92rem; max-width: 30rem; text-align: center; }
+
+/* ---- Report evidence: the claim's quote and number, in front of it ---- */
+.answer-note { margin: .7rem 0 .4rem; }
+.evidence { display: flex; flex-direction: column; gap: .5rem; margin: .4rem 0 .6rem; }
+.evidence-quote { margin: 0; }
+.evidence-numbers { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem .5rem; margin: 0; padding: 0; }
+.ev { display: flex; align-items: baseline; gap: .3rem; border: 1px solid var(--line); border-radius: 999px; padding: .15rem .65rem; background: #fff; min-width: 0; font-size: .85rem; }
+.ev-flagged { border-color: #fbbf24; background: var(--amber-l); }
+.ev-label { color: var(--ink-2); }
+.ev-value { font-variant-numeric: tabular-nums; }
+.ev-sub { color: var(--ink-2); font-size: .78rem; overflow-wrap: anywhere; }
+.answer-more { margin-top: .75rem; }
+.answer-more > summary { cursor: pointer; color: var(--blue); font-size: .9rem; }
+
+/* ---- Warm-up card before an interview ---- */
+.aids { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .4rem 1rem; }
+.aid { display: flex; align-items: baseline; gap: .5rem; cursor: pointer; font-size: .95rem; }
+.warmup { max-width: 34rem; margin: 0 auto; }
+.warmup-say { font-size: 1.9rem; font-weight: 700; margin: .1rem 0 1rem; color: var(--blue-d); }
+.warmup-clock { display: flex; align-items: center; gap: .75rem; margin: 0 0 1rem; }
+.warmup-bar { flex: 1 1 auto; display: block; height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.warmup-bar > span { display: block; height: 100%; background: var(--grad); transition: width 1s linear; }
+.warmup-left { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 3rem; text-align: right; }
+@media (prefers-reduced-motion: reduce) {
+  .warmup-bar > span { transition: none; }
+}
+
+/* The drill button inside an answer card leaves the card's own spacing alone. */
+.answer-again-row { margin: .5rem 0 .75rem; }
+.fix li .answer-again { margin-left: .5rem; }
+/* Talking back to the feedback (§4.2, §4.14): the self-rating card in front of
+   the report, the two buttons on a fix or a note, and the replies. */
+.self-rating h1 { margin-bottom: .4rem; }
+.self-rating-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 1rem; }
+.self-rating-list li { border-top: 1px solid var(--line); padding-top: .85rem; }
+.self-rating-q { margin: 0 0 .5rem; }
+.quick-rating { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .75rem 0; }
+.quick-rating-picks { display: inline-flex; gap: .25rem; }
+.quick-on { background: var(--blue-l); color: var(--blue-d); font-weight: 700; }
+.self-badge { display: inline-block; margin-left: .5rem; padding: .1rem .55rem; border-radius: 999px; background: var(--blue-l); color: var(--blue-d); font-size: .85rem; font-weight: 600; }
+.self-agree { background: #ecfdf5; color: #065f46; }
+.talk-back { margin-top: .5rem; }
+.talk-back-buttons { display: flex; gap: .5rem; flex-wrap: wrap; }
+.talk-back-buttons .btn { font-size: .85rem; }
+.talk-back-form { margin-top: .5rem; }
+.talk-back-form textarea { width: 100%; margin: .4rem 0; }
+.talk-back-filed { margin: .4rem 0 0; }
+.talk-back-replies { margin-top: .9rem; border-left: 3px solid var(--blue); padding-left: .8rem; }
+.talk-back-replies h3 { margin: 0 0 .3rem; font-size: .95rem; }
+.talk-back-reply + .talk-back-reply { margin-top: .7rem; }
+
+/* ---- Job posting: the box on setup, the skills in the report ---- */
+.posting { margin-top: .4rem; }
+.posting-toggle { font-size: .9rem; }
+.posting-body { display: grid; gap: .5rem; justify-items: start; }
+.posting-body textarea { width: 100%; margin-top: .25rem; }
+.posting-skills { margin: .3rem 0 0; padding-left: 1.1rem; }
+.skills { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .8rem; }
+.skills li { display: grid; gap: .1rem; }
+.skills q { font-style: italic; }
+
+/* ---- Share or print ---- */
+.share-link input { flex: 1; min-width: 12rem; }
+.share-list { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: .4rem; }
+
+/* A printed report: the words, without the controls. The share panel opens every
+   answer before printing. */
 @media print {
-  .topbar, .share-panel, .jump, .audio, .rating, .next-card, .gen-card,
-  .row-actions, .trace, .events, .report-head .btn, .start-bar { display: none !important; }
+  .topbar, .steps, .jump, .share-panel, .rating, .next-card, .gen-card, .trace, .report .btn, .report audio,
+  .hear-it, .answer-again, .answer-again-row, .talk-back, .answer-more { display: none !important; }
   html, body { background: #fff; }
-  .main { padding: 0; margin: 0; }
-  .report { max-width: none; padding: 0; }
-  .card { box-shadow: none; border: 1px solid #bbb; break-inside: avoid; }
-  .answer, .verdict, .fixes, .sample, .aggregate { break-inside: avoid; }
-  a { color: inherit; text-decoration: none; }
-  .report-head h1 { font-size: 1.4rem; }
-  blockquote { background: #f2f2f2; }
+  .card { box-shadow: none; border: 1px solid #bbb; }
+  .fixes li, .tip, blockquote { break-inside: avoid; }
 }

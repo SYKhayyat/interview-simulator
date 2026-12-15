@@ -1,8 +1,8 @@
 // Builds every strategy from plain env vars. The one place that knows which
 // providers exist; Workers, Node, the CLI and the MCP server all call it.
 import {
-  type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy, type JudgeStrategy, LlmJudge, type BuildInfo,
-  LlmInterviewer, type LlmStrategy, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
+  type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, type CompetencyExtractor, HybridAnalyzer, type IdGenerator, type InterviewerStrategy, type JudgeStrategy, LlmJudge, type BuildInfo,
+  LlmCompetencyExtractor, LlmInterviewer, type LlmStrategy, LlmReplier, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
   ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy, type VocabularyStrategy, withFallback,
 } from '@isim/core';
 import { AnthropicLlm, COMPATIBLE_PRESETS, GeminiLlm, OpenAiCompatibleLlm } from './llm/providers.ts';
@@ -101,6 +101,14 @@ export function buildVocabulary(env: Env, llm: LlmStrategy): VocabularyStrategy 
   throw new Error(`Unknown VOCABULARY "${kind}". Use llm or off.`);
 }
 
+/** Reads a pasted job posting into skills. Undefined: the interview starts without them. */
+export function buildExtractor(env: Env, llm: LlmStrategy): CompetencyExtractor | undefined {
+  const kind = (env.EXTRACTOR ?? 'llm').toLowerCase();
+  if (kind === 'off') return undefined;
+  if (kind === 'llm') return new LlmCompetencyExtractor(llm);
+  throw new Error(`Unknown EXTRACTOR "${kind}". Use llm or off.`);
+}
+
 export function emailRoles(env: Env): RolePolicy {
   const list = (v?: string) => new Set((v ?? '').split(/[,\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean));
   const instructors = list(env.INSTRUCTOR_EMAILS), team = list(env.TEAM_EMAILS), admins = list(env.ADMIN_EMAILS);
@@ -156,9 +164,12 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
     ids, clock, aiSink, roles: emailRoles(env),
     interviewer: buildInterviewer(env, llm),
     analyzer: buildAnalyzer(env, reportLlm),
+    // The short reply to an objection reads like the report, so it uses the report model.
+    replier: new LlmReplier(reportLlm),
     stt: buildStt(env, opts.fetch),
     tts: tts && loggedTts(tts, aiSink),
     vocabulary: buildVocabulary(env, llm),
+    extractor: buildExtractor(env, llm),
     config: configFrom(env),
   };
 }

@@ -1,26 +1,29 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, Assignment, Cohort, DevSettings, Grade, Interview, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, CompetencyExtraction, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
+
+import type { DrillComparison } from '@isim/core/drill';
 
 import type { TeamRow } from '@isim/core/team';
 import type { EvalBoard, RerunKind } from '@isim/core/evals';
-import type { CohortProgress, InstructorCohort, NewShare, OpenAssignment, ReviewQueueRow, ShareListing } from '@isim/core';
-import type { EvalReview, EvalRun } from '@isim/core';
+import type { EvalReview, EvalRun, NewShare, ShareListing } from '@isim/core';
 export { isAdmin, isStaff } from '@isim/core/access';
 export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
-export type { Assignment, Cohort, CohortProgress, InstructorCohort, NewShare, OpenAssignment, ReviewQueueRow, ShareListing };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
-export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { Account, AiCall, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { ShareListing };
+export type { QuestionTheme, QuestionType, ThemePoint, ThemeTrend } from '@isim/core';
 
 /** Main questions today: `held` are still to come in an unfinished interview. */
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
 export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
-export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
+export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null; feedback: Grade[] }
+export interface TalkBackResult { grade: Grade; reply: Grade | null; replyFailed: 'cap' | 'budget' | 'model' | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
 
 /** How long a request may take before the client gives up (AUDIT 3.6). */
@@ -70,15 +73,28 @@ export const api = {
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
-  /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole?: string; mode?: InterviewMode; questions?: number; assignmentId?: string }) =>
+  /**
+   * Starts an interview; when the role is the dev password, unlocks dev mode
+   * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md),
+   * and `format` picks the one-way format (docs/plan/8-formats.md).
+   */
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; drillOf?: { interviewId: string; turnId: string }; format?: InterviewFormat; mix?: QuestionType[]; competencies?: string[]; roleTitle?: string | null }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
+  /** The skills and job title in a pasted posting; an empty list when it could not be read. */
+  readPosting: (posting: string) => request<CompetencyExtraction>('POST', '/api/job-posting', { posting }),
+  /** Every attempt at the question a drill repeats; null when it is not a drill or its source is gone. */
+  drillComparison: (id: string) => request<{ comparison: DrillComparison | null }>('GET', `/api/interviews/${encodeURIComponent(id)}/drill`),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
-  historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),
+  historySummary: () => request<HistorySummary>('GET', '/api/history/summary'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),
   remove: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}`),
   deletePermanently: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}/permanently`),
   restore: (id: string) => request<{ ok: true }>('POST', `/api/interviews/${encodeURIComponent(id)}/restore`),
+
+  // Read-only links to a report.
+  createShare: (id: string, days: number) => request<NewShare>('POST', `/api/interviews/${encodeURIComponent(id)}/shares`, { days }),
+  shares: (id: string) => request<{ shares: ShareListing[] }>('GET', `/api/interviews/${encodeURIComponent(id)}/shares`),
+  revokeShare: (shareId: string) => request<{ ok: true }>('DELETE', `/api/shares/${encodeURIComponent(shareId)}`),
 
   /** The recording and the answer itself; what the browser works out from it follows in `answerNumbers`. */
   answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean }) => {
@@ -132,6 +148,12 @@ export const api = {
   },
   rate: (id: string, score: number, comment: string) =>
     request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
+  /** The user's own 1–5 for one answer, asked before our scores are shown (talk-back). */
+  selfRate: (id: string, turnId: string, score: number) =>
+    request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/self-rating`, { turnId, score }),
+  /** "I disagree" or "What do you mean?" on a fix or a note, and the short reply if one comes. */
+  talkBack: (id: string, body: { target: { kind: 'fix'; reportId: string; index: number } | { kind: 'note'; reportId: string; turnId: string }; kind: 'disagree' | 'clarify'; comment?: string }) =>
+    request<TalkBackResult>('POST', `/api/interviews/${encodeURIComponent(id)}/talk-back`, body),
   audioUrl: (id: string, turnId: string) => `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/audio`,
   /** Streamed server speech, for an <audio src>: it starts playing as the first bytes arrive. */
   ttsUrl: (text: string) => `/api/tts?text=${encodeURIComponent(text)}`,
@@ -154,25 +176,9 @@ export const api = {
   grade: (id: string, body: { target: Grade['target']; metric: string; score?: number; comment?: string }) =>
     request<{ grade: Grade }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/grades`, body),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
+  /** Read-only: every self-rating, objection and reply, for the team and eval screens. */
+  userFeedback: () => request<{ grades: Grade[] }>('GET', '/api/team/user-feedback'),
   exportUrl: '/api/team/export',
-
-  // Instructor: cohorts, assignments and the review queue (idea 11).
-  openAssignments: () => request<{ assignments: OpenAssignment[] }>('GET', '/api/assignments/open'),
-  joinCohort: (code: string) => request<{ cohort: Cohort; instructorName: string }>('POST', '/api/cohorts/join', { code }),
-  createCohort: (name: string) => request<{ cohort: Cohort }>('POST', '/api/cohorts', { name }),
-  myCohorts: () => request<{ cohorts: InstructorCohort[] }>('GET', '/api/cohorts'),
-  cohortProgress: (id: string) => request<CohortProgress>('GET', `/api/cohorts/${encodeURIComponent(id)}/progress`),
-  createAssignment: (cohortId: string, body: { targetRole?: string | null; mode?: InterviewMode; questions?: number; dueAt?: string | null }) =>
-    request<{ assignment: Assignment }>('POST', `/api/cohorts/${encodeURIComponent(cohortId)}/assignments`, body),
-  reviewQueue: () => request<{ rows: ReviewQueueRow[] }>('GET', '/api/team/review-queue'),
-  markReviewed: (id: string) => request<{ ok: true }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/review`),
-  unmarkReviewed: (id: string) => request<{ ok: true }>('DELETE', `/api/team/interviews/${encodeURIComponent(id)}/review`),
-
-  // Shareable reports (idea 12): the owner creates a read-only link, lists and revokes them.
-  createShare: (interviewId: string, days?: number) =>
-    request<NewShare>('POST', `/api/interviews/${encodeURIComponent(interviewId)}/shares`, { days }),
-  shares: () => request<{ shares: ShareListing[] }>('GET', '/api/shares'),
-  revokeShare: (id: string) => request<{ ok: true }>('DELETE', `/api/shares/${encodeURIComponent(id)}`),
 
   /**
    * Sends the pitch track of an answer and the stretches its microphone lost,

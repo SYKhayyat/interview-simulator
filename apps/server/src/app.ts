@@ -3,10 +3,10 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewMode, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
-import { renderSharePage } from './share-page.ts';
+import { renderSharePage, renderShareProblem } from './share-page.ts';
 
 export interface AppDeps {
   sim: Simulator;
@@ -30,8 +30,6 @@ const DEV_GUESSES_PER_DAY = 10;
 const SESSION = 'isim_session';
 const STATE = 'isim_oauth_state';
 const SESSION_DAYS = 30;
-/** Views one client IP may make of the public share route per hour. */
-export const SHARE_VIEWS_PER_HOUR = 60;
 
 const STATUS: Record<string, number> = {
   unauthenticated: 401, forbidden: 403, not_found: 404, notice_required: 403, daily_cap: 429,
@@ -51,6 +49,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'permissions-policy': 'microphone=(self)',
   'content-security-policy': CSP,
 };
+
+/** How many times an hour one address may open share links. */
+export const SHARE_VIEWS_PER_HOUR = 60;
 
 /** How long AI call logs and timeline events are kept, in days (AUDIT-REFRESH §2). */
 const RETENTION_DAYS = 90;
@@ -88,10 +89,8 @@ export function createApp(d: AppDeps) {
 
   app.use('*', async (c, next) => {
     await next();
-    // A route may set its own value (the share link needs no-referrer); the rest apply.
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
-      if (!c.res.headers.has(k)) c.header(k, v);
-    }
+    // A route may set its own value (a share link sends no referrer at all).
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!c.res.headers.has(k)) c.header(k, v);
   });
 
   async function startSession(c: Context, identity: Identity) {
@@ -291,8 +290,10 @@ export function createApp(d: AppDeps) {
     return c.json({ ...r, cap: await d.sim.capStatus(me(c)) }, 201);
   });
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));
-  api.get('/history/summary', async (c) => c.json({ points: await d.sim.historySummary(me(c)) }));
+  api.get('/history/summary', async (c) => c.json(await d.sim.historySummary(me(c))));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
+  // The attempts at the question a drill repeats; null when it is not a drill or its source is gone.
+  api.get('/interviews/:id/drill', async (c) => c.json({ comparison: await d.sim.drillComparison(me(c), c.req.param('id')) }));
   api.delete('/interviews/:id', async (c) => { await d.sim.delete(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.delete('/interviews/:id/permanently', async (c) => { await d.sim.deletePermanently(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.post('/interviews/:id/restore', async (c) => { await d.sim.restore(me(c), c.req.param('id')); return c.json({ ok: true }); });
@@ -356,15 +357,16 @@ export function createApp(d: AppDeps) {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });
   });
-
-  // ---- Shareable reports (idea 12): the owner creates, lists and revokes links ----
-
-  api.post('/interviews/:id/shares', async (c) => {
-    const body = await c.req.json<{ days?: number }>().catch(() => ({}) as { days?: number });
-    return c.json(await d.sim.instructor.createShare(me(c), c.req.param('id'), body?.days), 201);
+  // Talking back to the feedback (§4.2, §4.14): the owner scores themselves, and
+  // may object to a fix or a note. Both are the owner's alone; staff have /team.
+  api.post('/interviews/:id/self-rating', async (c) => {
+    const body = await jsonBody<{ turnId?: unknown; score?: unknown }>(c);
+    return c.json({ grade: await d.sim.selfRate(me(c), c.req.param('id'), body) });
   });
-  api.get('/shares', async (c) => c.json({ shares: await d.sim.instructor.listShares(me(c)) }));
-  api.delete('/shares/:id', async (c) => { await d.sim.instructor.revokeShare(me(c), c.req.param('id')); return c.json({ ok: true }); });
+  api.post('/interviews/:id/talk-back', async (c) => {
+    const body = await jsonBody<{ target?: unknown; kind?: unknown; comment?: unknown }>(c);
+    return c.json(await d.sim.talkBack(me(c), c.req.param('id'), body));
+  });
   // What the browser works out from a recording — its pitch track and where the
   // microphone lost sound — sent after the answer itself so it adds no wait.
   api.post('/interviews/:id/turns/:turnId/pitch', async (c) => {
@@ -418,9 +420,21 @@ export function createApp(d: AppDeps) {
     return speechResponse(await speech);
   });
 
+  // ---- Job posting ----------------------------------------------------------------
+
+  // Reads a pasted posting into competencies, before the interview starts. The
+  // posting is not stored: only what was read out of it, with the interview
+  // it shaped (returned to the client and sent back when starting).
+  api.post('/job-posting', async (c) => {
+    const body = await jsonBody<{ posting?: unknown }>(c);
+    return c.json(await d.sim.extractCompetencies(me(c), body.posting));
+  });
+
   // ---- Team -------------------------------------------------------------------
 
   api.get('/team/interviews', async (c) => c.json({ rows: await d.sim.teamList(me(c)) }));
+  // Read-only: what people said about their own reports (talk-back).
+  api.get('/team/user-feedback', async (c) => c.json({ grades: await d.sim.userFeedback(me(c)) }));
   api.get('/team/summary', async (c) => c.json(await d.sim.teamSummary(me(c))));
   api.get('/team/export', async (c) => {
     const lines = d.sim.exportLines(me(c)); // throws forbidden before streaming starts
@@ -443,27 +457,6 @@ export function createApp(d: AppDeps) {
     return c.json({ grade: await d.sim.grade(me(c), c.req.param('id'), body) });
   });
 
-  // ---- Instructor: cohorts, assignments, review queue (idea 11) -----------------
-
-  api.post('/cohorts', async (c) => {
-    const { name } = await jsonBody<{ name?: string }>(c);
-    return c.json({ cohort: await d.sim.instructor.createCohort(me(c), String(name ?? '')) }, 201);
-  });
-  api.post('/cohorts/join', async (c) => {
-    const { code } = await jsonBody<{ code?: string }>(c);
-    return c.json(await d.sim.instructor.joinCohort(me(c), String(code ?? '')));
-  });
-  api.get('/cohorts', async (c) => c.json({ cohorts: await d.sim.instructor.listMyCohorts(me(c)) }));
-  api.get('/cohorts/:id/progress', async (c) => c.json(await d.sim.instructor.cohortProgress(me(c), c.req.param('id'))));
-  api.post('/cohorts/:id/assignments', async (c) => {
-    const body = await jsonBody<{ targetRole?: string | null; mode?: InterviewMode; questions?: number; dueAt?: string | null }>(c);
-    return c.json({ assignment: await d.sim.instructor.createAssignment(me(c), c.req.param('id'), body) }, 201);
-  });
-  api.get('/assignments/open', async (c) => c.json({ assignments: await d.sim.instructor.openAssignments(me(c)) }));
-  api.get('/team/review-queue', async (c) => c.json({ rows: await d.sim.instructor.reviewQueue(me(c)) }));
-  api.post('/team/interviews/:id/review', async (c) => { await d.sim.instructor.markReviewed(me(c), c.req.param('id')); return c.json({ ok: true }); });
-  api.delete('/team/interviews/:id/review', async (c) => { await d.sim.instructor.unmarkReviewed(me(c), c.req.param('id')); return c.json({ ok: true }); });
-
   // ---- Evals (admins only; the Evals service checks) ---------------------------
 
   api.get('/eval', async (c) => {
@@ -483,23 +476,33 @@ export function createApp(d: AppDeps) {
     return c.json({ run: await d.sim.evals.update(me(c), c.req.param('id'), body) });
   });
 
-  // ---- The one public route: a shared report by token --------------------------
-  // Rate limited per client IP; wrong, expired and revoked tokens are the same 404
-  // (sharedReport throws not_found for all of them). no-store, noindex, no-referrer.
+  // ---- Report links ------------------------------------------------------
 
+  api.post('/interviews/:id/shares', async (c) => {
+    const { days } = await jsonBody<{ days?: number }>(c);
+    return c.json(await d.sim.sharing.createShare(me(c), c.req.param('id'), days), 201);
+  });
+  api.get('/interviews/:id/shares', async (c) => c.json({ shares: await d.sim.sharing.listShares(me(c), c.req.param('id')) }));
+  api.delete('/shares/:id', async (c) => { await d.sim.sharing.revokeShare(me(c), c.req.param('id')); return c.json({ ok: true }); });
+
+  // The one page anyone can open without signing in. It answers in HTML even when
+  // the link is dead, since the reader is a person with a browser.
   app.get('/share/:token', async (c) => {
-    const ip = c.req.header('cf-connecting-ip') || (c.req.header('x-forwarded-for') ?? '').split(',')[0]!.trim() || 'unknown';
+    c.header('cache-control', 'no-store');
+    c.header('x-robots-tag', 'noindex');
+    c.header('referrer-policy', 'no-referrer');
+    const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
     const hour = new Date();
     hour.setUTCMinutes(0, 0, 0);
     if (!(await d.repo.hit(`share:${ip}`, SHARE_VIEWS_PER_HOUR, hour.toISOString()))) {
-      return c.json({ error: { code: 'rate_limited', message: 'Too many requests. Please try again later.' } }, 429);
+      return c.html(renderShareProblem('Too many tries from your network. Please try again in an hour.'), 429);
     }
-    const shared = await d.sim.instructor.sharedReport(c.req.param('token'));
-    return c.html(renderSharePage(shared), 200, {
-      'cache-control': 'no-store',
-      'x-robots-tag': 'noindex',
-      'referrer-policy': 'no-referrer',
-    });
+    try {
+      return c.html(renderSharePage(await d.sim.sharing.sharedReport(c.req.param('token')), d.sttKeepsFillers));
+    } catch (e) {
+      if (isDomainError(e) && e.code === 'not_found') return c.html(renderShareProblem(e.message), 404);
+      throw e;
+    }
   });
 
   app.route('/api', api);

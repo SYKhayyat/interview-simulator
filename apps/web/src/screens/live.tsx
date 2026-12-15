@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError, type Interview, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Steps, Wave } from '../components.tsx';
 import { InterviewController, type InterviewState } from '../interview/controller.ts';
+import { OneWayPanel } from '../interview/one-way.tsx';
+import { formatLabel } from '@isim/core/formats';
 import { duration } from '../lib/format.ts';
+import { aidOn, mobile, setAid, type PracticeAid } from '../lib/practice-aids.ts';
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
 
@@ -14,13 +17,11 @@ interface Started { interview: Interview; turn: Turn }
 let startedHere: Started | null = null;
 export const markStartedHere = (r: Started) => { startedHere = r; };
 
-/** An on/off choice remembered in this browser. */
-function useRemembered(key: string): [boolean, (on: boolean) => void] {
-  const [on, setOn] = useState(() => { try { return localStorage.getItem(key) !== 'off'; } catch { return true; } });
-  return [on, (v) => { setOn(v); try { localStorage.setItem(key, v ? 'on' : 'off'); } catch { /* private window: this visit only */ } }];
+/** A practice aid that can also be switched during the interview. */
+function useAid(aid: PracticeAid): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => aidOn(aid));
+  return [on, (v) => { setOn(v); setAid(aid, v); }];
 }
-
-const mobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
 
 export function Live(props: { id: string }) {
   const { me } = useSession();
@@ -28,15 +29,21 @@ export function Live(props: { id: string }) {
   const [state, setState] = useState<InterviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsResume, setNeedsResume] = useState(false);
-  const [showLive, setShowLive] = useRemembered('isim.transcript');
-  const [showTimer, setShowTimer] = useRemembered('isim.timer');
+  const [showLive, setShowLive] = useAid('transcript');
+  const [showTimer, setShowTimer] = useAid('timer');
+  // Chosen on the setup screen, and kept for the whole interview.
+  const [canSkip] = useAid('skip');
+  const [canPause] = useAid('pause');
   const ctlRef = useRef<InterviewController | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const open = (interview: Interview, turn: Turn, answered: number, resume: boolean) => {
       if (cancelled) return;
-      const c = new InterviewController(interview, turn, answered, { config: me.config, liveTranscript: !mobile() });
+      const oneWay = interview.format === 'one_way';
+      const c = new InterviewController(interview, turn, answered, {
+        config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
+      });
       ctlRef.current = c;
       c.subscribe(setState);
       setState(c.state);
@@ -86,20 +93,26 @@ export function Live(props: { id: string }) {
   const s = state;
   const total = s.interview.questions;
   const practice = s.interview.mode === 'practice';
+  const oneWay = s.interview.format === 'one_way';
   const timerOn = practice && showTimer;
   const remainingMs = me.config.maxAnswerMs - s.elapsedMs;
   // The real gap between the warning and the limit, which dev mode can shorten (AUDIT-REFRESH U6).
   const warnGapSec = Math.max(1, Math.round((me.config.maxAnswerMs - me.config.warnAtMs) / 1000));
-  const speaker = s.phase === 'speaking' || s.repeating ? 'Interviewer is speaking' : s.paused ? 'Paused' : s.phase === 'listening' ? 'Your turn — answer out loud' : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
+  const closing = s.turn.kind === 'closing';
+  const speaker = s.phase === 'speaking' || s.repeating ? 'Interviewer is speaking'
+    : s.phase === 'thinking' ? 'Your thinking time'
+      : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Your turn — ask your questions out loud' : 'Your turn — answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
 
   if (needsResume) {
     return (
       <div class="card narrow">
         <h1>Resume your interview</h1>
         <p>Your earlier answers are saved. The interviewer will ask the current question again.</p>
-        <p class="muted">{practice
-          ? 'Practice mode: you see each question and can pause your answer.'
-          : 'Interview mode: you only hear each question, and you cannot pause.'}</p>
+        <p class="muted">{oneWay
+          ? 'One-way format: each question is shown, then a moment to think, then one take.'
+          : practice
+            ? 'Practice mode, with the help you chose when you set it up.'
+            : 'Interview mode: you only hear each question, and you cannot pause.'}</p>
         <button class="btn btn-primary btn-lg" onClick={() => { setNeedsResume(false); void ctl.ask(); }}>Resume</button>
       </div>
     );
@@ -110,19 +123,19 @@ export function Live(props: { id: string }) {
       <Steps at={2} />
       <div class="live-head">
         <span class="muted">
-          <strong>{practice ? 'Practice' : 'Interview'}</strong>
-          {practice && ` · Question ${Math.min(s.turn.mainIndex + 1, total)} of ${total}`}
+          <strong>{oneWay ? formatLabel('one_way') : practice ? 'Practice' : 'Interview'}</strong>
+          {practice && (closing ? ' · Your turn to ask' : ` · Question ${Math.min(s.turn.mainIndex + 1, total)} of ${total}`)}
           {practice && total > 1 && total <= 12 && (
             <span class="progress-dots" aria-hidden="true">
               {Array.from({ length: total }, (_, k) => (
-                <i key={k} class={k < s.turn.mainIndex ? 'pd-done' : k === s.turn.mainIndex ? 'pd-now' : ''} />
+                <i key={k} class={closing || k < s.turn.mainIndex ? 'pd-done' : k === s.turn.mainIndex ? 'pd-now' : ''} />
               ))}
             </span>
           )}
           {practice && s.turn.kind === 'follow_up' && ' · follow-up'}
           {s.interview.targetRole && ` · ${s.interview.targetRole}`}
         </span>
-        {practice && (
+        {practice && !oneWay && (
           <span class="timer-row">
             {timerOn && s.phase === 'listening' && (
               <span class={`timer ${s.warned ? 'timer-warn' : ''}`} aria-live="off">{duration(s.elapsedMs)} / {duration(me.config.maxAnswerMs)}</span>
@@ -140,11 +153,15 @@ export function Live(props: { id: string }) {
           <span class="dot" aria-hidden="true" />
           {speaker}
         </div>
-        {s.showQuestion && <p class="question">{s.turn.prompt}</p>}
+        {s.showQuestion && <p class="question">{s.reply ?? s.turn.prompt}</p>}
+        {oneWay && <OneWayPanel clock={s.oneWay} />}
+        {practice && !s.showQuestion && !s.reply && (
+          <button class="btn-link small" onClick={() => ctl.revealQuestion()}>Show the question</button>
+        )}
         <Wave active={s.phase === 'speaking' || (s.phase === 'listening' && !s.paused)} bars={32} />
 
-        {practice && s.phase === 'speaking' && (
-          <button class="btn-link small" onClick={() => ctl.skipSpeaking()}>Skip reading — I've read the question</button>
+        {practice && (canSkip || oneWay) && s.phase === 'speaking' && !s.reply && (
+          <button class="btn-link small" onClick={() => ctl.skipSpeaking()}>{s.showQuestion ? "Skip reading — I've read the question" : 'Skip reading'}</button>
         )}
 
         {s.warned && s.phase === 'listening' && (
@@ -163,10 +180,10 @@ export function Live(props: { id: string }) {
           </ErrorBox>
         )}
 
-        {s.phase === 'listening' && !practice && (
-          <p class="muted small center-text">Recording. Short silences are fine. Press Done answering when you finish.</p>
+        {s.phase === 'listening' && (!practice || oneWay) && (
+          <p class="muted small center-text">Recording. Short silences are fine. Press {closing ? 'Done asking' : 'Done answering'} when you finish.{closing && ' No questions? Just say so.'}</p>
         )}
-        {s.phase === 'listening' && practice && (
+        {s.phase === 'listening' && practice && !oneWay && (
           <div class="transcript-box">
             <div class="transcript-head">
               <span class="small muted">Live transcript {s.liveAvailable ? '(preview)' : ''}</span>
@@ -179,14 +196,14 @@ export function Live(props: { id: string }) {
             </div>
             {s.liveAvailable
               ? showLive && <p class="transcript">{s.live || <span class="muted">{s.paused ? 'Paused.' : 'Listening… take your time. Silences are fine.'}</span>}</p>
-              : <p class="muted small">{s.liveFailed ? "This browser can't show a live transcript (Chrome or Edge can). " : ''}Recording. Your answer is transcribed when you press Done answering. Pauses are fine.</p>}
+              : <p class="muted small">{s.liveFailed ? "This browser can't show a live transcript (Chrome or Edge can). " : ''}Recording. Your answer is transcribed when you press {closing ? 'Done asking' : 'Done answering'}. Pauses are fine.</p>}
           </div>
         )}
 
         {s.paused && <div class="alert" role="status">Paused. Nothing is being recorded and the clock has stopped. Press Resume answer when you're ready.</div>}
 
         <div class="live-actions">
-          {s.phase === 'listening' && practice && (
+          {s.phase === 'listening' && practice && canPause && !oneWay && (
             <button class="btn btn-lg" onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
           )}
           {s.phase === 'listening' && !practice && (
@@ -194,13 +211,16 @@ export function Live(props: { id: string }) {
               {s.repeating ? 'Repeating…' : s.repeatUsed ? 'Already repeated' : 'Could you repeat that?'}
             </button>
           )}
-          {s.phase === 'listening' && <button class="btn btn-primary btn-lg" disabled={s.repeating} onClick={() => void ctl.done()}>Done answering</button>}
+          {s.phase === 'listening' && <button class="btn btn-primary btn-lg" disabled={s.repeating} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>}
           {s.phase === 'uploading' && <button class="btn btn-primary btn-lg" disabled><Spinner /> Saving your answer…</button>}
-          {s.phase === 'speaking' && <button class="btn btn-primary btn-lg" disabled>Done answering</button>}
+          {s.phase === 'thinking' && <button class="btn btn-primary btn-lg" onClick={() => ctl.startTake()}>I'm ready, start recording</button>}
+          {s.phase === 'speaking' && (s.reply
+            ? <button class="btn btn-primary btn-lg" onClick={() => ctl.skipSpeaking()}>Go to my report →</button>
+            : <button class="btn btn-primary btn-lg" disabled>{closing ? 'Done asking' : 'Done answering'}</button>)}
         </div>
       </div>
 
-      {s.phase !== 'failed' && s.phase !== 'finished' && (
+      {s.phase !== 'failed' && s.phase !== 'finished' && !s.reply && (
         <div class="end-row">
           {s.confirmingEnd ? (
             <div class="confirm" role="alertdialog" aria-label="End interview?">

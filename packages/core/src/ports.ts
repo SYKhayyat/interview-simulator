@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, Assignment, Cohort, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, ReportShare, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, QuestionTheme, Report, ReportShare, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -108,6 +108,22 @@ export interface VocabularyStrategy {
   terms(role: string, meta: Pick<CallMeta, 'interviewId'>, signal?: AbortSignal): Promise<string[]>;
 }
 
+/** What a pasted job posting says the interview should probe. */
+export interface CompetencyExtraction {
+  roleTitle: string | null;
+  competencies: string[];
+}
+
+/**
+ * Reads a job posting into skills before the interview starts, so some
+ * questions can aim at them. Optional: without it, no posting can be read.
+ */
+export interface CompetencyExtractor {
+  readonly id: string;
+  readonly promptVersion: string;
+  extract(posting: string, meta: Pick<CallMeta, 'interviewId'>, signal?: AbortSignal): Promise<CompetencyExtraction>;
+}
+
 export interface InterviewContext {
   interview: Interview;
   /** Turns so far, in order, the last one answered. */
@@ -117,7 +133,8 @@ export interface InterviewContext {
 }
 
 export type NextTurn =
-  | { kind: 'question' | 'follow_up'; text: string }
+  | { kind: 'question' | 'follow_up'; text: string; theme?: QuestionTheme | null }
+  | { kind: 'closing'; text: string }
   | { kind: 'end' };
 
 /** Decides and words what the interviewer says next. */
@@ -125,6 +142,8 @@ export interface InterviewerStrategy {
   readonly id: string;
   readonly promptVersion: string;
   next(ctx: InterviewContext): Promise<NextTurn>;
+  /** Answers what the candidate asked in the closing turn (the last of `turns`), and says goodbye. */
+  reply(ctx: InterviewContext): Promise<string>;
 }
 
 export interface AnalyzerInput {
@@ -140,7 +159,7 @@ export interface AnalyzerInput {
   onToken?: (text: string) => void;
 }
 
-export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'promptVersion' | 'model'> & {
+export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'skills' | 'promptVersion' | 'model'> & {
   /** Optional 1–5 quality judgement per answered turn id; saved as grades. */
   quality?: Record<string, number>;
   /** What was sent to the model. */
@@ -236,6 +255,12 @@ export interface Repository {
   createInterview(i: Interview, cap: CapGuard | null): Promise<boolean>;
   getInterview(id: string): Promise<Interview | null>;
   listInterviews(f: InterviewFilter): Promise<Interview[]>;
+  /**
+   * The drills of one question (its owner's, not hidden), oldest first, without
+   * the source interview itself. A drill of a drill stores the original, so one
+   * call finds every later attempt.
+   */
+  listDrills(sourceInterviewId: string, turnId: string, ownerId: string): Promise<Interview[]>;
   /** How many interviews match the filter, ignoring limit/offset (for accurate counts at scale). */
   countInterviews(f: InterviewFilter): Promise<number>;
   /**
@@ -264,6 +289,8 @@ export interface Repository {
   answerTurn(turnId: string, answer: Answer): Promise<boolean>;
   /** Replaces the answer of a turn already answered (e.g. to add its pitch track). False = it is not answered. */
   updateAnswer(turnId: string, answer: Answer): Promise<boolean>;
+  /** Saves what the interviewer answered in the closing turn. */
+  setReply(turnId: string, reply: string): Promise<void>;
   listTurns(interviewId: string): Promise<Turn[]>;
   /** Turns and reports of many interviews in two queries (per chunk). */
   turnsAndReports(ids: string[]): Promise<Map<string, { turns: Turn[]; reports: Report[] }>>;
@@ -275,6 +302,8 @@ export interface Repository {
   /** Many grades in one round trip. */
   saveGrades(gs: Grade[]): Promise<void>;
   listGrades(interviewId: string): Promise<Grade[]>;
+  /** Every user self-rating and disagreement, and the replies to them, for the read-only staff views (talk-back). */
+  listUserGrades(): Promise<Grade[]>;
   /** For the team view: each interview's latest usefulness rating by its owner. */
   latestRatings(): Promise<Map<string, number>>;
 
@@ -323,36 +352,12 @@ export interface Repository {
   /** Changes only the given fields, so two people editing one row do not undo each other. */
   updateEvalRun(id: string, patch: Partial<Pick<EvalRun, 'notes' | 'review' | 'judge'>>): Promise<void>;
 
-  // ---- Instructor: cohorts, assignments, share links, review marks (idea 11, 12) ----
-
-  createCohort(c: Cohort): Promise<void>;
-  getCohort(id: string): Promise<Cohort | null>;
-  getCohortByJoinCode(code: string): Promise<Cohort | null>;
-  listCohortsByInstructor(instructorId: string): Promise<Cohort[]>;
-  listCohortsByMember(accountId: string): Promise<Cohort[]>;
-  /** Idempotent: joining a cohort one is already in changes nothing. */
-  addCohortMember(cohortId: string, accountId: string, joinedAt: string): Promise<void>;
-  isCohortMember(cohortId: string, accountId: string): Promise<boolean>;
-  listCohortMemberAccounts(cohortId: string): Promise<Account[]>;
-  countCohortMembers(cohortId: string): Promise<number>;
-
-  createAssignment(a: Assignment): Promise<void>;
-  getAssignment(id: string): Promise<Assignment | null>;
-  listAssignmentsByCohort(cohortId: string): Promise<Assignment[]>;
-  countAssignments(cohortId: string): Promise<number>;
-  /** Every interview started from any of these assignments (for cohort progress). */
-  listInterviewsByAssignments(assignmentIds: string[]): Promise<Interview[]>;
-
   createShare(s: ReportShare): Promise<void>;
   getShareByTokenHash(hash: string): Promise<ReportShare | null>;
-  listSharesByOwner(ownerId: string): Promise<ReportShare[]>;
-  /** Sets revoked_at only if the link is the owner's and not already revoked. False = nothing changed. */
+  /** One interview's links, newest first. */
+  listShares(interviewId: string): Promise<ReportShare[]>;
+  /** Turns a link off. False: no such link of this owner's that is still on. */
   revokeShare(id: string, ownerId: string, at: string): Promise<boolean>;
-
-  saveReview(interviewId: string, reviewerId: string, at: string): Promise<void>;
-  deleteReview(interviewId: string, reviewerId: string): Promise<void>;
-  /** Every interview that carries at least one reviewed mark. */
-  listReviewedInterviewIds(): Promise<Set<string>>;
 }
 
 export interface BlobStore {

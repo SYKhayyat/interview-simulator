@@ -29,12 +29,19 @@ export class MockLlm implements LlmStrategy {
     const n = Number(prompt.match(/main question (\d+) of/)?.[1] ?? 1);
     const q = QUESTION_BANK[(n - 1) % QUESTION_BANK.length]!;
     if (prompt.startsWith('List likely vocabulary')) return { terms: ['backlog', 'standup', 'Kubernetes'] };
+    if (prompt.startsWith('The job posting follows')) {
+      return { role_title: 'Software Engineering Intern', competencies: ['debugging under a deadline', 'explaining a tradeoff to a teammate', 'working in a small team', 'asking for help early'] };
+    }
     if (prompt.startsWith('Open the interview')) return { question: `Thanks for joining. ${QUESTION_BANK[0]}` };
+    if (prompt.includes('Reply as {"reply"')) return { reply: 'Good question. It depends on the company, but for a role like this you would usually join a small team and have someone to guide you. Thank you for your time today, and goodbye.' };
+    if (prompt.includes('Close the interview')) return { question: 'Before we finish, what would you like to ask me about the role or the team?' };
     if (prompt.includes('Reply as {"follow_up"')) return { follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
+    if (prompt.includes('"decision": "closing"')) return { decision: 'closing', question: 'Before we finish, what would you like to ask me about the role or the team?' };
     if (prompt.includes('{"decision": "end"}')) return { decision: 'end' };
     if (prompt.includes('"decision": "next"')) return { decision: 'next', question: `Thanks. Next: ${q}` };
     if (prompt.includes('Reply as {"question"')) return { question: `Thanks. Next: ${q}` };
     const first = req.messages[0];
+    if (prompt.startsWith('The question they were asked:')) return this.talkBack(prompt);
     if (prompt.includes("The coach's report:")) return this.judge(prompt);
     if (prompt.includes('Fix these problems')) return this.report(String(first?.content ?? ''), !!first?.attachments?.length);
     return this.report(prompt, !!req.messages[req.messages.length - 1]?.attachments?.length);
@@ -48,6 +55,16 @@ export class MockLlm implements LlmStrategy {
       const p = JSON.parse(m[1]!) as { answers?: { id: string; transcript: string }[] };
       return p.answers ?? [];
     } catch { return []; }
+  }
+
+  /** The talk-back reply: short, and quoting the candidate's own words, as the real prompt asks. */
+  private talkBack(prompt: string) {
+    const answer = prompt.match(/<answer>\n([\s\S]*?)\n<\/answer>/)?.[1] ?? '';
+    const quote = representativeQuote(answer);
+    return {
+      quote: quote || null,
+      reply: `Fair question. The point was about "${quote}" — saying it that plainly, and then one line on what changed, is what makes the answer land.`,
+    };
   }
 
   private judge(prompt: string) {
@@ -68,7 +85,16 @@ export class MockLlm implements LlmStrategy {
     }));
     const ids = answers.map((a) => a.id);
     const pick = (i: number) => ids[i % Math.max(ids.length, 1)] ?? 'A1';
+    const { skills = [] } = JSON.parse(prompt.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? '{}') as { skills?: { id: string; askedIn: string[] }[] };
     return {
+      ...(skills.length ? {
+        // The first skill that was asked about came through; the others did not.
+        skills: skills.map((s) => {
+          const on = answers.find((a) => a.id === s.askedIn[0]);
+          const shown = on && s === skills.find((x) => x.askedIn.length);
+          return { id: s.id, status: shown ? 'shown' : on ? 'asked' : 'not_asked', answer: shown ? on.id : null, quote: shown ? on.quote : null };
+        }),
+      } : {}),
       verdict: 'A reasonable first attempt, but the results are too vague to stand out.',
       sample: { id: pick(0), answer: 'When [the situation], I [what you did], and as a result [what changed, with a number].' },
       answers,

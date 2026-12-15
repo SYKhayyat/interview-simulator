@@ -8,34 +8,62 @@
     body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.55; color: #1d1d1f; }
     h1 { font-size: 1.6rem; }
     h2 { font-size: 1.15rem; margin-top: 1.8rem; }
+    ul { padding-left: 1.2rem; }
+    li { margin: 0.35rem 0; }
   </style>
 </head>
 <body>
   <h1>Privacy policy</h1>
-  <p>Last updated: 10 December 2026</p>
+  <p>Last updated: 15 December 2026</p>
 
-  <p>interview-simulator (<a href="https://interview.siachshai.online">interview.siachshai.online</a>) is a practice tool for job interviews. This page explains what it stores and who processes it.</p>
+  <p>interview-simulator (<a href="https://interview.siachshai.online">interview.siachshai.online</a>) is a practice tool for job interviews. This page explains what it stores, who processes it, and how you remove it.</p>
 
-  <h2>What we collect</h2>
+  <h2>What is stored</h2>
   <ul>
-    <li><strong>Sign-in details.</strong> When you sign in with Google we receive your name and email address from Google. We use them to identify your account and to limit each person to a daily number of interviews.</li>
-    <li><strong>Interview content.</strong> Your microphone audio, the transcript of what you said, the questions asked, and the feedback report generated from them.</li>
-    <li><strong>Usage records.</strong> The number of interviews started and AI calls made, with their cost and timing, so the app can enforce limits and report costs.</li>
+    <li><strong>Your account.</strong> When you sign in with Google we receive your name and email address, and the ID Google uses for your account. Nothing else from Google is kept.</li>
+    <li><strong>Your answers.</strong> The microphone recording of each answer, the transcript made from it, the questions you were asked, and the feedback report written from them. Recordings are kept in Cloudflare object storage; everything else is kept in the app's database.</li>
+    <li><strong>What a job asks for.</strong> If you paste a job posting, the AI reads it once. The skills it lists are stored with your interview; the posting itself is only in the AI call log.</li>
+    <li><strong>Comments and grades.</strong> If someone on the team or an instructor reads your interview, their grades and comments are stored with it.</li>
+    <li><strong>Your own scores and what you write back.</strong> If you score your own answer before reading ours, disagree with a point in your report, or ask what a point means, what you picked and anything you typed are kept with that interview, and so is the short reply the coach writes to you. Your own scores are shown beside our scores and are never mixed into them or into the averages on the team screens.</li>
+    <li><strong>Usage records.</strong> The questions you were asked today, the AI calls made for you (the model, the prompt and reply, the cost and the time), and a timeline of what the page did during the interview.</li>
+    <li><strong>A session cookie</strong>, so you stay signed in. It lasts 30 days and is not used for anything else. No analytics or advertising scripts run on this site.</li>
   </ul>
 
   <h2>How it is used</h2>
-  <p>Interview content is used to run your interview and produce your feedback report. Accounts listed by the operator as team or instructor accounts can view interviews, transcripts, recordings and reports, and can add grades and comments to them.</p>
+  <p>Your recording is transcribed, the interviewer's next question is written from the transcript so far, and the report is written from the whole interview. The team may also read, listen to and re-analyze interviews to improve the app. The <strong>Target role</strong> you type is used to pick words the transcriber should expect and to aim the questions; it is stored with the interview.</p>
 
   <h2>Who processes it</h2>
-  <p>To run an interview, parts of your audio and transcript are sent to third-party AI providers: Deepgram (speech-to-text) and Google Gemini (questions, analysis and reports). Those providers process the data under their own terms. The app is hosted on Cloudflare (database and audio storage).</p>
+  <p>Running an interview means sending part of it to two outside AI services. Only what that step needs is sent.</p>
+  <ul>
+    <li><strong>Deepgram</strong> transcribes each answer from the recording, and speaks the interviewer's questions (the same key is used for both).</li>
+    <li><strong>OpenRouter</strong> runs the model that writes the questions, the word hints for the transcriber, the reading of a job posting if you paste one, and the feedback report. OpenRouter passes the request to whichever provider serves the model it is configured with, so that model provider also sees it. This is normally text only. If an admin re-checks an interview in the evaluation screen, its recordings can also be sent this way, to a Google Gemini model.</li>
+    <li><strong>Cloudflare</strong> hosts the app, the database and the recordings.</li>
+  </ul>
+  <p>These services handle the data under their own terms, and may keep it and use it to improve their own models. We do not opt out of that. Neither AI service is sent your email address.</p>
 
-  <h2>Retention and deletion</h2>
-  <p>Interview data is kept until it is deleted by the operator. To ask for your data to be deleted, contact the operator (see below).</p>
+  <h2>Who can see it</h2>
+  <p>You can. So can the operator of this site and the accounts it lists as team or instructor accounts: they see interviews, transcripts, recordings and reports, and can add grades and comments. Admin accounts also compare analyzer output on a recording in the app's internal evaluation screen. Nobody else can; each request is checked against the account that owns the interview.</p>
+  <p>If you make a link to a report, anyone who has the link can read it without signing in, until it expires or you turn it off. They see your first name, the role, and the report, with short quotes from your answers; not your recording, full transcript or email address. Hiding or deleting the interview turns its links off too.</p>
 
-  <h2>Your choices</h2>
-  <p>You can stop using the app at any time and ask the operator to delete your data.</p>
+  <h2>How long it is kept</h2>
+  <ul>
+    <li><strong>Interviews, recordings and reports</strong> stay until you delete them, or until you ask the operator to.</li>
+    <li><strong>AI call logs and timeline events</strong> — the copies of prompts, replies and page events — are deleted automatically after 90 days. The log entry for a pasted job posting is not linked to your account, so it stays for those 90 days even if you delete your data.</li>
+    <li><strong>Session cookies and sign-in state</strong> expire after 30 days.</li>
+  </ul>
+
+  <h2>Deleting it yourself</h2>
+  <ul>
+    <li><strong>Hide from my history</strong> takes an interview off your list. The team still holds a copy.</li>
+    <li><strong>Delete permanently</strong>, in the same menu, deletes the interview, its transcript, its report, its logs, its recordings, and your own scores and anything you wrote back about it, for you and for the team. It cannot be undone.</li>
+    <li><strong>Delete all my data</strong>, at the bottom of your history, removes your account, every interview, and every recording. It cannot be undone.</li>
+  </ul>
+  <p>Questions you asked today and the AI money spent on them still count after a permanent delete, so deleting is not a way to get more questions. Deleting all of your data removes those counts with the account.</p>
+
+  <h2>Limits</h2>
+  <p>Each person gets 10 main questions a day; follow-up questions are free. The day ends at midnight in New York time. There is also a cap on how much AI spend one person can cause in a day. Neither limit is applied to team or instructor accounts.</p>
 
   <h2>Contact</h2>
-  <p>Questions or deletion requests: the operator of interview.siachshai.online.</p>
+  <p>Questions, corrections or a deletion request: the operator of interview.siachshai.online.</p>
 </body>
 </html>

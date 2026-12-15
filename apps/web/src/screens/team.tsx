@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { InterviewStatus } from '@isim/core';
-import { modeLabel, questionCount } from '@isim/core/labels';
+import { interviewLabel, questionCount } from '@isim/core/labels';
 import { api, ApiError, summarizeTeam, type TeamRow } from '../api.ts';
 import { ErrorBox, Link, Loading, Tile } from '../components.tsx';
 import { dateTime, STATUS_LABEL, usd } from '../lib/format.ts';
-import { ReviewQueue } from './review-queue.tsx';
+import { byInterview, FeedbackCell, useUserFeedback } from './talk-back-feedback.tsx';
 
 type Filter = 'all' | InterviewStatus | 'deleted';
 
@@ -13,6 +13,8 @@ export function Team() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
+  // Read-only: their own scores and what they answered back (talk-back).
+  const feedback = byInterview(useUserFeedback() ?? []);
 
   useEffect(() => {
     api.teamRows()
@@ -46,8 +48,6 @@ export function Team() {
           sub={sum.costed ? `over ${sum.costed} interview${sum.costed === 1 ? '' : 's'}` : undefined} />
       </div>
 
-      <ReviewQueue />
-
       <div class="filters">
         <input type="search" placeholder="Search name, email, role" value={q} aria-label="Search"
           onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
@@ -63,24 +63,25 @@ export function Team() {
 
       <div class="card table-wrap">
         <table class="table table-stack">
-          <thead><tr><th>Date</th><th>User</th><th>Role</th><th>Type</th><th>Status</th><th>Rating</th><th>AI cost</th><th><span class="sr-only">Open</span></th></tr></thead>
+          <thead><tr><th>Date</th><th>User</th><th>Role</th><th>Type</th><th>Status</th><th>Rating</th><th title="Their own scores and what they answered back">Says</th><th>AI cost</th><th><span class="sr-only">Open</span></th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.interview.id}>
                 <td data-label="Date">{dateTime(r.interview.startedAt)}</td>
                 <td data-label="User"><span title={r.owner.email}>{r.owner.name}</span></td>
                 <td data-label="Role">{r.interview.targetRole ?? '—'}</td>
-                <td data-label="Type">{modeLabel(r.interview.mode)}, {questionCount(r.interview.questions)}</td>
+                <td data-label="Type">{interviewLabel(r.interview)}, {questionCount(r.interview.questions)}</td>
                 <td data-label="Status">
                   <span class={`status status-${r.interview.status}`}>{STATUS_LABEL[r.interview.status]}</span>
                   {r.interview.deletedByUser && <span class="status status-deleted">Removed by user</span>}
                 </td>
                 <td data-label="Rating">{r.rating ?? '—'}</td>
+                <td data-label="Says"><FeedbackCell grades={feedback.get(r.interview.id)} /></td>
                 <td data-label="AI cost">{usd(r.costUsd)}</td>
                 <td class="row-actions"><Link to={`/interviews/${r.interview.id}`} class="btn btn-sm">Open</Link></td>
               </tr>
             ))}
-            {shown.length === 0 && <tr><td colSpan={8} class="muted">No interviews match.</td></tr>}
+            {shown.length === 0 && <tr><td colSpan={9} class="muted">No interviews match.</td></tr>}
           </tbody>
         </table>
       </div>

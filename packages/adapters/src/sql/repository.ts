@@ -4,7 +4,7 @@
 // Every write that races is one conditional statement whose changed-row count
 // is the answer (docs/AUDIT.md §1): the write is the check.
 import type {
-  Account, AiCall, Answer, Assignment, CapGuard, Cohort, DevSettings, EvalRun, FinishInterview, Grade, Interview, InterviewFilter, Report, ReportShare, Repository,
+  Account, AiCall, Answer, CapGuard, DevSettings, EvalRun, FinishInterview, Grade, Interview, InterviewFilter, Report, ReportShare, Repository,
   TraceEvent, TraceParts, Turn,
 } from '@isim/core';
 
@@ -27,6 +27,13 @@ const marks = (n: number) => Array(n).fill('?').join(', ');
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
 const json = <T>(v: unknown): T => JSON.parse(String(v)) as T;
+/** A JSON column holding a list of strings; anything else reads as empty, never as a crash. */
+const stringList = (v: unknown): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(String(v));
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch { return []; }
+};
 
 const toAccount = (r: Row): Account => ({
   id: String(r.id), subject: String(r.subject), email: String(r.email), name: String(r.name),
@@ -35,16 +42,22 @@ const toAccount = (r: Row): Account => ({
 
 const toInterview = (r: Row): Interview => ({
   id: String(r.id), ownerId: String(r.owner_id), targetRole: s(r.target_role),
-  mode: r.mode as Interview['mode'], questions: Number(r.questions),
+  mode: r.mode as Interview['mode'],
+  // Written before formats existed: those were all standard interviews.
+  format: (s(r.format) as Interview['format']) ?? 'standard', questions: Number(r.questions), mix: r.mix ? json(r.mix) : null,
+  // Null, not an empty list: "no posting was given" is not "a posting said nothing".
+  competencies: r.competencies ? stringList(r.competencies) : null,
   status: r.status as Interview['status'], startedAt: String(r.started_at), endedAt: s(r.ended_at),
   lastActivityAt: String(r.last_activity_at), deletedByUser: Number(r.deleted_by_user) === 1,
-  failureReason: s(r.failure_reason), strategies: json(r.strategies), assignmentId: s(r.assignment_id),
+  failureReason: s(r.failure_reason), strategies: json(r.strategies),
+  drillInterviewId: s(r.drill_interview_id), drillTurnId: s(r.drill_turn_id),
 });
 
 const toTurn = (r: Row): Turn => ({
   id: String(r.id), interviewId: String(r.interview_id), index: Number(r.idx), kind: r.kind as Turn['kind'],
-  mainIndex: Number(r.main_index), prompt: String(r.prompt), askedAt: String(r.asked_at),
-  answer: r.answer ? json(r.answer) : null,
+  mainIndex: Number(r.main_index), type: (r.question_type as Turn['type']) ?? null, theme: (r.theme as Turn['theme']) ?? null,
+  prompt: String(r.prompt), askedAt: String(r.asked_at),
+  answer: r.answer ? json(r.answer) : null, reply: s(r.reply),
 });
 
 const toEvalRun = (r: Row): EvalRun => ({
@@ -66,27 +79,13 @@ const toEvent = (r: Row): TraceEvent => ({
   data: json<Record<string, unknown>>(r.data),
 });
 
-const toCohort = (r: Row): Cohort => ({
-  id: String(r.id), instructorId: String(r.instructor_id), name: String(r.name),
-  joinCode: String(r.join_code), createdAt: String(r.created_at),
-});
-
-const toAssignment = (r: Row): Assignment => ({
-  id: String(r.id), cohortId: String(r.cohort_id), instructorId: String(r.instructor_id),
-  targetRole: s(r.target_role), mode: r.mode as Assignment['mode'], questions: Number(r.questions),
-  dueAt: s(r.due_at), createdAt: String(r.created_at),
-});
-
-const toShare = (r: Row): ReportShare => ({
-  id: String(r.id), interviewId: String(r.interview_id), ownerId: String(r.owner_id),
-  tokenHash: String(r.token_hash), createdAt: String(r.created_at), expiresAt: String(r.expires_at),
-  revokedAt: s(r.revoked_at),
-});
-
-// assignment_id is appended last (drill also appends columns; whoever merges later recounts the marks).
-const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, assignment_id';
+// Columns are appended in merge order (drill, then the interview formats), so old rows and
+// every branch's own additions stay in the same order.
+const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, drill_interview_id, drill_turn_id, format, mix, competencies';
 const interviewValues = (i: Interview): SqlValue[] => [
-  i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies), i.assignmentId,
+  i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
+  i.drillInterviewId ?? null, i.drillTurnId ?? null, i.format, i.mix ? JSON.stringify(i.mix) : null,
+  i.competencies?.length ? JSON.stringify(i.competencies) : null,
 ];
 /** A day's total carried over from interviews deleted for good (see deleteInterview). Params: key, day start. */
 const CARRIED = 'COALESCE((SELECT count FROM rate_limits WHERE key = ? AND window_start >= ?), 0)';
@@ -100,6 +99,10 @@ const gradeStatement = (g: Grade): SqlStatement => ({
   params: [g.id, g.interviewId, g.reportId, g.source, g.author, g.metric, JSON.stringify(g.target), g.score, g.label, g.comment, g.createdAt],
 });
 
+const toShare = (r: Row): ReportShare => ({
+  id: String(r.id), interviewId: String(r.interview_id), ownerId: String(r.owner_id), tokenHash: String(r.token_hash),
+  createdAt: String(r.created_at), expiresAt: String(r.expires_at), revokedAt: s(r.revoked_at),
+});
 const toAiCall = (r: Row): AiCall => ({
   id: String(r.id), interviewId: s(r.interview_id), step: r.step as AiCall['step'], provider: String(r.provider),
   model: String(r.model), promptVersion: s(r.prompt_version), input: String(r.input), output: String(r.output),
@@ -168,7 +171,7 @@ export class SqlRepository implements Repository {
 
   async createInterview(i: Interview, cap: CapGuard | null) {
     if (!cap) {
-      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(14)})`, interviewValues(i));
+      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(18)})`, interviewValues(i));
       return true;
     }
     // Count and insert in one statement, so parallel starts cannot all see room.
@@ -176,7 +179,7 @@ export class SqlRepository implements Repository {
     // Same window as questionsUsed (AUDIT-REFRESH §7): an idle in-progress interview
     // counts only the questions it actually asked, so the UI's `remaining` matches.
     const { changes } = await this.db.run(
-      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(14)}
+      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(18)}
        WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN i.questions ELSE ${ASKED} END), 0)
               FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed')
              + ${CARRIED} + ? <= ?`,
@@ -228,6 +231,13 @@ export class SqlRepository implements Repository {
     params.push(f.limit ?? 1000, f.offset ?? 0);
     return (await this.db.all(sql, params)).map(toInterview);
   }
+  async listDrills(sourceInterviewId: string, turnId: string, ownerId: string) {
+    return (await this.db.all(
+      `SELECT * FROM interviews WHERE owner_id = ? AND drill_interview_id = ? AND drill_turn_id = ? AND deleted_by_user = 0
+       ORDER BY started_at, id`,
+      [ownerId, sourceInterviewId, turnId],
+    )).map(toInterview);
+  }
   async countInterviews(f: InterviewFilter) {
     const { where, params } = this.interviewWhere(f);
     const sql = `SELECT COUNT(*) AS n FROM interviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
@@ -247,16 +257,19 @@ export class SqlRepository implements Repository {
 
   async addTurn(t: Turn) {
     const { changes } = await this.db.run(
-      `INSERT INTO turns (id, interview_id, idx, kind, main_index, prompt, asked_at, answer) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      `INSERT INTO turns (id, interview_id, idx, kind, main_index, question_type, theme, prompt, asked_at, answer) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM interviews WHERE id = ? AND status = 'in_progress')
        ON CONFLICT DO NOTHING`,
-      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null, t.interviewId],
+      [t.id, t.interviewId, t.index, t.kind, t.mainIndex, t.type ?? null, t.theme ?? null, t.prompt, t.askedAt, t.answer ? JSON.stringify(t.answer) : null, t.interviewId],
     );
     return changes === 1;
   }
   async answerTurn(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NULL', [JSON.stringify(answer), turnId]);
     return changes === 1;
+  }
+  async setReply(turnId: string, reply: string) {
+    await this.db.run('UPDATE turns SET reply = ? WHERE id = ?', [reply, turnId]);
   }
   async updateAnswer(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NOT NULL', [JSON.stringify(answer), turnId]);
@@ -304,6 +317,15 @@ export class SqlRepository implements Repository {
   }
   async listGrades(interviewId: string) {
     return (await this.db.all('SELECT * FROM grades WHERE interview_id = ? ORDER BY created_at, rowid', [interviewId])).map(toGrade);
+  }
+  async listUserGrades() {
+    // Only the user's own scores and objections, plus the replies written to them;
+    // the team and eval screens show these read-only (talk-back).
+    const rows = await this.db.all(
+      `SELECT * FROM grades WHERE (source = 'user' AND metric IN ('self_score', 'disagreement'))
+         OR (source = 'ai' AND metric = 'reply') ORDER BY created_at, rowid`,
+    );
+    return rows.map(toGrade);
   }
 
   async saveAiCall(c: AiCall) {
@@ -399,30 +421,32 @@ export class SqlRepository implements Repository {
         " AND started_at >= ? AND status != 'failed'", [daySinceIso, id, id, daySinceIso]),
       carry('spent', "(SELECT CAST(ROUND(COALESCE(SUM(cost_usd), 0) * 1000000) AS INTEGER) FROM ai_calls WHERE interview_id = ? AND created_at >= ? AND step != 'eval')",
         '', [daySinceIso, id, daySinceIso, id]),
-      ...['turns', 'reports', 'grades', 'ai_calls', 'events', 'eval_runs', 'report_shares', 'report_reviews'].map((t) => ({ sql: `DELETE FROM ${t} WHERE interview_id = ?`, params: [id] })),
+      ...['turns', 'reports', 'grades', 'ai_calls', 'events', 'eval_runs', 'report_shares'].map((t) => ({ sql: `DELETE FROM ${t} WHERE interview_id = ?`, params: [id] })),
       { sql: 'DELETE FROM rate_limits WHERE key = ?', params: [`events:${id}`] },
+      // Reply counts are keyed 'reply:<reportId>'; the reports are gone by now.
+      { sql: "DELETE FROM rate_limits WHERE key LIKE 'reply:%' AND key NOT IN (SELECT 'reply:' || id FROM reports)", params: [] },
       { sql: 'DELETE FROM interviews WHERE id = ?', params: [id] },
     ]);
   }
 
   async purgeOwner(ownerId: string) {
+    // Counters that are keyed on the rows about to go are cleared first: a rule
+    // that names the reports or the interviews no longer matches once they are
+    // deleted. 'events:<interviewId>' comes from events, 'reply:<reportId>' from
+    // talk-back's reply cap, and the rest are keyed on the account itself.
     await this.db.batch([
+      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
+      { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'reply:' || id FROM reports WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?))", params: [ownerId] },
+      { sql: 'DELETE FROM rate_limits WHERE key IN (?, ?, ?, ?)', params: [`deleted:${ownerId}`, `spent:${ownerId}`, `report:${ownerId}`, `tts:${ownerId}`] },
+      // A claim names the account that held it ('turn:<turnId>').
+      { sql: 'DELETE FROM claims WHERE owner = ?', params: [ownerId] },
       { sql: 'DELETE FROM turns WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM reports WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM grades WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM ai_calls WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
       { sql: 'DELETE FROM events WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
-    { sql: 'DELETE FROM eval_runs WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
-    // Share links and review marks die with the account's interviews (and the account's own marks).
-    { sql: 'DELETE FROM report_shares WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?) OR owner_id = ?', params: [ownerId, ownerId] },
-    { sql: 'DELETE FROM report_reviews WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?) OR reviewer_id = ?', params: [ownerId, ownerId] },
-    // The account's cohort memberships, and everything about cohorts it teaches.
-    { sql: 'DELETE FROM cohort_members WHERE account_id = ? OR cohort_id IN (SELECT id FROM cohorts WHERE instructor_id = ?)', params: [ownerId, ownerId] },
-    { sql: 'DELETE FROM assignments WHERE instructor_id = ? OR cohort_id IN (SELECT id FROM cohorts WHERE instructor_id = ?)', params: [ownerId, ownerId] },
-    { sql: 'DELETE FROM cohorts WHERE instructor_id = ?', params: [ownerId] },
-    // Event counters are keyed 'events:<interviewId>'; clear them before the interviews are gone.
-    { sql: "DELETE FROM rate_limits WHERE key IN (SELECT 'events:' || id FROM interviews WHERE owner_id = ?)", params: [ownerId] },
-      { sql: 'DELETE FROM rate_limits WHERE key IN (?, ?)', params: [`deleted:${ownerId}`, `spent:${ownerId}`] },
+      { sql: 'DELETE FROM eval_runs WHERE interview_id IN (SELECT id FROM interviews WHERE owner_id = ?)', params: [ownerId] },
+      { sql: 'DELETE FROM report_shares WHERE owner_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM interviews WHERE owner_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM sessions WHERE account_id = ?', params: [ownerId] },
       { sql: 'DELETE FROM dev_sessions WHERE token NOT IN (SELECT token FROM sessions)' },
@@ -469,110 +493,23 @@ export class SqlRepository implements Repository {
     await this.db.run(`UPDATE eval_runs SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
   }
 
-  // ---- Instructor: cohorts, members, assignments, share links, review marks ----
-
-  async createCohort(c: Cohort) {
+  async createShare(x: ReportShare) {
     await this.db.run(
-      'INSERT INTO cohorts (id, instructor_id, name, join_code, created_at) VALUES (?, ?, ?, ?, ?)',
-      [c.id, c.instructorId, c.name, c.joinCode, c.createdAt],
-    );
-  }
-  async getCohort(id: string) {
-    const [r] = await this.db.all('SELECT * FROM cohorts WHERE id = ?', [id]);
-    return r ? toCohort(r) : null;
-  }
-  async getCohortByJoinCode(code: string) {
-    const [r] = await this.db.all('SELECT * FROM cohorts WHERE join_code = ?', [code]);
-    return r ? toCohort(r) : null;
-  }
-  async listCohortsByInstructor(instructorId: string) {
-    return (await this.db.all('SELECT * FROM cohorts WHERE instructor_id = ? ORDER BY created_at', [instructorId])).map(toCohort);
-  }
-  async listCohortsByMember(accountId: string) {
-    return (await this.db.all(
-      'SELECT c.* FROM cohorts c JOIN cohort_members m ON m.cohort_id = c.id WHERE m.account_id = ? ORDER BY c.created_at',
-      [accountId],
-    )).map(toCohort);
-  }
-  async addCohortMember(cohortId: string, accountId: string, joinedAt: string) {
-    await this.db.run(
-      'INSERT INTO cohort_members (cohort_id, account_id, joined_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-      [cohortId, accountId, joinedAt],
-    );
-  }
-  async isCohortMember(cohortId: string, accountId: string) {
-    const [r] = await this.db.all('SELECT 1 AS x FROM cohort_members WHERE cohort_id = ? AND account_id = ?', [cohortId, accountId]);
-    return !!r;
-  }
-  async listCohortMemberAccounts(cohortId: string) {
-    return (await this.db.all(
-      'SELECT a.* FROM accounts a JOIN cohort_members m ON m.account_id = a.id WHERE m.cohort_id = ? ORDER BY a.name',
-      [cohortId],
-    )).map(toAccount);
-  }
-  async countCohortMembers(cohortId: string) {
-    const [r] = await this.db.all('SELECT COUNT(*) AS n FROM cohort_members WHERE cohort_id = ?', [cohortId]);
-    return Number(r?.n ?? 0);
-  }
-
-  async createAssignment(a: Assignment) {
-    await this.db.run(
-      'INSERT INTO assignments (id, cohort_id, instructor_id, target_role, mode, questions, due_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [a.id, a.cohortId, a.instructorId, a.targetRole, a.mode, a.questions, a.dueAt, a.createdAt],
-    );
-  }
-  async getAssignment(id: string) {
-    const [r] = await this.db.all('SELECT * FROM assignments WHERE id = ?', [id]);
-    return r ? toAssignment(r) : null;
-  }
-  async listAssignmentsByCohort(cohortId: string) {
-    return (await this.db.all('SELECT * FROM assignments WHERE cohort_id = ? ORDER BY created_at', [cohortId])).map(toAssignment);
-  }
-  async countAssignments(cohortId: string) {
-    const [r] = await this.db.all('SELECT COUNT(*) AS n FROM assignments WHERE cohort_id = ?', [cohortId]);
-    return Number(r?.n ?? 0);
-  }
-  async listInterviewsByAssignments(assignmentIds: string[]) {
-    if (!assignmentIds.length) return [];
-    const out: Interview[] = [];
-    for (const part of chunks(assignmentIds)) {
-      out.push(...(await this.db.all(`SELECT * FROM interviews WHERE assignment_id IN (${marks(part.length)})`, part)).map(toInterview));
-    }
-    return out;
-  }
-
-  async createShare(sh: ReportShare) {
-    await this.db.run(
-      'INSERT INTO report_shares (id, interview_id, owner_id, token_hash, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [sh.id, sh.interviewId, sh.ownerId, sh.tokenHash, sh.createdAt, sh.expiresAt, sh.revokedAt],
+      `INSERT INTO report_shares (id, interview_id, owner_id, token_hash, created_at, expires_at, revoked_at) VALUES (${marks(7)})`,
+      [x.id, x.interviewId, x.ownerId, x.tokenHash, x.createdAt, x.expiresAt, x.revokedAt],
     );
   }
   async getShareByTokenHash(hash: string) {
     const [r] = await this.db.all('SELECT * FROM report_shares WHERE token_hash = ?', [hash]);
     return r ? toShare(r) : null;
   }
-  async listSharesByOwner(ownerId: string) {
-    return (await this.db.all('SELECT * FROM report_shares WHERE owner_id = ? ORDER BY created_at DESC', [ownerId])).map(toShare);
+  async listShares(interviewId: string) {
+    return (await this.db.all('SELECT * FROM report_shares WHERE interview_id = ? ORDER BY created_at DESC', [interviewId])).map(toShare);
   }
   async revokeShare(id: string, ownerId: string, at: string) {
     const { changes } = await this.db.run(
-      'UPDATE report_shares SET revoked_at = ? WHERE id = ? AND owner_id = ? AND revoked_at IS NULL',
-      [at, id, ownerId],
+      'UPDATE report_shares SET revoked_at = ? WHERE id = ? AND owner_id = ? AND revoked_at IS NULL', [at, id, ownerId],
     );
     return changes === 1;
-  }
-
-  async saveReview(interviewId: string, reviewerId: string, at: string) {
-    await this.db.run(
-      'INSERT INTO report_reviews (interview_id, reviewer_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-      [interviewId, reviewerId, at],
-    );
-  }
-  async deleteReview(interviewId: string, reviewerId: string) {
-    await this.db.run('DELETE FROM report_reviews WHERE interview_id = ? AND reviewer_id = ?', [interviewId, reviewerId]);
-  }
-  async listReviewedInterviewIds() {
-    const rows = await this.db.all('SELECT DISTINCT interview_id FROM report_reviews');
-    return new Set(rows.map((r) => String(r.interview_id)));
   }
 }

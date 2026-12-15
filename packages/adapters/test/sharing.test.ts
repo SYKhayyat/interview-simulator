@@ -17,6 +17,8 @@ function setup(env: Record<string, string> = {}) {
 }
 type Ctx = ReturnType<typeof setup>;
 
+const tokenOf = (share: { url: string }) => share.url.slice('/share/'.length);
+
 async function user(sim: Ctx['sim'], email: string): Promise<Account> {
   const a = await sim.signIn({ subject: `sub-${email}`, email, name: email.split('@')[0]! });
   return sim.acceptNotice(a);
@@ -47,13 +49,12 @@ describe('shareable reports — creation', () => {
     const { sim, driver } = setup();
     const owner = await user(sim, 'sam@example.edu');
     const id = await interviewWithReport(sim, owner);
-    const share = await sim.instructor.createShare(owner, id, 7);
-    expect(share.token).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(share.url).toBe(`/share/${share.token}`);
+    const share = await sim.sharing.createShare(owner, id, 7);
+    expect(share.url).toMatch(/^\/share\/[A-Za-z0-9_-]{22}$/);
     expect(share.active).toBe(true);
     const rows = JSON.stringify(await driver.all('SELECT * FROM report_shares'));
-    expect(rows).toContain(await hashShareToken(share.token)); // the hash is there
-    expect(rows).not.toContain(share.token); // the token itself is not
+    expect(rows).toContain(await hashShareToken(tokenOf(share))); // the hash is there
+    expect(rows).not.toContain(tokenOf(share)); // the token itself is not
   });
 
   it('only the owner can create a link, and the lifetime is clamped to 1..30 days', async () => {
@@ -61,14 +62,14 @@ describe('shareable reports — creation', () => {
     const owner = await user(sim, 'sam@example.edu');
     const stranger = await user(sim, 'other@example.edu');
     const id = await interviewWithReport(sim, owner);
-    expect(await errCode(sim.instructor.createShare(stranger, id))).toBe('not_found');
+    expect(await errCode(sim.sharing.createShare(stranger, id))).toBe('not_found');
     // Default 7 days.
-    const def = await sim.instructor.createShare(owner, id);
+    const def = await sim.sharing.createShare(owner, id);
     expect(Date.parse(def.expiresAt) - clock.now().getTime()).toBe(SHARE_DAYS_DEFAULT * 86_400_000);
     // Over the max is clamped to 30; under 1 is clamped to 1.
-    const max = await sim.instructor.createShare(owner, id, 999);
+    const max = await sim.sharing.createShare(owner, id, 999);
     expect(Date.parse(max.expiresAt) - clock.now().getTime()).toBe(SHARE_DAYS_MAX * 86_400_000);
-    const min = await sim.instructor.createShare(owner, id, 0);
+    const min = await sim.sharing.createShare(owner, id, 0);
     expect(Date.parse(min.expiresAt) - clock.now().getTime()).toBe(86_400_000);
   });
 
@@ -77,11 +78,12 @@ describe('shareable reports — creation', () => {
     const owner = await user(sim, 'sam@example.edu');
     const stranger = await user(sim, 'other@example.edu');
     const id = await interviewWithReport(sim, owner);
-    const share = await sim.instructor.createShare(owner, id);
-    expect((await sim.instructor.listShares(owner)).map((s) => s.id)).toContain(share.id);
-    expect(await errCode(sim.instructor.revokeShare(stranger, share.id))).toBe('not_found');
-    await sim.instructor.revokeShare(owner, share.id);
-    expect((await sim.instructor.listShares(owner))[0]!.active).toBe(false);
+    const share = await sim.sharing.createShare(owner, id);
+    expect((await sim.sharing.listShares(owner, id)).map((s) => s.id)).toContain(share.id);
+    expect(await errCode(sim.sharing.listShares(stranger, id))).toBe('not_found');
+    expect(await errCode(sim.sharing.revokeShare(stranger, share.id))).toBe('not_found');
+    await sim.sharing.revokeShare(owner, share.id);
+    expect((await sim.sharing.listShares(owner, id))[0]!.active).toBe(false);
   });
 });
 
@@ -90,8 +92,8 @@ describe('shareable reports — the public read', () => {
     const { sim } = setup();
     const owner = await user(sim, 'sam@example.edu');
     const id = await interviewWithReport(sim, owner);
-    const share = await sim.instructor.createShare(owner, id);
-    const shared = await sim.instructor.sharedReport(share.token);
+    const share = await sim.sharing.createShare(owner, id);
+    const shared = await sim.sharing.sharedReport(tokenOf(share));
     expect(shared.owner).toEqual({ firstName: 'sam', role: 'Data analyst' });
     expect(shared.report?.answers.length).toBeGreaterThan(0);
     const flat = JSON.stringify(shared);
@@ -104,18 +106,18 @@ describe('shareable reports — the public read', () => {
     const { sim, clock } = setup();
     const owner = await user(sim, 'sam@example.edu');
     const id = await interviewWithReport(sim, owner);
-    const share = await sim.instructor.createShare(owner, id);
-    const wrong = await errMsg(sim.instructor.sharedReport('not-a-real-token'));
-    await sim.instructor.revokeShare(owner, share.id);
-    const revoked = await errMsg(sim.instructor.sharedReport(share.token));
+    const share = await sim.sharing.createShare(owner, id);
+    const wrong = await errMsg(sim.sharing.sharedReport('not-a-real-token'));
+    await sim.sharing.revokeShare(owner, share.id);
+    const revoked = await errMsg(sim.sharing.sharedReport(tokenOf(share)));
     expect(revoked).toBe(wrong);
     // Expired: a second link, advanced past its expiry.
     clock.advance(8 * 86_400_000);
-    const other = await sim.instructor.createShare(owner, id, 1);
+    const other = await sim.sharing.createShare(owner, id, 1);
     clock.advance(2 * 86_400_000);
-    const expired = await errMsg(sim.instructor.sharedReport(other.token));
+    const expired = await errMsg(sim.sharing.sharedReport(tokenOf(other)));
     expect(expired).toBe(wrong);
-    expect(await errCode(sim.instructor.sharedReport('x'))).toBe('not_found');
+    expect(await errCode(sim.sharing.sharedReport('x'))).toBe('not_found');
   });
 
   it('hiding or deleting the interview, or erasing the account, kills the link', async () => {
@@ -124,27 +126,27 @@ describe('shareable reports — the public read', () => {
       const { sim } = setup();
       const owner = await user(sim, 'sam@example.edu');
       const id = await interviewWithReport(sim, owner);
-      const share = await sim.instructor.createShare(owner, id);
+      const share = await sim.sharing.createShare(owner, id);
       await sim.delete(owner, id); // hide from history
-      expect(await errCode(sim.instructor.sharedReport(share.token))).toBe('not_found');
+      expect(await errCode(sim.sharing.sharedReport(tokenOf(share)))).toBe('not_found');
     }
     // Deleted for good.
     {
       const { sim } = setup();
       const owner = await user(sim, 'sam@example.edu');
       const id = await interviewWithReport(sim, owner);
-      const share = await sim.instructor.createShare(owner, id);
+      const share = await sim.sharing.createShare(owner, id);
       await sim.deletePermanently(owner, id);
-      expect(await errCode(sim.instructor.sharedReport(share.token))).toBe('not_found');
+      expect(await errCode(sim.sharing.sharedReport(tokenOf(share)))).toBe('not_found');
     }
     // Account erased.
     {
       const { sim, driver } = setup();
       const owner = await user(sim, 'sam@example.edu');
       const id = await interviewWithReport(sim, owner);
-      const share = await sim.instructor.createShare(owner, id);
+      const share = await sim.sharing.createShare(owner, id);
       await sim.erase(owner);
-      expect(await errCode(sim.instructor.sharedReport(share.token))).toBe('not_found');
+      expect(await errCode(sim.sharing.sharedReport(tokenOf(share)))).toBe('not_found');
       expect((await driver.all('SELECT * FROM report_shares'))).toHaveLength(0);
     }
   });

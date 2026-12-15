@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   lost: [] as { startMs: number; endMs: number }[],
-  answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
+  speak: vi.fn(), answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
+  /** Recorded time the recorder reports; a test moves it on. */
+  recElapsed: 1000,
+  /** What the recorder was told to do, in order. */
+  recCalls: [] as string[],
 }));
 
 vi.mock('../src/api.ts', () => {
@@ -13,10 +17,17 @@ vi.mock('../src/api.ts', () => {
 });
 vi.mock('../src/lib/media.ts', () => ({
   decodeRecording: async () => ({}), lostAudioOf: () => h.lost, pitchOf: () => 'pitch',
-  microphone: async () => ({}), speak: async () => ({ ok: true }), stopSpeaking: () => {},
+  microphone: async () => ({}), speak: h.speak, stopSpeaking: () => {},
   MicError: class extends Error {},
   LiveTranscript: class { start() { return false; } stop() {} },
-  Recorder: class { elapsedMs = 1000; start() {} pause() {} resume() {} cancel() {} async stop() { return { blob: new Blob(['x']), ms: 1000 }; } },
+  Recorder: class {
+    get elapsedMs() { return h.recElapsed; }
+    start() { h.recCalls.push('start'); }
+    pause() { h.recCalls.push('pause'); }
+    resume() { h.recCalls.push('resume'); }
+    cancel() {}
+    async stop() { h.recCalls.push('stop'); return { blob: new Blob(['x']), ms: h.recElapsed }; }
+  },
 }));
 
 import { ApiError } from '../src/api.ts';
@@ -27,6 +38,12 @@ const turn = (id: string) => ({ id, prompt: `Question ${id}` }) as never;
 const make = () => new InterviewController(interview, turn('t1'), 0, {
   config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 }, liveTranscript: false,
 });
+
+const oneWayInterview = { id: 'i', mode: 'practice', format: 'one_way', status: 'in_progress', questions: 2 } as never;
+const oneWayTurn = (askedAt = new Date().toISOString()) => ({ id: 't1', prompt: 'Question', kind: 'question', mainIndex: 0, askedAt }) as never;
+const makeOneWay = (askedAt?: string, resumed = false) => new InterviewController(oneWayInterview, oneWayTurn(askedAt), 0, {
+  config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 600_000, warnAtMs: 570_000 }, liveTranscript: false, resumed,
+});
 const span = { startMs: 0, endMs: 3000 };
 const flush = () => vi.advanceTimersByTimeAsync(10);
 
@@ -36,6 +53,9 @@ describe('InterviewController', () => {
     h.lost = [];
     for (const f of [h.answer, h.view, h.numbers, h.event]) f.mockReset();
     h.numbers.mockResolvedValue(true);
+    h.recElapsed = 1000;
+    h.recCalls = [];
+    h.speak.mockReset().mockResolvedValue({ ok: true });
   });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -54,6 +74,25 @@ describe('InterviewController', () => {
     await flush();
     expect(c.state.phase).toBe('finished');
     expect(h.numbers).toHaveBeenLastCalledWith('i', 't1', { pitch: 'pitch' });
+  });
+
+  it('reads out the closing reply before it finishes, and an early end stops it', async () => {
+    h.answer.mockResolvedValue({ interview, next: null, answered: { reply: 'It depends.' } });
+    for (const endEarly of [false, true]) {
+      const c = make();
+      await c.ask();
+      let spoken!: (r: { ok: boolean }) => void;
+      h.speak.mockImplementation((text: string) => (text === 'It depends.' ? new Promise((r) => { spoken = r; }) : Promise.resolve({ ok: true })));
+      void c.done();
+      await flush();
+      expect(h.speak).toHaveBeenLastCalledWith('It depends.', {});
+      expect(c.state).toMatchObject({ phase: 'speaking', reply: 'It depends.', answered: 1 });
+      if (endEarly) c.dispose();
+      spoken({ ok: true });
+      await flush();
+      expect(c.state.phase).toBe(endEarly ? 'speaking' : 'finished');
+      expect(c.state.answered).toBe(1);
+    }
   });
 
   it('does not wait for ever for lost audio that cannot be stored', async () => {
@@ -90,6 +129,67 @@ describe('InterviewController', () => {
     c.dispose();
   });
 
+  /** The one-way ask() runs the whole countdown, so it is not awaited: the timers are what move it. */
+  const start = async (c: InterviewController) => { void c.ask(); await vi.advanceTimersByTimeAsync(20); };
+
+  it('one-way: starts the take early when the person is ready', async () => {
+    h.recElapsed = 0;
+    const c = makeOneWay();
+    await start(c);
+    c.startTake();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(c.state.phase).toBe('listening');
+    c.dispose();
+  });
+
+  it('one-way: shows the question, counts down 30 s of thinking, then starts the one take', async () => {
+    h.recElapsed = 0;
+    const c = makeOneWay();
+    await start(c);
+    expect(c.state.phase).toBe('thinking');
+    expect(c.state.showQuestion).toBe(true);
+    expect(Math.round(c.state.oneWay!.thinkingLeftMs / 1000)).toBe(30);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(c.state.phase).toBe('thinking');
+    expect(Math.round(c.state.oneWay!.thinkingLeftMs / 1000)).toBe(20);
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(c.state.phase).toBe('listening');
+    expect(c.state.oneWay!.thinkingLeftMs).toBe(0);
+    expect(c.state.oneWay!.recordingLeftMs).toBeGreaterThan(118_000);
+    c.dispose();
+  });
+
+  it('one-way: the take cannot be paused, and it is sent when the two minutes are up', async () => {
+    h.recElapsed = 0;
+    const c = makeOneWay();
+    let stored!: (v: unknown) => void;
+    h.answer.mockReturnValue(new Promise((r) => { stored = r; }));
+    await start(c);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(c.state.phase).toBe('listening');
+    c.pause();
+    expect(c.state.paused).toBe(false);
+    // Two minutes of the take: the answer goes without anyone pressing Done.
+    h.recElapsed = 120_000;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(h.answer.mock.calls[0]![1]).toMatchObject({ timedOut: true, turnId: 't1' });
+    expect(c.state.notice).toContain('Time is up for this answer (2:00)');
+    stored({ interview: oneWayInterview, next: null });
+    await flush();
+    expect(c.state.phase).toBe('finished');
+    c.dispose();
+  });
+
+  it('one-way: a page loaded again does not get a fresh countdown', async () => {
+    // The question was asked 22 s ago; a reloaded page starts where the clock is, not at 30.
+    const askedAt = new Date(Date.now() - 22_000).toISOString();
+    const c = makeOneWay(askedAt, true);
+    await start(c);
+    expect(c.state.phase).toBe('thinking');
+    expect(Math.round(c.state.oneWay!.thinkingLeftMs / 1000)).toBe(8);
+    c.dispose();
+  });
+
   it('still sends the numbers when the reply to a stored answer was lost', async () => {
     h.lost = [span];
     h.answer.mockRejectedValueOnce(new ApiError(0, 'network', 'down')).mockRejectedValueOnce(new ApiError(409, 'conflict', 'answered'));
@@ -100,6 +200,41 @@ describe('InterviewController', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(c.state.turn.id).toBe('t2');
     expect(h.numbers.mock.calls[0]).toEqual(['i', 't1', { lostAudio: [span] }]);
+    c.dispose();
+  });
+});
+
+describe('the question on screen', () => {
+  const config = { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 };
+  const open = (mode: string, questionText?: boolean) =>
+    new InterviewController({ ...(interview as object), mode } as never, turn('t1'), 0, { config, liveTranscript: false, questionText });
+  beforeEach(() => { vi.useFakeTimers(); h.lost = []; h.numbers.mockResolvedValue(true); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is written in practice and never in an interview', async () => {
+    const practice = open('practice');
+    const real = open('interview', true);
+    await practice.ask();
+    await real.ask();
+    real.revealQuestion();
+    expect(practice.state.showQuestion).toBe(true);
+    expect(real.state.showQuestion).toBe(false);
+    practice.dispose();
+    real.dispose();
+  });
+
+  it('stays hidden when turned off, can be shown, and is hidden again for the next one', async () => {
+    h.answer.mockResolvedValue({ interview: { ...(interview as object), mode: 'practice' }, next: turn('t2') });
+    const c = open('practice', false);
+    expect(c.state.showQuestion).toBe(false);
+    await c.ask();
+    expect(c.state.showQuestion).toBe(false);
+    c.revealQuestion();
+    expect(c.state.showQuestion).toBe(true);
+    void c.done();
+    await flush();
+    expect(c.state.turn.id).toBe('t2');
+    expect(c.state.showQuestion).toBe(false);
     c.dispose();
   });
 });

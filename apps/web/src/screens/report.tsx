@@ -2,18 +2,22 @@
 // out; each section lives in its own file under ./report/.
 import { useEffect, useState } from 'preact/hooks';
 import { rewriteDelta } from '@isim/core';
-import { modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
-import { api, ApiError, isStaff, type InterviewView } from '../api.ts';
+import { interviewLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
+import { api, ApiError, isStaff, type InterviewView, type TalkBackResult } from '../api.ts';
 import { ErrorBox, Link, Loading, Steps } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard } from './report/answer-card.tsx';
+import { HearIt } from './report/hear-it.tsx';
+import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
+import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
+import { SkillsCard } from './report/skills.tsx';
 import { Rating } from './report/rating.tsx';
+import { SharePanel } from './report/share-panel.tsx';
 import { TracePanel } from './report/trace.tsx';
-import { SharePanel } from './share-panel.tsx';
 
 type ReportLoad = { kind: 'none' } | { kind: 'generating'; since: number } | { kind: 'error'; message: string; retry: boolean };
 
@@ -73,6 +77,9 @@ export function ReportScreen(props: { id: string }) {
   const owner = interview.ownerId === me.account.id;
   const labels = turnLabels(turns);
   const overall = report?.status === 'ready' ? overallScore(report.answers) : null;
+  // Talking back (§4.2): the owner's own score, objections and the replies, kept in this view.
+  const onTalkBack = (r: TalkBackResult) => setView((v) => (v ? withChangedFeedback(v, r) : v));
+  const talkBack = report?.status === 'ready' && owner ? { reportId: report.id, feedback: view.feedback, onSaved: onTalkBack } : undefined;
 
   return (
     <div class="report">
@@ -81,7 +88,7 @@ export function ReportScreen(props: { id: string }) {
         <div>
           <h1>Interview report</h1>
           <p class="muted">
-            {dateTime(interview.startedAt)} · {interview.targetRole ?? 'No target role'} · {modeLabel(interview.mode)}, {questionCount(interview.questions)} ·{' '}
+            {dateTime(interview.startedAt)} · {interview.targetRole ?? 'No target role'} · {interviewLabel(interview)}, {questionCount(interview.questions)} ·{' '}
             <span class={`status status-${interview.status}`}>{STATUS_LABEL[interview.status]}</span>
             {interview.deletedByUser && <span class="status status-deleted">Removed by user</span>}
           </p>
@@ -100,12 +107,17 @@ export function ReportScreen(props: { id: string }) {
       )}
 
       {rl.kind === 'generating' && <Generating since={rl.since} progress={progress} />}
+      {rl.kind === 'generating' && owner && interview.drillTurnId && report?.status !== 'ready' && answered[0] && (
+        <QuickSelfRating id={interview.id} turnId={answered[0].id} mine={selfScoreOf(view.feedback, answered[0].id)}
+          onSaved={(g) => setView((v) => (v ? { ...v, feedback: [...v.feedback.filter((x) => x.id !== g.id), g] } : v))} />
+      )}
       {rl.kind === 'error' && (
         <ErrorBox message={rl.message} onRetry={rl.retry ? () => void generate(true) : undefined} />
       )}
 
       {report?.status === 'ready' && rl.kind !== 'generating' && (
         <>
+          {interview.drillTurnId && <DrillComparisonCard interviewId={interview.id} />}
           {(report.verdict || overall !== null) && (
             <section class={`card verdict ${overall !== null ? 'report-hero' : ''}`}>
               {overall !== null && <ScoreRing score={overall} />}
@@ -124,17 +136,27 @@ export function ReportScreen(props: { id: string }) {
           <nav class="jump" aria-label="Jump to">
             {report.fixes.length > 0 && <a href="#fixes">What to work on</a>}
             {report.sample && <a href="#sample">A stronger answer</a>}
+            {!!report.skills?.length && <a href="#skills">What the job asks for</a>}
             <a href="#answers">Your answers</a>
             {owner && <a href="#next">Practice again</a>}
           </nav>
 
           <AggregatePanel answers={report.answers} />
 
+          {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
+
           <section class="card fixes" id="fixes">
             <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
             <ol>
               {report.fixes.map((f, n) => (
-                <li key={`${f.turnId}-${n}`}><a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}</li>
+                <li key={`${f.turnId}-${n}`}>
+                  <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
+                  {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
+                  {owner && (
+                    <ObjectionForm id={interview.id} target={{ kind: 'fix', reportId: report.id, index: n }} turnId={f.turnId}
+                      feedback={view.feedback} onSaved={onTalkBack} />
+                  )}
+                </li>
               ))}
             </ol>
           </section>
@@ -149,7 +171,7 @@ export function ReportScreen(props: { id: string }) {
                 <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
                 <div class="diff">
                   {original && <div class="diff-col"><h3>You said</h3><p class="transcript">{original}</p></div>}
-                  <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote></div>
+                  <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote><HearIt text={sample.text} /></div>
                 </div>
                 {changes > 0 && d && (
                   <ul class="small muted what-changed">
@@ -163,15 +185,16 @@ export function ReportScreen(props: { id: string }) {
             );
           })()}
 
+          {/* The first answer is open, to show what is inside; the rest open with a click. */}
           <h2 class="section-title" id="answers">Your answers</h2>
           {answered.map((t, i) => {
             const fb = report.answers.find((a) => a.turnId === t.id);
-            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} open={i === 0} keepsFillers={me.config.sttKeepsFillers} />;
+            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} again={owner} talkBack={talkBack} />;
           })}
 
-          {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
-
           {owner && <SharePanel id={interview.id} />}
+
+          {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
 
           {owner && (
             <section class="card next-card" id="next">
@@ -189,7 +212,7 @@ export function ReportScreen(props: { id: string }) {
       {report?.status !== 'ready' && rl.kind !== 'generating' && answered.length > 0 && (
         <>
           <h2 class="section-title">Your answers</h2>
-          {answered.map((t, i) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} open={i === 0} keepsFillers={me.config.sttKeepsFillers} />)}
+          {answered.map((t, i) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} talkBack={talkBack} />)}
         </>
       )}
 

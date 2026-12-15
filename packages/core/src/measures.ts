@@ -1,7 +1,8 @@
 // The four measures from the spec, plus pace, pauses and repeats, computed by
 // rules so they are cheap, instant and testable. Only rambling needs judgement; the analyzer adds it.
 import { lostBetween, lostMs, type Span } from './lost-audio.ts';
-import type { Answer, FillerHit, Measures, Word } from './types.ts';
+import { turnType } from './question-plan.ts';
+import type { Answer, FillerHit, Measures, Turn, Word } from './types.ts';
 
 export const THRESHOLDS = {
   fillersPerMinute: 5,
@@ -172,11 +173,30 @@ export function findRepeats(transcript: string): string[] {
   return out;
 }
 
+export interface MeasureOptions {
+  /**
+   * Shortest answer worth flagging, in ms; THRESHOLDS.minAnswerMs by default.
+   * null turns the floor off: the closing question, where one sentence is enough.
+   */
+  floorMs?: number | null;
+}
+
+/**
+ * Measures one answered turn. The closing turn has no shortest length, from
+ * the rules or from the model: one short question to the interviewer is a
+ * full answer.
+ */
+export function measureTurn(t: Turn, rambling?: Measures['rambling'], expected?: Measures['expectedLength']): Measures {
+  if (turnType(t) !== 'closing') return measureAnswer(t.answer!, rambling, expected);
+  return measureAnswer(t.answer!, rambling, expected ? { ...expected, minWords: null, minMs: null } : expected, { floorMs: null });
+}
+
 export function measureAnswer(
   answer: Pick<Answer, 'transcript' | 'words' | 'answerLengthMs' | 'timeToStartMs' | 'lostAudio'>,
   rambling: Measures['rambling'] = { flagged: false, quote: null, reason: null },
   /** How long this question calls for. Without it, only the 15-second floor applies. */
   expected: Measures['expectedLength'] = null,
+  opts: MeasureOptions = {},
 ): Measures {
   const fillers = findFillers(answer.transcript, answer.words);
   const lengthMs = answer.answerLengthMs;
@@ -190,7 +210,8 @@ export function measureAnswer(
   const repeats = findRepeats(answer.transcript);
   const wordCount = answer.words.length || tokenize(answer.transcript).length;
   const e = expected;
-  const tooShort = (lengthMs !== null && lengthMs < THRESHOLDS.minAnswerMs)
+  const floor = opts.floorMs === undefined ? THRESHOLDS.minAnswerMs : opts.floorMs;
+  const tooShort = (floor !== null && lengthMs !== null && lengthMs < floor)
     || (e?.minWords != null && wordCount < e.minWords)
     || (lengthMs !== null && e?.minMs != null && lengthMs < e.minMs);
   const tooLong = (e?.maxWords != null && wordCount > e.maxWords)

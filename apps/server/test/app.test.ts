@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '@isim/core';
 import { createNodeSimulator } from '@isim/adapters/node';
 import { createApp, SHARE_VIEWS_PER_HOUR } from '../src/app.ts';
+import { renderSharePage } from '../src/share-page.ts';
 import { configFromEnv } from '../src/config.ts';
 
 function makeApp(extra: Record<string, string> = {}) {
@@ -115,6 +117,45 @@ describe('HTTP API', () => {
     expect(String(exp.body).trim().split('\n')).toHaveLength(3);
   });
 
+  it('talk-back: the owner scores themselves and objects; nobody else can, and staff can read', async () => {
+    const app = makeApp();
+    const a = client(app), b = client(app), ta = client(app);
+    await a.signIn('a@example.edu'); await b.signIn('b@example.edu'); await ta.signIn('ta@example.edu');
+    await a.call('POST', '/api/notice');
+    const started = await a.call('POST', '/api/interviews', { length: 'short' });
+    const id = started.body.interview.id;
+    let turn = started.body.turn;
+    while (turn) {
+      const f = new FormData();
+      f.set('turnId', turn.id);
+      f.set('recordingMs', '45000');
+      f.set('audio', new Blob(['Um, I led the move to a new database and, like, cut costs by 30 percent.'], { type: 'text/plain' }), 'a.txt');
+      turn = (await a.call('POST', `/api/interviews/${id}/answer`, undefined, f)).body.next;
+    }
+    const report = (await a.call('POST', `/api/interviews/${id}/report`, {})).body.report;
+    const turnId = report.answers[0].turnId;
+
+    expect((await a.call('POST', `/api/interviews/${id}/self-rating`, { turnId, score: 4 })).body.grade).toMatchObject({ metric: 'self_score', score: 4 });
+    expect((await a.call('POST', `/api/interviews/${id}/self-rating`, { turnId, score: 9 })).status).toBe(400);
+    const back = await a.call('POST', `/api/interviews/${id}/talk-back`, {
+      target: { kind: 'fix', reportId: report.id, index: 0 }, kind: 'disagree', comment: 'I did give a number.',
+    });
+    expect(back.status).toBe(200);
+    expect(back.body.grade.metric).toBe('disagreement');
+    expect(back.body.reply.comment.length).toBeGreaterThan(10);
+    const view = await a.call('GET', `/api/interviews/${id}`);
+    expect(view.body.feedback.map((g: { metric: string }) => g.metric).sort()).toEqual(['disagreement', 'reply', 'self_score']);
+
+    // Another account is refused, with a 404 that says nothing about the interview.
+    expect((await b.call('POST', `/api/interviews/${id}/self-rating`, { turnId, score: 5 })).status).toBe(404);
+    expect((await b.call('POST', `/api/interviews/${id}/talk-back`, { target: { kind: 'fix', reportId: report.id, index: 0 }, kind: 'disagree' })).status).toBe(404);
+    expect((await b.call('GET', '/api/team/user-feedback')).status).toBe(403);
+    // Staff read it; the user's own grades are not the team's average.
+    const feedback = await ta.call('GET', '/api/team/user-feedback');
+    expect(feedback.body.grades.map((g: { metric: string }) => g.metric).sort()).toEqual(['disagreement', 'reply', 'self_score']);
+    expect((await ta.call('GET', '/api/team/summary')).body.averageRating).toBeNull();
+  });
+
   it('dev mode: the password in Target role unlocks testing switches for that session only', async () => {
     const app = makeApp({ DEV_PASSWORD: 'open-sesame' });
     const a = client(app), other = client(app);
@@ -190,56 +231,7 @@ describe('HTTP API', () => {
   });
 });
 
-describe('Instructor HTTP routes', () => {
-  it('requires sign-in', async () => {
-    const app = makeApp();
-    expect((await app.request('/api/cohorts')).status).toBe(401);
-    expect((await app.request('/api/assignments/open')).status).toBe(401);
-  });
-
-  it('creates a cohort, joins with a code, lists the assignment open and starts from it', async () => {
-    const app = makeApp();
-    const teacher = client(app), student = client(app);
-    await teacher.signIn('teacher@example.edu');
-    await student.signIn('sam@example.edu');
-    await teacher.call('POST', '/api/notice');
-    await student.call('POST', '/api/notice');
-    const created = await teacher.call('POST', '/api/cohorts', { name: 'CS101' });
-    expect(created.status).toBe(201);
-    const joined = await student.call('POST', '/api/cohorts/join', { code: created.body.cohort.joinCode });
-    expect(joined.status).toBe(200);
-    expect(joined.body.instructorName).toBeTruthy();
-    const made = await teacher.call('POST', `/api/cohorts/${created.body.cohort.id}/assignments`, { targetRole: 'Data analyst', questions: 3 });
-    expect(made.status).toBe(201);
-    const open = await student.call('GET', '/api/assignments/open');
-    expect(open.body.assignments).toHaveLength(1);
-    const started = await student.call('POST', '/api/interviews', { assignmentId: made.body.assignment.id });
-    expect(started.status).toBe(201);
-    expect(started.body.interview).toMatchObject({ targetRole: 'Data analyst', questions: 3, assignmentId: made.body.assignment.id });
-  });
-
-  it('the review queue is staff only, and marking it needs staff too', async () => {
-    const app = makeApp();
-    const student = client(app), ta = client(app);
-    await student.signIn('sam@example.edu');
-    await ta.signIn('ta@example.edu');
-    expect((await student.call('GET', '/api/team/review-queue')).status).toBe(403);
-    expect((await student.call('POST', '/api/team/interviews/whatever/review')).status).toBe(403);
-    expect((await ta.call('GET', '/api/team/review-queue')).status).toBe(200);
-  });
-
-  it('progress is refused for a cohort the caller does not teach', async () => {
-    const app = makeApp();
-    const t1 = client(app), t2 = client(app);
-    await t1.signIn('t1@example.edu');
-    await t2.signIn('t2@example.edu');
-    const created = await t1.call('POST', '/api/cohorts', { name: 'One' });
-    expect((await t2.call('GET', `/api/cohorts/${created.body.cohort.id}/progress`)).status).toBe(403);
-    expect((await t1.call('GET', `/api/cohorts/${created.body.cohort.id}/progress`)).status).toBe(200);
-  });
-});
-
-describe('Shareable reports over HTTP', () => {
+describe('Report links', () => {
   /** Sign in, accept the notice, run a short interview to a report; return the client and id. */
   async function withReport(app: ReturnType<typeof makeApp>, email = 'sam@example.edu') {
     const c = client(app);
@@ -265,8 +257,7 @@ describe('Shareable reports over HTTP', () => {
     const { c, id } = await withReport(app);
     const share = await c.call('POST', `/api/interviews/${id}/shares`, { days: 7 });
     expect(share.status).toBe(201);
-    expect(share.body.token).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(share.body.url).toBe(`/share/${share.body.token}`);
+    expect(share.body.url).toMatch(/^\/share\/[A-Za-z0-9_-]{22}$/);
     const stranger = client(app);
     await stranger.signIn('other@example.edu');
     expect((await stranger.call('POST', `/api/interviews/${id}/shares`, {})).status).toBe(404);
@@ -276,16 +267,16 @@ describe('Shareable reports over HTTP', () => {
     const app = makeApp();
     const { c, id } = await withReport(app);
     const share = await c.call('POST', `/api/interviews/${id}/shares`, {});
-    expect((await c.call('GET', '/api/shares')).body.shares).toHaveLength(1);
+    expect((await c.call('GET', `/api/interviews/${id}/shares`)).body.shares).toHaveLength(1);
     expect((await c.call('DELETE', `/api/shares/${share.body.id}`)).status).toBe(200);
-    expect((await c.call('GET', '/api/shares')).body.shares[0].active).toBe(false);
+    expect((await c.call('GET', `/api/interviews/${id}/shares`)).body.shares[0].active).toBe(false);
   });
 
   it('serves the shared report publicly with the right headers and only allowed content', async () => {
     const app = makeApp();
     const { c, id } = await withReport(app);
     const share = await c.call('POST', `/api/interviews/${id}/shares`, {});
-    const res = await app.request(`/share/${share.body.token}`);
+    const res = await app.request(share.body.url);
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
@@ -306,9 +297,12 @@ describe('Shareable reports over HTTP', () => {
     const wrong = await app.request('/share/nope123');
     expect(wrong.status).toBe(404);
     await c.call('DELETE', `/api/shares/${share.body.id}`);
-    const revoked = await app.request(`/share/${share.body.token}`);
+    const revoked = await app.request(share.body.url);
     expect(revoked.status).toBe(404);
-    expect(await wrong.text()).toBe(await revoked.text()); // identical body
+    const text = await wrong.text();
+    expect(text).toBe(await revoked.text()); // a guess learns nothing
+    expect(text).toContain('<h1>'); // a page, not an error code
+    expect(text).toContain('not valid or has expired');
   });
 
   it('rate limits the public route per client IP', async () => {
@@ -322,8 +316,22 @@ describe('Shareable reports over HTTP', () => {
 
   it('only /share/:token is public; the management routes need sign-in', async () => {
     const app = makeApp();
-    expect((await app.request('/api/shares')).status).toBe(401);
+    expect((await app.request('/api/interviews/x/shares')).status).toBe(401);
     expect((await app.request('/api/interviews/x/shares', { method: 'POST', headers: { 'x-requested-with': 'isim' } })).status).toBe(401);
     expect((await app.request('/share/bad')).status).toBe(404); // public: 404 on a bad token, not 401
+  });
+
+  it('escapes what the candidate typed', () => {
+    const html = renderSharePage({
+      owner: { firstName: '<b>Sam', role: '<script>x</script>' },
+      interview: { startedAt: '2026-12-01T10:00:00.000Z', kind: 'Practice', questions: 1 }, report: null,
+    }, true);
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<b>Sam');
+  });
+
+  it('Cloudflare hands share links to the server instead of the app shell', () => {
+    const config = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+    expect(config).toMatch(/run_worker_first = .*"\/share\/\*"/);
   });
 });

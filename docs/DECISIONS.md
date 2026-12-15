@@ -17,6 +17,7 @@ problems in the spec itself.
 | 7 | Delete removes it from your History; nothing is erased (H3, A4) | Two buttons: **Hide from my history** (the spec's delete) and **Delete permanently** | A button that erases nothing shouldn't be the only "delete", and people should be able to remove recordings of their own voice. Check 13 passes with the hide button. The team loses anything a user deletes permanently |
 | 8 | Everything in the table is saved (D1) | It is, except that AI call logs and timeline events are purged after 90 days | These logs hold copies of transcripts and grow fastest; interviews, audio and reports stay |
 | 9 | Not required: feedback on vocal tone and delivery | We report pitch and speed against the words | An addition. It doesn't replace anything the spec asks for |
+| 10 | Not covered (RESEARCH.md §4.4 and the privacy brief suggest it) | We do not opt out of AI providers training on the data (`mip_opt_out`, `data_collection: deny`) | The owner puts cost and reliability first: Deepgram's docs warn the opt-out affects pricing, and OpenRouter's narrows which providers can serve a model. The notice and privacy page say so plainly |
 
 Self-serve **Delete all my data** (account, interviews and audio) is also an addition.
 
@@ -60,3 +61,44 @@ The limit is enforced in the browser; the server enforces the upload size.
   speak at different speeds. Under 15 s is always short. Pace is flagged only at
   the extremes (over 230 or under 90 words a minute), and the separate "Rushed"
   delivery signal is gone, so one fast answer is not flagged twice.
+- **The interviewer does not cut in on a long answer** (decided 2026-12-15; it was
+  built in the formats branch and taken out). It added a lot of moving parts for
+  something the report already tells you afterwards.
+- **The one-way format is audio only.** The recorded-video style interview
+  (§4.9) is presented as the shape of the interview, not as a video call:
+  nothing is filmed and nobody watches live. The app says so on the setup screen
+  rather than leaving it to be discovered.
+- **Setup asks one question about the kind of interview** (decided 2026-12-15):
+  Practice, Interview or One-way video style, instead of a mode and a format,
+  because one-way has only one way to run. After that comes the length. The kinds
+  of questions and the practice help are closed rows that say what is set now, so
+  nobody has to open them, and Start works without touching anything.
+- **No emoji icons in the app.** The owner finds they look machine-made. Plain
+  text marks (✓, ▸, →) stay.
+- **The app picks the kinds of questions, unless the candidate wants to.** With 3
+  or more questions, setup has a list to open, in Practice only (2026-12-15): in a real
+  interview nobody chooses what they are asked. The same list has the skills from a
+  pasted job posting, all ticked to begin with. Behavioral questions always stay, and every kind
+  ticked is asked. There are never more kinds than questions; the closing turn
+  counts as a kind, though not as a question. Under 3 questions
+  everything is behavioral. Setup shows no sample questions and no order, so the
+  interview stays unpredictable.
+- **The interviewer answers the closing questions.** The answer is spoken, then
+  kept in the report. The interviewer is told not to invent facts about a real
+  company. If the AI is slow or fails, a stock line is used, so the interview
+  always ends normally. The reply itself is not scored.
+- **A job posting steers some questions, and the report says what came of it**
+  (decided 2026-12-15). Each skill is aimed at by at most one main question, and
+  about one in three of the story and situational questions stays ordinary. The
+  candidate is never told which question was for which skill. The report says "you
+  showed this", "we asked, but it didn't come through" or "it never came up", and
+  a skill that never came up is not counted against anyone.
+- **No story bank.** It was built in the tailoring branch and taken out: a place to
+  write stories is a different product from practising an interview.
+- **A report can be shared by link or printed** (decided 2026-12-15). A link works for
+  7 days unless the owner picks 1 or 30, and can be turned off at any time. The
+  reader needs no account. The page has the report, a first name and the role,
+  and never the recording, the full transcript or the email address.
+- **No classes and no review list.** Cohorts with join codes and assignments, and a
+  staff list of reports to check, were built in the instructor branch and taken
+  out: running a course is a different product from practising an interview.
