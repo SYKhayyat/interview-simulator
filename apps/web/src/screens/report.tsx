@@ -10,7 +10,7 @@ import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard } from './report/answer-card.tsx';
 import { HearIt } from './report/hear-it.tsx';
-import { ObjectionForm, withChangedFeedback } from './report/talk-back.tsx';
+import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
 import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
@@ -105,6 +105,10 @@ export function ReportScreen(props: { id: string }) {
       )}
 
       {rl.kind === 'generating' && <Generating since={rl.since} progress={progress} />}
+      {rl.kind === 'generating' && owner && interview.drillTurnId && report?.status !== 'ready' && answered[0] && (
+        <QuickSelfRating id={interview.id} turnId={answered[0].id} mine={selfScoreOf(view.feedback, answered[0].id)}
+          onSaved={(g) => setView((v) => (v ? { ...v, feedback: [...v.feedback.filter((x) => x.id !== g.id), g] } : v))} />
+      )}
       {rl.kind === 'error' && (
         <ErrorBox message={rl.message} onRetry={rl.retry ? () => void generate(true) : undefined} />
       )}

@@ -85,7 +85,7 @@ export function ReportWithSelfRating(props: { id: string }) {
       <section class="card self-rating">
         <h1>Before you read our scores</h1>
         <p class="muted">
-          How do you think you did? Rate each answer out of 5, from 1 (I did not really answer it) to 5 (that was a strong answer).
+          Optional: how do you think you did? Rate each answer out of 5, from 1 (I did not really answer it) to 5 (that was a strong answer).
           Your scores are kept beside ours, and they do not change your report.
         </p>
         <ol class="self-rating-list">
@@ -105,9 +105,9 @@ export function ReportWithSelfRating(props: { id: string }) {
         {error && <p class="error-text" role="alert">{error}</p>}
         <div class="actions">
           <button class="btn btn-primary btn-lg" disabled={!allRated || opening} onClick={() => void openReport()}>
-            {allRated ? 'See my report' : 'See my report (rate each answer first)'}
+            {allRated ? 'See my report' : 'See my report with my scores'}
           </button>
-          <button class="btn btn-lg" onClick={() => { rememberSkip(props.id); setPhase('open'); }}>Skip</button>
+          <button class="btn btn-lg" onClick={() => { rememberSkip(props.id); setPhase('open'); }}>Skip to my report</button>
           <Link to="/history" class="btn btn-quiet btn-lg">Back to History</Link>
         </div>
         <p class="small muted">Skip means it is not asked again for this interview.</p>

@@ -559,6 +559,9 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .self-rating-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 1rem; }
 .self-rating-list li { border-top: 1px solid var(--line); padding-top: .85rem; }
 .self-rating-q { margin: 0 0 .5rem; }
+.quick-rating { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .75rem 0; }
+.quick-rating-picks { display: inline-flex; gap: .25rem; }
+.quick-on { background: var(--blue-l); color: var(--blue-d); font-weight: 700; }
 .self-badge { display: inline-block; margin-left: .5rem; padding: .1rem .55rem; border-radius: 999px; background: var(--blue-l); color: var(--blue-d); font-size: .85rem; font-weight: 600; }
 .self-agree { background: #ecfdf5; color: #065f46; }
 .talk-back { margin-top: .5rem; }
