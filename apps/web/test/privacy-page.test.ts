@@ -23,6 +23,14 @@ describe('privacy.html', () => {
     expect(page).toContain('data_collection');
   });
 
+  it('says what talking back to the feedback stores, and that it is deleted with it', () => {
+    // talk-back (§4.2): a self-rating, a disagreement and the reply under it are
+    // kept with the interview. The page has to say so, and say they go on delete.
+    expect(page).toMatch(/score your own answer/i);
+    expect(page).toMatch(/never mixed into them/i);
+    expect(page).toMatch(/Delete permanently[\s\S]{0,400}your own scores/i);
+  });
+
   it('says the user can delete, instead of only asking the operator', () => {
     expect(page).toContain('Delete permanently');
     expect(page).toContain('Delete all my data');
