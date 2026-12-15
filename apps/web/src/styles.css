@@ -522,3 +522,7 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .ring .ring-val { transition: none; }
   .btn, .choice { transition: none; }
 }
+
+/* The drill button inside an answer card leaves the card's own spacing alone. */
+.answer-again-row { margin: .5rem 0 .75rem; }
+.fix li .answer-again { margin-left: .5rem; }

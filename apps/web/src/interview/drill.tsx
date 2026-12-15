@@ -7,6 +7,7 @@ import { api, ApiError } from '../api.ts';
 import { Link } from '../components.tsx';
 import { dateTime, duration } from '../lib/format.ts';
 import { navigate } from '../router.ts';
+import { markStartedHere } from '../screens/live.tsx';
 
 /** A one-question run that repeats an earlier question. */
 export const isDrill = (i: { drillInterviewId?: string | null; drillTurnId?: string | null }): boolean => !!i.drillTurnId;
@@ -30,6 +31,8 @@ export function AnswerAgain(props: { interviewId: string; turnId: string; small?
     try {
       const r = await api.start({ targetRole: '', mode: 'practice', questions: 1, drillOf: { interviewId: props.interviewId, turnId: props.turnId } });
       if ('dev' in r) throw new ApiError(0, 'dev', 'That started dev mode instead of a drill. Try again from the report.');
+      // The click is the browser's speech permission, and the live screen already has the question.
+      markStartedHere({ interview: r.interview, turn: r.turn });
       navigate(`/interviews/${r.interview.id}/live`);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Could not start that question again.');

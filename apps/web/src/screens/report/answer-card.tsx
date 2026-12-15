@@ -6,6 +6,7 @@ import type { AnswerFeedback } from '@isim/core';
 import { lostMs } from '@isim/core/lost-audio';
 import { api, type Turn } from '../../api.ts';
 import { Spinner } from '../../components.tsx';
+import { AnswerAgain } from '../../interview/drill.tsx';
 import { playable } from '../../lib/media.ts';
 import { PitchAndSpeed } from '../prosody.tsx';
 import { Flags, highlight, MeasureTiles } from './measures.tsx';
@@ -27,7 +28,7 @@ function Player(props: { url: string; audio: RefObject<HTMLAudioElement | null> 
   return <audio ref={props.audio} controls src={src} class="audio" />;
 }
 
-export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; open: boolean; keepsFillers: boolean }) {
+export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; open: boolean; keepsFillers: boolean; again?: boolean }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
@@ -54,6 +55,7 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
           )}
         </div>
       )}
+      {props.again && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
       {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
