@@ -3,7 +3,7 @@
 import type { Interview, Packet, Turn } from './types.ts';
 
 export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v3';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v7';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v9';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
@@ -96,6 +96,7 @@ export function analyzerSystem(listens = false): string {
     '- "star" scores the answer structure 0 to 3 for each part: situation (a specific real event with stakes), task (YOUR own responsibility, not the team\'s), action (concrete steps you personally took), result (a measured outcome tied to those actions). 0 = absent, 3 = clear and specific.',
     ...(listens ? ['- "delivery" is one or two sentences on how the answer sounded, from its recording: what worked and what to change. Point to a moment by quoting its words where you can.'] : []),
     '- Exactly 3 fixes, the most important first. Each fix is one or two sentences, concrete (what to do differently next time), and its "id" is the answer it comes from; do not write ids such as A1 in any text, the candidate never sees them.',
+    '- A pause to think before answering is not a fault, even when the slowStart flag is set. Never make it one of the 3 fixes while there is anything else to improve, and if you do mention it, say that a few seconds to think is fine.',
     '- "verdict" is two or three sentences with the overall judgement: would this interview have moved the candidate forward, and the biggest reason. Start with what they can be pleased with, if there is anything. If the answers were jokes, hostile, or otherwise not a serious attempt, say so plainly first.',
     '- "sample" rewrites the weakest answer into a strong one: that answer\'s id, and 60 to 120 words in the first person as the candidate could say them. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets]. Never invent facts. If the original was a joke or offensive, write a serious answer to the same question using placeholders.',
     listens

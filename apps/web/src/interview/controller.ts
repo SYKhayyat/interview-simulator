@@ -70,6 +70,8 @@ export interface ControllerDeps {
   config: ClientConfig;
   /** Off on phones: mobile browsers give the mic to one consumer at a time. */
   liveTranscript: boolean;
+  /** Practice mode writes each question on screen, unless this is false. */
+  questionText?: boolean;
 }
 
 export class InterviewController {
@@ -94,7 +96,7 @@ export class InterviewController {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
-      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice',
+      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && deps.questionText !== false,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
@@ -126,7 +128,7 @@ export class InterviewController {
   async ask(): Promise<void> {
     const { turn } = this.state;
     this.hush();
-    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice });
+    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice && this.deps.questionText !== false });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
     if (this.disposed || this.state.turn.id !== turn.id) return;
@@ -137,7 +139,12 @@ export class InterviewController {
     await this.listen();
   }
 
-  /** Interview mode hides the question, but one that could not be read aloud has to be seen. */
+  /** Shows this question's text to someone practicing without it; the next one is hidden again. */
+  revealQuestion(): void {
+    if (this.practice) this.set({ showQuestion: true });
+  }
+
+  /** The question can be hidden, but one that could not be read aloud has to be seen. */
   private showUnspoken(): void {
     if (!this.state.showQuestion) this.set({ showQuestion: true, notice: 'The voice did not work, so here is the question in writing.' });
   }
@@ -185,7 +192,7 @@ export class InterviewController {
     this.set({ repeating: false });
   }
 
-  /** Skip the spoken question (practice mode, where its text is on screen). */
+  /** Skip the spoken question (practice mode, where its text is on screen or one click away). */
   skipSpeaking(): void {
     if (this.practice) stopSpeaking();
   }

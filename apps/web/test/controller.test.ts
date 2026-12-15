@@ -103,3 +103,38 @@ describe('InterviewController', () => {
     c.dispose();
   });
 });
+
+describe('the question on screen', () => {
+  const config = { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 };
+  const open = (mode: string, questionText?: boolean) =>
+    new InterviewController({ ...(interview as object), mode } as never, turn('t1'), 0, { config, liveTranscript: false, questionText });
+  beforeEach(() => { vi.useFakeTimers(); h.lost = []; h.numbers.mockResolvedValue(true); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is written in practice and never in an interview', async () => {
+    const practice = open('practice');
+    const real = open('interview', true);
+    await practice.ask();
+    await real.ask();
+    real.revealQuestion();
+    expect(practice.state.showQuestion).toBe(true);
+    expect(real.state.showQuestion).toBe(false);
+    practice.dispose();
+    real.dispose();
+  });
+
+  it('stays hidden when turned off, can be shown, and is hidden again for the next one', async () => {
+    h.answer.mockResolvedValue({ interview: { ...(interview as object), mode: 'practice' }, next: turn('t2') });
+    const c = open('practice', false);
+    expect(c.state.showQuestion).toBe(false);
+    await c.ask();
+    expect(c.state.showQuestion).toBe(false);
+    c.revealQuestion();
+    expect(c.state.showQuestion).toBe(true);
+    void c.done();
+    await flush();
+    expect(c.state.turn.id).toBe('t2');
+    expect(c.state.showQuestion).toBe(false);
+    c.dispose();
+  });
+});
