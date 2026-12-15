@@ -43,8 +43,8 @@ export interface InterviewState {
   /** Whether the question's text is on screen. */
   showQuestion: boolean;
   /**
-   * Whether the interviewer's voice is audible right now: the question being asked,
-   * or the one being read again. The sound wave is this and nothing else — the mic
+   * Whether it is the interviewer's turn to be heard: the question being asked (from
+   * the moment its sound is requested), or the one being read again. The sound wave is this and nothing else — the mic
    * is not heard by the page, and waiting for an answer is not a sound.
    */
   voicePlaying: boolean;
@@ -118,7 +118,9 @@ export class InterviewController {
     if (this.disposed) return;
     this.state = { ...this.state, ...patch };
     // Derived on every change, so no state has to be told about the voice twice.
-    this.state.voicePlaying = !this.voiceFailed && (this.state.phase === 'speaking' || this.state.repeating);
+    // Read again only counts while listening: ending the interview mid-repeat stops the voice.
+    const { phase, repeating } = this.state;
+    this.state.voicePlaying = !this.voiceFailed && (phase === 'speaking' || (phase === 'listening' && repeating));
     for (const l of this.listeners) l(this.state);
   }
 

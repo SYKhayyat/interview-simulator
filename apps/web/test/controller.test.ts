@@ -84,7 +84,9 @@ describe('InterviewController', () => {
   // recorded there is no voice, and no wave: waiting for someone to speak is not a sound.
   it('has the voice playing while the question is being asked, not while it listens', async () => {
     const c = make();
-    await c.ask();
+    const asked = c.ask();
+    expect(c.state.voicePlaying).toBe(true);
+    await asked;
     expect(c.state.phase).toBe('listening');
     expect(c.state.voicePlaying).toBe(false);
     c.dispose();
@@ -106,12 +108,23 @@ describe('InterviewController', () => {
     h.answer.mockResolvedValue({ interview, next: turn('t2') });
     const c = make();
     await c.ask();
+    const heard: boolean[] = [];
+    c.subscribe((s) => { if (s.turn.id === 't2' && s.phase === 'speaking') heard.push(s.voicePlaying); });
     await c.done();
     await flush();
     expect(c.state.turn.id).toBe('t2');
+    expect(heard.at(-1)).toBe(true);
     expect(c.state.voicePlaying).toBe(false);
-    h.speak.mockResolvedValue({ ok: false });
-    await c.repeat();
+    c.dispose();
+  });
+
+  it('has the voice playing while a question is read again, and not once the interview is ended', async () => {
+    const c = make();
+    await c.ask();
+    h.speak.mockReturnValue(new Promise(() => {})); // still being read
+    void c.repeat();
+    expect(c.state.voicePlaying).toBe(true);
+    void c.end();
     expect(c.state.voicePlaying).toBe(false);
     c.dispose();
   });
