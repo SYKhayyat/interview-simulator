@@ -2,7 +2,7 @@
 // providers exist; Workers, Node, the CLI and the MCP server all call it.
 import {
   type AiCallSink, type AnalyzerStrategy, backgroundSink, type Clock, HybridAnalyzer, type IdGenerator, type InterviewerStrategy, type JudgeStrategy, LlmJudge, type BuildInfo,
-  LlmInterviewer, type LlmStrategy, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
+  LlmInterviewer, type LlmStrategy, LlmReplier, LlmVocabulary, loggedLlm, loggedTts, type Repository, type Role, type RolePolicy, RuleAnalyzer,
   ScriptedInterviewer, type SimulatorConfig, type SttStrategy, type TtsStrategy, type VocabularyStrategy, withFallback,
 } from '@isim/core';
 import { AnthropicLlm, COMPATIBLE_PRESETS, GeminiLlm, OpenAiCompatibleLlm } from './llm/providers.ts';
@@ -156,6 +156,8 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
     ids, clock, aiSink, roles: emailRoles(env),
     interviewer: buildInterviewer(env, llm),
     analyzer: buildAnalyzer(env, reportLlm),
+    // The short reply to an objection reads like the report, so it uses the report model.
+    replier: new LlmReplier(reportLlm),
     stt: buildStt(env, opts.fetch),
     tts: tts && loggedTts(tts, aiSink),
     vocabulary: buildVocabulary(env, llm),

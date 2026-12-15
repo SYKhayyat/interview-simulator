@@ -4,6 +4,8 @@ import type {
   Account, AiCall, DevSettings, Grade, Interview, InterviewFormat, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
+import type { DrillComparison } from '@isim/core/drill';
+
 import type { TeamRow } from '@isim/core/team';
 import type { EvalBoard, RerunKind } from '@isim/core/evals';
 import type { EvalReview, EvalRun } from '@isim/core';
@@ -18,7 +20,8 @@ export type { Account, AiCall, DevSettings, Grade, Interview, InterviewFormat, R
 export interface CapStatus { exempt: boolean; limit: number; used: number; held: number; remaining: number; resetsAt: string }
 export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; maxAnswerMs: number; warnAtMs: number; [k: string]: unknown }
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
-export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null }
+export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null; feedback: Grade[] }
+export interface TalkBackResult { grade: Grade; reply: Grade | null; replyFailed: 'cap' | 'budget' | 'model' | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
 
 /** How long a request may take before the client gives up (AUDIT 3.6). */
@@ -68,9 +71,15 @@ export const api = {
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
-  /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; format?: InterviewFormat }) =>
+  /**
+   * Starts an interview; when the role is the dev password, unlocks dev mode
+   * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md),
+   * and `format` picks the one-way format (docs/plan/8-formats.md).
+   */
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; drillOf?: { interviewId: string; turnId: string }; format?: InterviewFormat }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
+  /** Every attempt at the question a drill repeats; null when it is not a drill or its source is gone. */
+  drillComparison: (id: string) => request<{ comparison: DrillComparison | null }>('GET', `/api/interviews/${encodeURIComponent(id)}/drill`),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),
@@ -131,6 +140,12 @@ export const api = {
   },
   rate: (id: string, score: number, comment: string) =>
     request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
+  /** The user's own 1–5 for one answer, asked before our scores are shown (talk-back). */
+  selfRate: (id: string, turnId: string, score: number) =>
+    request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/self-rating`, { turnId, score }),
+  /** "I disagree" or "What do you mean?" on a fix or a note, and the short reply if one comes. */
+  talkBack: (id: string, body: { target: { kind: 'fix'; reportId: string; index: number } | { kind: 'note'; reportId: string; turnId: string }; kind: 'disagree' | 'clarify'; comment?: string }) =>
+    request<TalkBackResult>('POST', `/api/interviews/${encodeURIComponent(id)}/talk-back`, body),
   audioUrl: (id: string, turnId: string) => `/api/interviews/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/audio`,
   /** Streamed server speech, for an <audio src>: it starts playing as the first bytes arrive. */
   ttsUrl: (text: string) => `/api/tts?text=${encodeURIComponent(text)}`,
@@ -153,6 +168,8 @@ export const api = {
   grade: (id: string, body: { target: Grade['target']; metric: string; score?: number; comment?: string }) =>
     request<{ grade: Grade }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/grades`, body),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
+  /** Read-only: every self-rating, objection and reply, for the team and eval screens. */
+  userFeedback: () => request<{ grades: Grade[] }>('GET', '/api/team/user-feedback'),
   exportUrl: '/api/team/export',
 
   /**

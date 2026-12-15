@@ -287,6 +287,8 @@ export function createApp(d: AppDeps) {
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));
   api.get('/history/summary', async (c) => c.json({ points: await d.sim.historySummary(me(c)) }));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
+  // The attempts at the question a drill repeats; null when it is not a drill or its source is gone.
+  api.get('/interviews/:id/drill', async (c) => c.json({ comparison: await d.sim.drillComparison(me(c), c.req.param('id')) }));
   api.delete('/interviews/:id', async (c) => { await d.sim.delete(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.delete('/interviews/:id/permanently', async (c) => { await d.sim.deletePermanently(me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.post('/interviews/:id/restore', async (c) => { await d.sim.restore(me(c), c.req.param('id')); return c.json({ ok: true }); });
@@ -352,6 +354,16 @@ export function createApp(d: AppDeps) {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });
   });
+  // Talking back to the feedback (§4.2, §4.14): the owner scores themselves, and
+  // may object to a fix or a note. Both are the owner's alone; staff have /team.
+  api.post('/interviews/:id/self-rating', async (c) => {
+    const body = await jsonBody<{ turnId?: unknown; score?: unknown }>(c);
+    return c.json({ grade: await d.sim.selfRate(me(c), c.req.param('id'), body) });
+  });
+  api.post('/interviews/:id/talk-back', async (c) => {
+    const body = await jsonBody<{ target?: unknown; kind?: unknown; comment?: unknown }>(c);
+    return c.json(await d.sim.talkBack(me(c), c.req.param('id'), body));
+  });
   // What the browser works out from a recording — its pitch track and where the
   // microphone lost sound — sent after the answer itself so it adds no wait.
   api.post('/interviews/:id/turns/:turnId/pitch', async (c) => {
@@ -408,6 +420,8 @@ export function createApp(d: AppDeps) {
   // ---- Team -------------------------------------------------------------------
 
   api.get('/team/interviews', async (c) => c.json({ rows: await d.sim.teamList(me(c)) }));
+  // Read-only: what people said about their own reports (talk-back).
+  api.get('/team/user-feedback', async (c) => c.json({ grades: await d.sim.userFeedback(me(c)) }));
   api.get('/team/summary', async (c) => c.json(await d.sim.teamSummary(me(c))));
   api.get('/team/export', async (c) => {
     const lines = d.sim.exportLines(me(c)); // throws forbidden before streaming starts

@@ -6,10 +6,15 @@ import { DomainError, errorMessage } from './errors.ts';
 import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
 import { aggregate } from './aggregate.ts';
+import { attemptMeasures, compareAttempts, type DrillComparison } from './drill.ts';
 import { formatQuestions, INTERVIEW_FORMATS } from './formats.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
+import {
+  cleanComment, DISAGREEMENT_METRIC, parseTalkBackKind, parseTalkBackTarget, REPLY_METRIC, REPLIES_PER_REPORT, selfScore,
+  SELF_SCORE_METRIC, talkBackKey, type ReplyStrategy, type TalkBackTarget,
+} from './talk-back.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
@@ -18,7 +23,7 @@ import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS,
-  type Account, type Grade, type GradeTarget, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
+  type Account, type AnswerFeedback, type Grade, type GradeTarget, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode, type Report, type TrendPoint,
   type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
@@ -82,6 +87,8 @@ export interface SimulatorDeps {
   evalAnalyzers?: { transcript?: AnalyzerStrategy; audio?: AnalyzerStrategy };
   /** Grades reports on the eval screen. */
   judge?: JudgeStrategy;
+  /** Writes the short reply to a user's objection (talk-back). Absent: objections are stored without one. */
+  replier?: ReplyStrategy;
 }
 
 /** All counts are main questions. */
@@ -105,6 +112,12 @@ export interface StartOptions {
   questions?: number;
   /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
   length?: InterviewLength;
+  /**
+   * Ask one earlier question again: a practice interview of one question, the
+   * source's wording word for word, with no follow-ups. A follow-up drills its
+   * main question. Everything else is worked out here, not by the caller.
+   */
+  drillOf?: { interviewId: string; turnId: string } | null;
 }
 
 export interface AnswerInput {
@@ -136,6 +149,17 @@ export interface InterviewView {
   turns: Turn[];
   report: Report | null;
   rating: Grade | null;
+  /** The user's self-ratings and disagreements, and the replies to them (talk-back). */
+  feedback: Grade[];
+}
+
+export interface TalkBackResult {
+  /** The disagreement or question they filed. Always saved, even when no reply follows. */
+  grade: Grade;
+  /** The coach's short answer, or null. */
+  reply: Grade | null;
+  /** Why there is no reply: this report's cap, today's budget, or the model failed. */
+  replyFailed: 'cap' | 'budget' | 'model' | null;
 }
 
 /** Dev mode "make this step fail": thrown inside the retry so the real failure path runs. */
@@ -155,6 +179,10 @@ function parseNudge(v: unknown): { atMs: number; text: string } | null {
 /** The word list is made in the background; past this it is given up, and transcribing goes without it. */
 const VOCABULARY_TIMEOUT_MS = 6000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The user's own grades of this feature (talk-back), which a report screen shows beside ours. */
+const isTalkBack = (g: Grade): boolean =>
+  (g.source === 'user' && (g.metric === SELF_SCORE_METRIC || g.metric === DISAGREEMENT_METRIC)) || (g.source === 'ai' && g.metric === REPLY_METRIC);
 
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
@@ -256,22 +284,28 @@ export class Simulator {
 
   async start(account: Account, opts: StartOptions): Promise<{ interview: Interview; turn: Turn }> {
     if (!account.noticeAcceptedAt) throw new DomainError('notice_required', 'Please read and accept the recording notice first.');
+    // A drill's source is checked before anything is spent: its owner, and that the turn is its own.
+    const drill = opts.drillOf ? await this.drillSource(account, opts.drillOf) : null;
     await this.checkBudget(account);
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const exempt = isStaff(account) || !!account.dev?.noCap;
     const format = opts.format ?? 'standard';
     if (!INTERVIEW_FORMATS.includes(format)) throw new DomainError('invalid', 'The format must be "standard" or "one_way".');
-    // A one-way interview shows the question and runs on its own clock, which is
-    // what practice mode does; nothing about it is by ear only.
-    const mode = format === 'one_way' ? 'practice' : opts.mode ?? 'practice';
+    // A drill is practice: the question is on screen, because it is the same question again.
+    // So is a one-way interview, which shows the question and runs on its own clock:
+    // nothing about it is by ear only.
+    const mode: InterviewMode = drill || format === 'one_way' ? 'practice' : (opts.mode ?? 'practice');
     if (!INTERVIEW_MODES.includes(mode)) throw new DomainError('invalid', 'The mode must be "practice" or "interview".');
-    const asked = opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS;
+    const asked = drill ? 1 : (opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS);
     if (!Number.isInteger(asked) || asked < 1 || asked > MAX_QUESTIONS) {
       throw new DomainError('invalid', `The number of questions must be from 1 to ${MAX_QUESTIONS}.`);
     }
-    // The format's own limit, so a four-question one-way interview still fits the 10-minute stop.
-    const questions = formatQuestions(format, account.dev?.mainQuestions ?? asked);
-    const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
+    // One question, whatever the settings say: a drill repeats exactly one. A
+    // one-way interview takes the format's own limit, so four still fit the
+    // 10-minute stop.
+    const questions = drill ? 1 : formatQuestions(format, account.dev?.mainQuestions ?? asked);
+    // The source's role is copied: the same question is about the same job.
+    const role = drill ? drill.interview.targetRole : ((opts.targetRole ?? '').trim().slice(0, 120) || null);
     const now = this.now();
     const interview: Interview = {
       id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, format, questions, status: 'in_progress',
@@ -280,6 +314,7 @@ export class Simulator {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
         analyzer: this.deps.analyzer.id, commit: this.build.commit, dirty: this.build.dirty,
       },
+      drillInterviewId: drill?.originalInterviewId ?? null, drillTurnId: drill?.originalTurnId ?? null,
     };
     // The insert is the cap check (AUDIT 1.1): it counts and inserts in one statement.
     const cap = exempt ? null : { sinceIso: day.start.toISOString(), activeSinceIso: this.staleBefore(), limit: this.config.dailyQuestions };
@@ -292,9 +327,44 @@ export class Simulator {
     // first question has been spoken and answered, so nothing waits for it: the
     // prompt it costs used to be added to the wait before the interviewer spoke.
     this.background(this.prepareVocabulary(interview));
+    if (drill) {
+      // The wording is copied, not asked: the same question word for word, with no call to the interviewer.
+      const copied = await this.copyTurn(interview, drill.turn.prompt);
+      if (!copied) throw new DomainError('conflict', 'That question could not be asked again.');
+      return { interview: (await this.repo.getInterview(interview.id))!, turn: copied };
+    }
     const turn = await this.askNext(interview, [], account);
     if (!turn) throw new DomainError('ai_unavailable', 'The interviewer could not open the interview.');
     return { interview: (await this.repo.getInterview(interview.id))!, turn };
+  }
+
+  /**
+   * What a drill repeats: the source interview (the caller must own it) and its
+   * main question — a follow-up drills the question it followed up. The pointers
+   * stored on the new drill are the original's, so a drill of a drill joins the
+   * same list of attempts.
+   */
+  private async drillSource(account: Account, of: { interviewId: string; turnId: string }): Promise<{
+    interview: Interview; turn: Turn; originalInterviewId: string; originalTurnId: string;
+  }> {
+    const source = await this.ownInterview(account, String(of.interviewId));
+    const turns = await this.repo.listTurns(source.id);
+    const turn = turns.find((t) => t.id === of.turnId);
+    if (!turn) throw new DomainError('not_found', 'That question is not part of the interview it names.');
+    const main = turn.kind === 'question' ? turn : (turns.find((t) => t.kind === 'question' && t.mainIndex === turn.mainIndex) ?? turn);
+    return {
+      interview: source, turn: main,
+      originalInterviewId: source.drillInterviewId ?? source.id, originalTurnId: source.drillTurnId ?? main.id,
+    };
+  }
+
+  /** The drill's one question as its only turn: stored, so nothing ever asks the model for it. */
+  private async copyTurn(interview: Interview, prompt: string): Promise<Turn | null> {
+    const turn: Turn = {
+      id: this.deps.ids.next(), interviewId: interview.id, index: 0, kind: 'question', mainIndex: 0,
+      prompt, askedAt: this.now(), answer: null,
+    };
+    return (await this.repo.addTurn(turn)) ? turn : null;
   }
 
   private staleBefore(): string {
@@ -610,7 +680,7 @@ export class Simulator {
       const agg = answers.length ? aggregate(answers) : null;
       const scores = answers.map((a) => a.score).filter((x): x is number => typeof x === 'number');
       return {
-        id: i.id, startedAt: i.startedAt, mode: i.mode,
+        id: i.id, startedAt: i.startedAt, mode: i.mode, drill: !!(i.drillInterviewId || i.drillTurnId),
         score: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
         fillerPerMinute: agg?.fillerPerMinute ?? null,
         answerLengthMs: agg?.medianAnswerLengthMs ?? null,
@@ -621,12 +691,51 @@ export class Simulator {
     return points.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   }
 
+  /**
+   * Every attempt at the question a drill repeats, oldest first, with the
+   * arithmetic between the last two (docs/plan/3-drill.md). Null when this is
+   * not a drill, or its source is gone or hidden: a drill outlives its source,
+   * and then opens as an ordinary one-question report with no comparison.
+   */
+  async drillComparison(account: Account, id: string): Promise<DrillComparison | null> {
+    const drill = await this.visibleInterview(account, id);
+    const sourceId = drill.drillInterviewId;
+    const turnId = drill.drillTurnId;
+    if (!sourceId || !turnId) return null;
+    const source = await this.repo.getInterview(sourceId);
+    if (!source || source.deletedByUser || source.ownerId !== drill.ownerId) return null;
+    const sourceTurn = (await this.repo.listTurns(sourceId)).find((t) => t.id === turnId);
+    if (!sourceTurn) return null;
+    const later = await this.repo.listDrills(sourceId, turnId, drill.ownerId);
+    const list = [source, ...later.filter((i) => i.id !== source.id)];
+    const parts = await this.repo.turnsAndReports(list.map((i) => i.id));
+    const attempts = list.map((i) => ({
+      interviewId: i.id, startedAt: i.startedAt,
+      // The source answers that turn; a drill has one turn, its own copy of the question.
+      // A drill of a live interview still in progress has no report yet: not measured, not zero.
+      measures: attemptMeasures(this.feedbackOf(parts.get(i.id), i.id === sourceId ? turnId : null)),
+    }));
+    return { question: sourceTurn.prompt, attempts, ...compareAttempts(attempts) };
+  }
+
+  /** The latest ready report's judgement of one attempt's answer, or null when it has none. */
+  private feedbackOf(part: { turns: Turn[]; reports: Report[] } | undefined, turnId: string | null): AnswerFeedback | null {
+    if (!part) return null;
+    const turn = turnId ? part.turns.find((t) => t.id === turnId) : part.turns[0];
+    const report = latestReport(part.reports);
+    if (!turn || report?.status !== 'ready') return null;
+    return report.answers.find((a) => a.turnId === turn.id) ?? null;
+  }
+
   async view(account: Account, id: string): Promise<InterviewView> {
     const interview = await this.visibleInterview(account, id);
     const [turns, reports, grades] = await Promise.all([this.repo.listTurns(id), this.repo.listReports(id), this.repo.listGrades(id)]);
     const report = latestReport(reports);
     const rating = report ? grades.find((g) => g.metric === 'usefulness' && g.target.kind === 'report' && g.reportId === report.id && g.author === interview.ownerId) ?? null : null;
-    return { interview, turns, report, rating };
+    // Self-ratings are about the answer, so they survive a new report; objections and
+    // replies are about points of one report, so they come from the one on screen.
+    const feedback = grades.filter((g) => isTalkBack(g) && (g.metric === SELF_SCORE_METRIC || g.reportId === (report?.id ?? null)));
+    return { interview, turns, report, rating, feedback };
   }
 
   async audio(account: Account, interviewId: string, turnId: string): Promise<{ bytes: Uint8Array; mime: string }> {
@@ -822,6 +931,117 @@ export class Simulator {
     };
     await this.repo.saveGrade(grade);
     return grade;
+  }
+
+  // ---- Talk back to the feedback (§4.2, §4.14) -------------------------------
+
+  /**
+   * The user's own 1–5 for one answer, asked before our scores are shown.
+   * Owner only: `grade()` is staff-only and takes any metric; this one takes a
+   * single metric and a turn of their own interview, so a student can file it.
+   */
+  async selfRate(account: Account, id: string, input: { turnId?: unknown; score?: unknown }): Promise<Grade> {
+    const interview = await this.ownInterview(account, id);
+    const score = selfScore(input.score);
+    if (score === null) throw new DomainError('invalid', 'Your own score is a whole number from 1 to 5.');
+    const turnId = String(input.turnId ?? '');
+    const turn = (await this.repo.listTurns(id)).find((t) => t.id === turnId);
+    if (!turn?.answer) throw new DomainError('invalid', 'That answer is not part of this interview.');
+    const report = latestReport(await this.repo.listReports(id));
+    // One id per turn and person, so scoring the same answer again replaces it.
+    const grade: Grade = {
+      id: `self:${interview.id}:${turnId}:${account.id}`, interviewId: interview.id, target: { kind: 'turn', turnId },
+      source: 'user', author: account.id, metric: SELF_SCORE_METRIC, score, label: null, comment: null,
+      reportId: report?.id ?? null, createdAt: this.now(),
+    };
+    await this.repo.saveGrade(grade);
+    return grade;
+  }
+
+  /**
+   * "I disagree" or "What do you mean?" on one fix or note, with an optional
+   * comment, and a short reply that quotes their own words. The objection is
+   * saved before the model is asked, so a failed reply costs the user nothing
+   * but the reply. No score, rating or report is touched.
+   */
+  async talkBack(account: Account, id: string, input: { target?: unknown; kind?: unknown; comment?: unknown }): Promise<TalkBackResult> {
+    const interview = await this.ownInterview(account, id);
+    const target = parseTalkBackTarget(input.target);
+    const kind = parseTalkBackKind(input.kind);
+    if (!target || !kind) throw new DomainError('invalid', 'Send a fix or a note of this report, and whether you disagree or want it explained.');
+    const report = await this.reportTargeted(id, target);
+    const fix = target.kind === 'fix' ? report.fixes[target.index]! : null;
+    const turnId = fix ? fix.turnId : (target as { turnId: string }).turnId;
+    const feedback = report.answers.find((a) => a.turnId === turnId)!;
+    const claim = fix ? fix.text : feedback.note;
+    const grade: Grade = {
+      id: `talkback:${report.id}:${talkBackKey(target)}:${account.id}`, interviewId: interview.id, target, source: 'user',
+      author: account.id, metric: DISAGREEMENT_METRIC, score: null, label: kind, comment: cleanComment(input.comment),
+      reportId: report.id, createdAt: this.now(),
+    };
+    await this.repo.saveGrade(grade);
+
+    // Caps: this report's replies, and today's AI budget (a refusal here leaves the objection saved).
+    const key = `reply:${report.id}`;
+    if (!(await this.repo.hit(key, REPLIES_PER_REPORT, ''))) return { grade, reply: null, replyFailed: 'cap' };
+    try {
+      await this.checkBudget(account);
+    } catch {
+      await this.repo.refund(key);
+      return { grade, reply: null, replyFailed: 'budget' };
+    }
+    const replier = this.deps.replier;
+    if (!replier) {
+      await this.repo.refund(key);
+      return { grade, reply: null, replyFailed: 'model' };
+    }
+    const turn = (await this.repo.listTurns(id)).find((t) => t.id === turnId);
+    try {
+      const said = await withTimeout(
+        (signal) => replier.reply({
+          question: turn?.prompt ?? '', answer: turn?.answer?.transcript ?? '', claim, claimKind: target.kind, kind,
+          comment: grade.comment, interviewId: interview.id, signal,
+        }),
+        this.config.aiTimeoutMs, 'The reply',
+      );
+      const reply: Grade = {
+        id: this.deps.ids.next(), interviewId: interview.id, target: { kind: 'turn', turnId }, source: 'ai', author: said.model,
+        metric: REPLY_METRIC, score: null, label: said.quote, comment: said.text, reportId: report.id, createdAt: this.now(),
+      };
+      await this.repo.saveGrade(reply);
+      return { grade, reply, replyFailed: null };
+    } catch (e) {
+      // A reply that was never written gave the user nothing: it does not spend the report's cap.
+      await this.repo.refund(key);
+      console.error(`[talk-back] interview ${interview.id} reply failed: ${errorMessage(e)}`);
+      return { grade, reply: null, replyFailed: 'model' };
+    }
+  }
+
+  /** The stored report a talk-back target points into, checked to be this interview's current one. */
+  private async reportTargeted(id: string, target: TalkBackTarget): Promise<Report> {
+    const report = latestReport(await this.repo.listReports(id));
+    if (!report || report.status !== 'ready') throw new DomainError('conflict', 'There is no report to talk back to yet.');
+    if (report.id !== target.reportId) throw new DomainError('conflict', 'That report has been replaced. Reload the page and try again.');
+    if (target.kind === 'fix') {
+      if (!Number.isInteger(target.index) || target.index < 0 || target.index >= report.fixes.length) {
+        throw new DomainError('invalid', 'That is not one of the report\'s fixes.');
+      }
+    } else if (!report.answers.some((a) => a.turnId === target.turnId)) {
+      throw new DomainError('invalid', 'That is not one of the report\'s notes.');
+    }
+    return report;
+  }
+
+  /**
+   * Every self-rating and disagreement of every interview, and the replies: the team
+   * reads them on the team screen and admins on the eval screen, read-only.
+   */
+  async userFeedback(account: Account): Promise<Grade[]> {
+    if (!isStaff(account) && !this.isAdminEmail(account.email)) {
+      throw new DomainError('forbidden', 'This list is for the team and the eval screen.');
+    }
+    return this.repo.listUserGrades();
   }
 
   /** A grade may only point at a turn or report of the interview it is filed under (AUDIT 3.4). */

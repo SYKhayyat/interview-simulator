@@ -91,6 +91,13 @@ export interface Interview {
   deletedByUser: boolean;
   failureReason: string | null;
   strategies: StrategyStamp;
+  /**
+   * Set when this interview is a drill: the interview that holds the original
+   * attempt at the same question. A drill of a drill points at the original.
+   */
+  drillInterviewId?: string | null;
+  /** The original main question a drill asks again; null on every other interview. */
+  drillTurnId?: string | null;
 }
 
 export type TurnKind = 'question' | 'follow_up';
@@ -255,6 +262,8 @@ export interface TrendPoint {
   id: string;
   startedAt: string;
   mode: InterviewMode;
+  /** One question, asked again: kept in the data so History can mark it, not drawn as a trend point. */
+  drill?: boolean;
   score: number | null;
   fillerPerMinute: number | null;
   answerLengthMs: number | null;
@@ -345,8 +354,8 @@ export interface Grade {
 
 // ---- Logs and events -----------------------------------------------------
 
-/** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. */
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'eval';
+/** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. 'reply' is a talk-back answer to one objection. */
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'reply' | 'eval';
 
 export interface AiCall {
   id: string;

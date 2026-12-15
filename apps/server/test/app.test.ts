@@ -115,6 +115,45 @@ describe('HTTP API', () => {
     expect(String(exp.body).trim().split('\n')).toHaveLength(3);
   });
 
+  it('talk-back: the owner scores themselves and objects; nobody else can, and staff can read', async () => {
+    const app = makeApp();
+    const a = client(app), b = client(app), ta = client(app);
+    await a.signIn('a@example.edu'); await b.signIn('b@example.edu'); await ta.signIn('ta@example.edu');
+    await a.call('POST', '/api/notice');
+    const started = await a.call('POST', '/api/interviews', { length: 'short' });
+    const id = started.body.interview.id;
+    let turn = started.body.turn;
+    while (turn) {
+      const f = new FormData();
+      f.set('turnId', turn.id);
+      f.set('recordingMs', '45000');
+      f.set('audio', new Blob(['Um, I led the move to a new database and, like, cut costs by 30 percent.'], { type: 'text/plain' }), 'a.txt');
+      turn = (await a.call('POST', `/api/interviews/${id}/answer`, undefined, f)).body.next;
+    }
+    const report = (await a.call('POST', `/api/interviews/${id}/report`, {})).body.report;
+    const turnId = report.answers[0].turnId;
+
+    expect((await a.call('POST', `/api/interviews/${id}/self-rating`, { turnId, score: 4 })).body.grade).toMatchObject({ metric: 'self_score', score: 4 });
+    expect((await a.call('POST', `/api/interviews/${id}/self-rating`, { turnId, score: 9 })).status).toBe(400);
+    const back = await a.call('POST', `/api/interviews/${id}/talk-back`, {
+      target: { kind: 'fix', reportId: report.id, index: 0 }, kind: 'disagree', comment: 'I did give a number.',
+    });
+    expect(back.status).toBe(200);
+    expect(back.body.grade.metric).toBe('disagreement');
+    expect(back.body.reply.comment.length).toBeGreaterThan(10);
+    const view = await a.call('GET', `/api/interviews/${id}`);
+    expect(view.body.feedback.map((g: { metric: string }) => g.metric).sort()).toEqual(['disagreement', 'reply', 'self_score']);
+
+    // Another account is refused, with a 404 that says nothing about the interview.
+    expect((await b.call('POST', `/api/interviews/${id}/self-rating`, { turnId, score: 5 })).status).toBe(404);
+    expect((await b.call('POST', `/api/interviews/${id}/talk-back`, { target: { kind: 'fix', reportId: report.id, index: 0 }, kind: 'disagree' })).status).toBe(404);
+    expect((await b.call('GET', '/api/team/user-feedback')).status).toBe(403);
+    // Staff read it; the user's own grades are not the team's average.
+    const feedback = await ta.call('GET', '/api/team/user-feedback');
+    expect(feedback.body.grades.map((g: { metric: string }) => g.metric).sort()).toEqual(['disagreement', 'reply', 'self_score']);
+    expect((await ta.call('GET', '/api/team/summary')).body.averageRating).toBeNull();
+  });
+
   it('dev mode: the password in Target role unlocks testing switches for that session only', async () => {
     const app = makeApp({ DEV_PASSWORD: 'open-sesame' });
     const a = client(app), other = client(app);

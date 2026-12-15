@@ -11,6 +11,9 @@ import type { Turn } from './types.ts';
  */
 export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; nextMain: number } {
   const { turns, mainQuestions } = ctx;
+  // A drill is one question asked again: its flow ends after that one answer,
+  // whatever the interviewer would otherwise do with a follow-up (brief 3).
+  if (ctx.interview.drillTurnId) return { ask: 'end', nextMain: 0 };
   const last = turns[turns.length - 1];
   if (!last) return { ask: 'first_question', nextMain: 0 };
   // One-way format: a recorded answer and straight on to the next question. A

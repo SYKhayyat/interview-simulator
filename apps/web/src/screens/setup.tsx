@@ -10,6 +10,7 @@ import { levelMeter, microphone, MicError, type MicProblem, support } from '../l
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
 import { markStartedHere } from './live.tsx';
+import { WarmUp } from './warmup.tsx';
 
 const MODES: { id: InterviewMode; title: string; tagline: string; points: string[] }[] = [
   { id: 'practice', title: 'Practice', tagline: 'Learn at your own pace.', points: [
@@ -53,6 +54,8 @@ export function Setup() {
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set while the optional warm-up card is up, holding what Start was going to send. */
+  const [warmup, setWarmup] = useState<{ questions?: number } | null>(null);
   const stopMeter = useRef<(() => void) | null>(null);
   const loud = useRef(0);
 
@@ -108,7 +111,7 @@ export function Setup() {
     } catch { /* not the password: say nothing */ }
   };
 
-  const start = async (questionsOverride?: number) => {
+  const startNow = async (questionsOverride?: number) => {
     setBusy(true);
     setError(null);
     try {
@@ -131,6 +134,21 @@ export function Setup() {
 
   const firstName = me.account.name?.split(/\s+/)[0];
   const used = cap.exempt ? 0 : Math.max(0, cap.limit - cap.remaining);
+
+  // Interview mode offers a warm-up line first (idea 8); practice mode starts straight away.
+  const start = (questionsOverride?: number) => {
+    if (mode === 'interview') setWarmup({ questions: questionsOverride });
+    else void startNow(questionsOverride);
+  };
+
+  if (warmup) {
+    return (
+      <WarmUp
+        onStart={() => { const w = warmup; setWarmup(null); void startNow(w.questions); }}
+        onBack={() => setWarmup(null)}
+      />
+    );
+  }
 
   return (
     <div class="setup">
