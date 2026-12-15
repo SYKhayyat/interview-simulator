@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatQuestions, formatLabel, ONE_WAY, ONE_WAY_TIPS, oneWayClock, planNext } from '@isim/core';
+import { formatLabel, ONE_WAY, ONE_WAY_TIPS, oneWayClock, planNext, buildPacket } from '@isim/core';
 import type { Interview, Turn } from '@isim/core';
 
 const interview = (format: Interview['format'], questions = 3): Interview => ({
@@ -25,11 +25,14 @@ describe('the one-way format', () => {
     expect(planNext(ctx)).toEqual({ ask: 'follow_up', nextMain: 1 });
   });
 
-  it('clamps the questions so four fit inside the ten-minute stop', () => {
-    expect(formatQuestions('one_way', 10)).toBe(4);
-    expect(formatQuestions('one_way', 2)).toBe(2);
-    expect(formatQuestions('standard', 10)).toBe(10);
-    expect(ONE_WAY.maxQuestions * (ONE_WAY.thinkingMs + ONE_WAY.answerMs)).toBeLessThanOrEqual(10 * 60_000);
+  it('tells the report about the format, and where the interviewer cut in', () => {
+    const answer = { transcript: 'hi', words: [], audioKey: null, audioMime: null, timeToStartMs: 0, answerLengthMs: 1, durationMs: 1, submittedAt: '', timedOut: false };
+    const turn = (nudged: { atMs: number; text: string } | null): Turn => ({ ...answered(0, 'question'), answer: { ...answer, nudged } });
+    expect(buildPacket(interview('one_way'), [turn(null)]).format).toBe('one_way');
+    const standard = buildPacket(interview('standard'), [turn({ atMs: 180_000, text: 'x' }), turn(null)]);
+    expect(standard).not.toHaveProperty('format');
+    expect(standard.answers[0]!.nudgedAtMs).toBe(180_000);
+    expect(standard.answers[1]).not.toHaveProperty('nudgedAtMs');
   });
 
   it('gives a fixed countdown, then a fixed recording, then no more', () => {

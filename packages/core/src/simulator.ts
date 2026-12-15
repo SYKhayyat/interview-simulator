@@ -7,7 +7,7 @@ import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
 import { aggregate } from './aggregate.ts';
 import { attemptMeasures, compareAttempts, type DrillComparison } from './drill.ts';
-import { formatQuestions, INTERVIEW_FORMATS } from './formats.ts';
+import { INTERVIEW_FORMATS } from './formats.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
@@ -106,7 +106,7 @@ export interface StartOptions {
   targetRole?: string | null;
   /** Default: practice. A one-way interview is always practice: its own rules come from the format. */
   mode?: InterviewMode;
-  /** Default: standard. One-way clamps the questions so the format fits (formats.ts). */
+  /** Default: standard. */
   format?: InterviewFormat;
   /** Main questions, 1 to 10. Default: 3. */
   questions?: number;
@@ -300,10 +300,8 @@ export class Simulator {
     if (!Number.isInteger(asked) || asked < 1 || asked > MAX_QUESTIONS) {
       throw new DomainError('invalid', `The number of questions must be from 1 to ${MAX_QUESTIONS}.`);
     }
-    // One question, whatever the settings say: a drill repeats exactly one. A
-    // one-way interview takes the format's own limit, so four still fit the
-    // 10-minute stop.
-    const questions = drill ? 1 : formatQuestions(format, account.dev?.mainQuestions ?? asked);
+    // One question, whatever the settings say: a drill repeats exactly one.
+    const questions = drill ? 1 : (account.dev?.mainQuestions ?? asked);
     // The source's role is copied: the same question is about the same job.
     const role = drill ? drill.interview.targetRole : ((opts.targetRole ?? '').trim().slice(0, 120) || null);
     const now = this.now();
@@ -693,7 +691,7 @@ export class Simulator {
 
   /**
    * Every attempt at the question a drill repeats, oldest first, with the
-   * arithmetic between the last two (docs/plan/3-drill.md). Null when this is
+   * arithmetic between this one and the one before (docs/plan/3-drill.md). Null when this is
    * not a drill, or its source is gone or hidden: a drill outlives its source,
    * and then opens as an ordinary one-question report with no comparison.
    */
@@ -715,7 +713,7 @@ export class Simulator {
       // A drill of a live interview still in progress has no report yet: not measured, not zero.
       measures: attemptMeasures(this.feedbackOf(parts.get(i.id), i.id === sourceId ? turnId : null)),
     }));
-    return { question: sourceTurn.prompt, attempts, ...compareAttempts(attempts) };
+    return { question: sourceTurn.prompt, attempts, ...compareAttempts(attempts, attempts.findIndex((x) => x.interviewId === drill.id)) };
   }
 
   /** The latest ready report's judgement of one attempt's answer, or null when it has none. */

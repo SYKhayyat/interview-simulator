@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { InterviewStatus } from '@isim/core';
-import { modeLabel, questionCount } from '@isim/core/labels';
+import { interviewLabel, questionCount } from '@isim/core/labels';
 import { api, ApiError, summarizeTeam, type TeamRow } from '../api.ts';
 import { ErrorBox, Link, Loading, Tile } from '../components.tsx';
 import { dateTime, STATUS_LABEL, usd } from '../lib/format.ts';
@@ -70,7 +70,7 @@ export function Team() {
                 <td data-label="Date">{dateTime(r.interview.startedAt)}</td>
                 <td data-label="User"><span title={r.owner.email}>{r.owner.name}</span></td>
                 <td data-label="Role">{r.interview.targetRole ?? '—'}</td>
-                <td data-label="Type">{modeLabel(r.interview.mode)}, {questionCount(r.interview.questions)}</td>
+                <td data-label="Type">{interviewLabel(r.interview)}, {questionCount(r.interview.questions)}</td>
                 <td data-label="Status">
                   <span class={`status status-${r.interview.status}`}>{STATUS_LABEL[r.interview.status]}</span>
                   {r.interview.deletedByUser && <span class="status status-deleted">Removed by user</span>}

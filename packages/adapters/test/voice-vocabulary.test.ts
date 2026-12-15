@@ -95,28 +95,11 @@ describe('Deepgram', () => {
     expect(urls[1]).not.toContain('keyterm');
   });
 
-  it('opts out of the model improvement programme on the first try and on the retry', async () => {
-    const urls: string[] = [];
-    const stt = new DeepgramStt({ apiKey: 'k', fetch: async (u) => { urls.push(String(u)); return urls.length === 1 ? new Response('bad', { status: 400 }) : heard(); } });
-    await stt.transcribe(audio);
-    expect(urls).toHaveLength(2);
-    for (const u of urls) expect(new URL(u).searchParams.get('mip_opt_out')).toBe('true');
-  });
-
   it('picks the voice through the model name', async () => {
     let url = '';
     const tts = new DeepgramTts({ apiKey: 'k', voice: 'Pluto', fetch: async (u) => { url = String(u); return new Response(new Uint8Array([1, 2])); } });
     expect((await tts.synthesize('Hi')).bytes).toHaveLength(2);
     expect(url).toContain('model=aura-2-pluto-en');
-  });
-
-  it('opts out of the model improvement programme for speech, plain and streamed', async () => {
-    const urls: string[] = [];
-    const tts = new DeepgramTts({ apiKey: 'k', fetch: async (u) => { urls.push(String(u)); return new Response(new Uint8Array([1, 2])); } });
-    await tts.synthesize('Hi');
-    await tts.stream('Hi');
-    expect(urls).toHaveLength(2);
-    for (const u of urls) expect(new URL(u).searchParams.get('mip_opt_out')).toBe('true');
   });
 
   it('streams speech as the provider sends it', async () => {

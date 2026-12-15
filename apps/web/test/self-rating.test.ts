@@ -29,14 +29,15 @@ it('asks the owner once, about a finished interview with a report', () => {
 });
 
 it('asks before the report exists, because opening the page is what produces it', () => {
-  // The bug wave-1 found: the report is made on first view, so a fresh interview
-  // (and every drill, whose report is always new) used to skip the card entirely
-  // and show our scores first.
+  // The report is made on first view, so a fresh interview used to skip the card
+  // entirely and show our scores first.
   expect(shouldAskSelfRating(view({ report: null }), 'u1', false)).toBe(true);
-  // A one-question drill is the same rule: one answer, no report yet.
-  expect(shouldAskSelfRating(view({ report: null, turns: [{ id: 'd1', answer: {} }] }), 'u1', false)).toBe(true);
-  // And a drill that has already been scored is not asked again.
-  expect(shouldAskSelfRating(view({ report: null, turns: [{ id: 'd1', answer: {} }], feedback: [score('d1')] }), 'u1', false)).toBe(false);
+});
+
+it('never puts the card in front of a repeat of one question', () => {
+  const drill = { ownerId: 'u1', status: 'completed', drillTurnId: 't9' };
+  expect(shouldAskSelfRating(view({ interview: drill, report: null }), 'u1', false)).toBe(false);
+  expect(shouldAskSelfRating(view({ interview: drill }), 'u1', false)).toBe(false);
 });
 
 it('stops asking once every answer has a score, or when it was skipped', () => {

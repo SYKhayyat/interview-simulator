@@ -2,7 +2,7 @@
 // out; each section lives in its own file under ./report/.
 import { useEffect, useState } from 'preact/hooks';
 import { rewriteDelta } from '@isim/core';
-import { modeLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
+import { interviewLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { api, ApiError, isStaff, type InterviewView, type TalkBackResult } from '../api.ts';
 import { ErrorBox, Link, Loading, Steps } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
@@ -10,7 +10,7 @@ import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard } from './report/answer-card.tsx';
 import { HearIt } from './report/hear-it.tsx';
-import { ObjectionForm, withChangedFeedback } from './report/talk-back.tsx';
+import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
 import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
@@ -86,7 +86,7 @@ export function ReportScreen(props: { id: string }) {
         <div>
           <h1>Interview report</h1>
           <p class="muted">
-            {dateTime(interview.startedAt)} · {interview.targetRole ?? 'No target role'} · {modeLabel(interview.mode)}, {questionCount(interview.questions)} ·{' '}
+            {dateTime(interview.startedAt)} · {interview.targetRole ?? 'No target role'} · {interviewLabel(interview)}, {questionCount(interview.questions)} ·{' '}
             <span class={`status status-${interview.status}`}>{STATUS_LABEL[interview.status]}</span>
             {interview.deletedByUser && <span class="status status-deleted">Removed by user</span>}
           </p>
@@ -105,6 +105,10 @@ export function ReportScreen(props: { id: string }) {
       )}
 
       {rl.kind === 'generating' && <Generating since={rl.since} progress={progress} />}
+      {rl.kind === 'generating' && owner && interview.drillTurnId && report?.status !== 'ready' && answered[0] && (
+        <QuickSelfRating id={interview.id} turnId={answered[0].id} mine={selfScoreOf(view.feedback, answered[0].id)}
+          onSaved={(g) => setView((v) => (v ? { ...v, feedback: [...v.feedback.filter((x) => x.id !== g.id), g] } : v))} />
+      )}
       {rl.kind === 'error' && (
         <ErrorBox message={rl.message} onRetry={rl.retry ? () => void generate(true) : undefined} />
       )}
@@ -176,11 +180,11 @@ export function ReportScreen(props: { id: string }) {
             );
           })()}
 
-          {/* Every answer shows its evidence without a click, not only the first (idea 8). */}
+          {/* The first answer is open, to show what is inside; the rest open with a click. */}
           <h2 class="section-title" id="answers">Your answers</h2>
-          {answered.map((t) => {
+          {answered.map((t, i) => {
             const fb = report.answers.find((a) => a.turnId === t.id);
-            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} again={owner} talkBack={talkBack} />;
+            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} again={owner} talkBack={talkBack} />;
           })}
 
           {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
@@ -201,7 +205,7 @@ export function ReportScreen(props: { id: string }) {
       {report?.status !== 'ready' && rl.kind !== 'generating' && answered.length > 0 && (
         <>
           <h2 class="section-title">Your answers</h2>
-          {answered.map((t) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} talkBack={talkBack} />)}
+          {answered.map((t, i) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} talkBack={talkBack} />)}
         </>
       )}
 

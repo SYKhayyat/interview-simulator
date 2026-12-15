@@ -79,8 +79,10 @@ export interface ControllerDeps {
   liveTranscript: boolean;
   /** This page picked up an interview someone else's page started (see oneWayAnchor). */
   resumed?: boolean;
-  /** The off-track nudge, on by default; the person can turn it off (see setNudge). */
+  /** The off-track nudge, on by default; the person can turn it off on the setup screen. */
   nudge?: boolean;
+  /** Practice mode writes each question on screen, unless this is false. */
+  questionText?: boolean;
 }
 
 export class InterviewController {
@@ -97,10 +99,10 @@ export class InterviewController {
   private meter: (() => void) | null = null;
   /** How long the microphone has been quiet, in milliseconds. */
   private quietMs = 0;
+  /** One-way: the person chose to start the take early. */
+  private thoughtEnough = false;
   /** Whether the interviewer has already cut in on this answer. */
   private nudged = false;
-  /** The person's nudge setting, changeable while the interview runs. */
-  private nudgeOn: boolean;
   /** Recorded time at which to next tell the server a long answer is still going. */
   private nextPingMs = PAUSE_PING_MS;
   /** Settles once the latest answer's lost audio is stored, or there was none. */
@@ -113,9 +115,8 @@ export class InterviewController {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
-      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice', oneWay: null, nudgeAtMs: null,
+      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, nudgeAtMs: null,
     };
-    this.nudgeOn = deps.nudge !== false;
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
   }
@@ -173,7 +174,7 @@ export class InterviewController {
   async ask(): Promise<void> {
     const { turn } = this.state;
     this.hush();
-    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice, oneWay: null, nudgeAtMs: null });
+    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice && (this.oneWay || this.deps.questionText !== false), oneWay: null, nudgeAtMs: null });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
     if (this.disposed || this.state.turn.id !== turn.id) return;
@@ -187,33 +188,40 @@ export class InterviewController {
     await this.listen();
   }
 
+  /** One-way: ready before the 30 seconds are up. */
+  startTake(): void {
+    this.thoughtEnough = true;
+  }
+
   /**
    * The one-way format's thinking countdown, run from a fixed anchor so a page
    * loaded again carries on where it was. When it reaches zero the take starts.
    */
   private async think(turnId: string): Promise<void> {
     const anchor = this.oneWayAnchor(turnId);
+    this.thoughtEnough = false;
     for (;;) {
       if (this.disposed || this.ending || this.state.turn.id !== turnId) return;
       const clock = oneWayClock(anchor, Date.now());
-      if (clock.phase !== 'thinking') {
-        // Already recording time, or out of it: whatever is left of the take.
-        this.set({ phase: 'thinking', oneWay: clock });
-        return;
-      }
+      if (clock.phase !== 'thinking' || this.thoughtEnough) return;
       this.set({ phase: 'thinking', oneWay: clock });
       await new Promise((r) => setTimeout(r, Math.min(250, clock.thinkingLeftMs)));
     }
   }
 
-  /** Interview mode hides the question, but one that could not be read aloud has to be seen. */
+  /** Shows this question's text to someone practicing without it; the next one is hidden again. */
+  revealQuestion(): void {
+    if (this.practice) this.set({ showQuestion: true });
+  }
+
+  /** The question can be hidden, but one that could not be read aloud has to be seen. */
   private showUnspoken(): void {
     if (!this.state.showQuestion) this.set({ showQuestion: true, notice: 'The voice did not work, so here is the question in writing.' });
   }
 
   /** Put the answer on hold (practice mode). The one-way format has no pause: one take. */
   pause(): void {
-    if (!this.practice || this.oneWay || this.state.phase !== 'listening' || this.state.paused) return;
+    if (!this.practice || this.oneWay || this.state.phase !== 'listening' || this.state.paused || this.state.repeating) return;
     this.recorder.pause();
     this.live.stop();
     this.event('answer_paused', { ms: Math.round(this.recorder.elapsedMs) });
@@ -254,7 +262,7 @@ export class InterviewController {
     this.set({ repeating: false });
   }
 
-  /** Skip the spoken question (practice mode, where its text is on screen). */
+  /** Skip the spoken question (practice mode, where its text is on screen or one click away). */
   skipSpeaking(): void {
     if (this.practice) stopSpeaking();
   }
@@ -328,11 +336,6 @@ export class InterviewController {
     this.live.stop();
   }
 
-  /** The person turns the off-track nudge on or off; it applies to the answer in progress. */
-  setNudge(on: boolean): void {
-    this.nudgeOn = on;
-  }
-
   /**
    * The off-track nudge: the interviewer cuts in once, in a gap between words,
    * and asks for the result. The recorder is paused while its line plays, so
@@ -345,7 +348,9 @@ export class InterviewController {
     this.recorder.pause();
     this.live.stop();
     this.event('nudge', { atMs });
-    this.set({ nudgeAtMs: atMs, live: '' });
+    // 'repeating' is the interviewer talking mid-answer: Pause and Done wait for it, so neither
+    // can start the recorder under our own voice.
+    this.set({ nudgeAtMs: atMs, repeating: true });
     try {
       await this.sayNudge();
     } finally {
@@ -354,6 +359,7 @@ export class InterviewController {
         this.recorder.resume();
         if (this.state.liveAvailable) this.live.start(true);
         this.quietMs = 0;
+        this.set({ repeating: false });
       }
     }
   }
@@ -370,7 +376,7 @@ export class InterviewController {
   private nudgeNow(): boolean {
     return mayNudge({
       mode: this.state.interview.mode, format: this.state.interview.format, kind: this.state.turn.kind,
-      elapsedMs: this.recorder.elapsedMs, quietMs: this.quietMs, enabled: this.nudgeOn, alreadyNudged: this.nudged,
+      elapsedMs: this.recorder.elapsedMs, quietMs: this.quietMs, enabled: this.deps.nudge !== false, alreadyNudged: this.nudged,
     });
   }
 

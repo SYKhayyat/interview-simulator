@@ -1,4 +1,4 @@
-// An optional warm-up before an interview: say "I am excited" out loud, then
+// An optional warm-up before a practice interview, turned off on the setup screen: say "I am excited" out loud, then
 // start whenever you like. It is skippable and promises nothing about nerves
 // (RESEARCH §5: say "practice the format", never "beat your nerves").
 import { useEffect, useState } from 'preact/hooks';
@@ -27,7 +27,7 @@ export function WarmUp(props: { onStart: () => void; onBack: () => void }) {
         <p class="small muted">
           In one study, people about to perform did better after saying they were excited than after trying to calm down
           (Brooks, 2014). That is a single study of a different situation, so this app makes no claim about your nerves.
-          It is a warm-up you can skip.
+          It is a warm-up you can skip, or turn off in the settings.
         </p>
         <div class="actions">
           <button class="btn btn-primary btn-lg" onClick={props.onStart}>Start the interview →</button>

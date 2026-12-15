@@ -8,7 +8,7 @@
 // spoken question does, so the two can never be audible together: whichever
 // starts second stops the first.
 //
-// The off-track nudge ("Let me stop you there. What was the result?") is one of
+// The off-track nudge ("Let me stop you there. What's the bottom line?") is one of
 // these clips too: it cuts into an answer, so it has to arrive at once.
 import { claim, release, type FillerKind, type Sound, FILLER_KINDS } from '@isim/core';
 

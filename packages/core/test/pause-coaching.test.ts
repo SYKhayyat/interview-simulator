@@ -3,6 +3,7 @@
 // outranks a problem the app actually measured.
 import { describe, expect, it } from 'vitest';
 import { ruleFixes } from '../src/analyzers.ts';
+import { analyzerSystem } from '../src/prompts.ts';
 import type { Answer, Measures, Turn } from '../src/types.ts';
 
 const answer = (transcript: string): Answer => ({
@@ -55,4 +56,8 @@ describe('slow start coaching', () => {
     const fixes = ruleFixes([turn('t1', 0)], new Map([['t1', withPause]]));
     expect(fixes[0]!.text).toContain('stopped for 4 s');
   });
+});
+
+it('tells the AI too, whose fixes come first in the report', () => {
+  for (const listens of [false, true]) expect(analyzerSystem(listens)).toContain('A pause to think before answering is not a fault');
 });

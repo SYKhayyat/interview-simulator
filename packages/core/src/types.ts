@@ -405,6 +405,8 @@ export interface Packet {
   targetRole: string | null;
   /** packet-v1 had `length` instead of these two. */
   mode?: InterviewMode;
+  /** Since packet-v3, and only when it is not the standard format. */
+  format?: InterviewFormat;
   questions?: number;
   length?: InterviewLength;
   answers: PacketAnswer[];
@@ -420,6 +422,8 @@ export interface PacketAnswer {
   question: string;
   transcript: string;
   timedOut: boolean;
+  /** Since packet-v3: where the interviewer cut in on a long answer (ms of recording). */
+  nudgedAtMs?: number;
   timing: { timeToStartMs: number | null; answerLengthMs: number | null; durationMs: number | null };
   /** Where the recording lost the voice (ms from the start); the transcript has gaps there. */
   lostAudio?: { startMs: number; endMs: number }[];

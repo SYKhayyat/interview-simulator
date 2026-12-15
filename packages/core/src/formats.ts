@@ -16,11 +16,6 @@ export const ONE_WAY = {
   thinkingMs: 30_000,
   /** One recorded answer. No pause, no second take. */
   answerMs: 2 * 60_000,
-  /**
-   * 30 s of thinking plus 2 min of answer is 2.5 min a question, so four fit
-   * inside the 10-minute hard stop. A longer one-way interview would run into it.
-   */
-  maxQuestions: 4,
   /** A one-way interview never comes back with a second question. */
   followUps: 0,
 } as const;
@@ -53,11 +48,6 @@ export function oneWayClock(anchorMs: number, nowMs: number): OneWayClock {
   return { phase: 'over', thinkingLeftMs: 0, recordingLeftMs: 0 };
 }
 
-/** How many main questions a format allows, whatever was asked for. */
-export function formatQuestions(format: InterviewFormat, wanted: number): number {
-  return format === 'one_way' ? Math.min(wanted, ONE_WAY.maxQuestions) : wanted;
-}
-
 export const formatLabel = (f: InterviewFormat) => (f === 'one_way' ? 'One-way video style' : 'Standard');
 
 /**
@@ -66,11 +56,11 @@ export const formatLabel = (f: InterviewFormat) => (f === 'one_way' ? 'One-way v
  * meet it, not being surprised by it in a real interview.
  */
 export const ONE_WAY_TIPS: readonly string[] = [
-  'Look at the camera, not at the question, while you answer',
+  'On the day, look at the camera while you answer, not at the question',
   'Say the result out loud: what changed, and by how much',
   'One take. There is no pause and no second try',
-  'Nobody is listening live, so the silences are yours: fill them deliberately',
+  'Nobody nods or reacts. Keep going as if somebody did',
 ];
 
 /** What the one-way format does not record, said plainly: it is audio only. */
-export const ONE_WAY_NOTICE = 'Your answer is recorded as audio only. This is the shape of the interview, not a video call: nothing is filmed and nobody is watching live.';
+export const ONE_WAY_NOTICE = 'Your answer is recorded as sound only. Nothing is filmed.';

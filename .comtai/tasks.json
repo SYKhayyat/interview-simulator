@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 20,
+  "next_id": 21,
   "tasks": [
     {
       "id": 1,
@@ -206,6 +206,21 @@
     },
     {
       "id": 17,
+      "title": "merge origin/privacy 07b09d6 (opt-out removal) into wave-1 and re-run the check",
+      "state": "done",
+      "branch": "wave-1",
+      "location": {
+        "file": "packages/adapters/src/speech/stt.ts",
+        "line": 20
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T12:03:01.347232804Z",
+      "updated": "2026-12-15T12:08:25.339667594Z"
+    },
+    {
+      "id": 18,
       "title": "One-way video format (§4.9): setup choice, 30 s countdown, 2-minute take, no follow-ups",
       "state": "done",
       "branch": "formats",
@@ -219,7 +234,7 @@
       "updated": "2026-12-15T11:32:58.538435058Z"
     },
     {
-      "id": 18,
+      "id": 19,
       "title": "Off-track nudge (§4.16): once per practice answer, in a gap, recorder paused while it plays",
       "state": "done",
       "branch": "formats",
@@ -233,7 +248,7 @@
       "updated": "2026-12-15T11:32:58.575154969Z"
     },
     {
-      "id": 19,
+      "id": 20,
       "title": "Record fillers/nudge.mp3 with npm run make-fillers (needs DEEPGRAM_API_KEY); until then the nudge falls back to the provider voice",
       "state": "todo",
       "branch": "formats",

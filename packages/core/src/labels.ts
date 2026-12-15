@@ -1,4 +1,5 @@
-import type { AnswerFeedback, InterviewMode, Turn } from './types.ts';
+import { formatLabel } from './formats.ts';
+import type { AnswerFeedback, InterviewFormat, InterviewMode, Turn } from './types.ts';
 
 /** Human labels for turns: "Q2", "Q2 · follow-up 1". Shared by the web report, CLI and MCP server. */
 export function turnLabels(turns: Turn[]): Map<string, string> {
@@ -12,6 +13,9 @@ export function turnLabels(turns: Turn[]): Map<string, string> {
 }
 
 export const modeLabel = (m: InterviewMode) => (m === 'interview' ? 'Interview mode' : 'Practice mode');
+
+/** What kind of interview it was: its format where that is not the standard one, else its mode. */
+export const interviewLabel = (i: { mode: InterviewMode; format?: InterviewFormat }) => (i.format === 'one_way' ? formatLabel(i.format) : modeLabel(i.mode));
 export const questionCount = (n: number) => `${n} question${n === 1 ? '' : 's'}`;
 
 export type GradeLevel = 'strong' | 'almost' | 'work';

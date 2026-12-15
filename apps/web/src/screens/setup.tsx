@@ -7,6 +7,7 @@ import { api, ApiError } from '../api.ts';
 import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
 import { time } from '../lib/format.ts';
 import { levelMeter, microphone, MicError, type MicProblem, support } from '../lib/media.ts';
+import { aidOn, mobile, offersWarmUp, PRACTICE_AIDS, setAid, type PracticeAid } from '../lib/practice-aids.ts';
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
 import { markStartedHere } from './live.tsx';
@@ -15,12 +16,12 @@ import { WarmUp } from './warmup.tsx';
 const MODES: { id: InterviewMode; title: string; tagline: string; points: string[] }[] = [
   { id: 'practice', title: 'Practice', tagline: 'Learn at your own pace.', points: [
     'You see each question as well as hear it',
-    'You can skip the reading',
-    'You can pause your answer and come back to it',
-    'Timer and live transcript, which you can hide',
+    'You can skip the reading and pause your answer',
+    'A short warm-up, a timer and a live transcript',
+    'You can turn any of these off below',
   ] },
   { id: 'interview', title: 'Interview', tagline: 'Like the real thing.', points: [
-    'You only hear each question',
+    'You only hear each question, with no warm-up',
     'No skipping the reading',
     'No pausing once you start to answer',
     'No timer or transcript, only a warning near the end',
@@ -56,6 +57,7 @@ export function Setup() {
   const [error, setError] = useState<string | null>(null);
   /** Set while the optional warm-up card is up, holding what Start was going to send. */
   const [warmup, setWarmup] = useState<{ questions?: number } | null>(null);
+  const [aids, setAids] = useState(() => Object.fromEntries(PRACTICE_AIDS.map((a) => [a.id, aidOn(a.id)])) as Record<PracticeAid, boolean>);
   const stopMeter = useRef<(() => void) | null>(null);
   const loud = useRef(0);
 
@@ -87,9 +89,7 @@ export function Setup() {
 
   const cap = me.cap;
   const capped = !cap.exempt && cap.remaining <= 0;
-  // The one-way format fits four questions inside the 10-minute stop (see @isim/core/formats).
-  const formatMax = format === 'one_way' ? ONE_WAY.maxQuestions : MAX_QUESTIONS;
-  const most = Math.min(cap.exempt ? MAX_QUESTIONS : Math.max(1, Math.min(MAX_QUESTIONS, cap.remaining)), formatMax);
+  const most = cap.exempt ? MAX_QUESTIONS : Math.max(1, Math.min(MAX_QUESTIONS, cap.remaining));
   const preset = LENGTHS.find((l) => l.id === length)!.questions;
   // A preset longer than what is left today falls back to Custom.
   const chosen = preset !== null && preset <= most ? length : 'custom';
@@ -135,9 +135,9 @@ export function Setup() {
   const firstName = me.account.name?.split(/\s+/)[0];
   const used = cap.exempt ? 0 : Math.max(0, cap.limit - cap.remaining);
 
-  // Interview mode offers a warm-up line first (idea 8); practice mode starts straight away.
+  // Practice offers a warm-up line first, unless it is turned off; an interview or a one-way starts straight away, like a real one.
   const start = (questionsOverride?: number) => {
-    if (mode === 'interview') setWarmup({ questions: questionsOverride });
+    if (format === 'standard' && offersWarmUp(mode, aids.warmup)) setWarmup({ questions: questionsOverride });
     else void startNow(questionsOverride);
   };
 
@@ -188,6 +188,18 @@ export function Setup() {
               </label>
             ))}
           </div>
+          {mode === 'practice' && (
+            <fieldset class="aids">
+              <legend class="small">Help while you practice <span class="muted">(uncheck what you don't want)</span></legend>
+              {PRACTICE_AIDS.filter((a) => a.id !== 'transcript' || !mobile()).map((a) => (
+                <label key={a.id} class="aid">
+                  <input type="checkbox" checked={aids[a.id]}
+                    onChange={(e) => { const on = e.currentTarget.checked; setAids({ ...aids, [a.id]: on }); setAid(a.id, on); }} />
+                  <span>{a.label}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <p class="muted small">Both modes ask the same kind of questions and give you the same report.</p>
         </fieldset>}
 

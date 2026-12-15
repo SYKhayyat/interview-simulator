@@ -39,8 +39,8 @@ describe('the off-track nudge', () => {
     expect(mayNudge({ ...ok, enabled: false })).toBe(false);
   });
 
-  it('asks for the result, in one short line a voice can say at once', () => {
-    expect(NUDGE_TEXT).toMatch(/result/i);
+  it('is one short line, and does not ask for a result they may have given already', () => {
+    expect(NUDGE_TEXT).not.toMatch(/result/i);
     expect(NUDGE_TEXT.length).toBeLessThan(80);
   });
 });

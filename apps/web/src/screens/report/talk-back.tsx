@@ -50,6 +50,34 @@ export function SelfBadge(props: { mine: number | null; ours: number | null }) {
 }
 
 /**
+ * The small version of the self-rating, for a repeat of one question: a line
+ * beside the wait for its report, gone once our score is there to colour theirs.
+ */
+export function QuickSelfRating(props: { id: string; turnId: string; mine: number | null; onSaved: (g: Grade) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const rate = async (score: number) => {
+    setError(null);
+    try {
+      props.onSaved((await api.selfRate(props.id, props.turnId, score)).grade);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Your score was not saved. Please try again.');
+    }
+  };
+  return (
+    <div class="quick-rating small muted">
+      <span>While you wait, if you like: how was that one, out of 5?</span>
+      <span class="quick-rating-picks" role="radiogroup" aria-label="Your score for this answer, optional">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} role="radio" aria-checked={props.mine === n} class={`btn btn-sm btn-quiet ${props.mine === n ? 'quick-on' : ''}`}
+            onClick={() => void rate(n)}>{n}</button>
+        ))}
+      </span>
+      {error && <span class="error-text" role="alert">{error}</span>}
+    </div>
+  );
+}
+
+/**
  * The two buttons and, once sent, the objection with the coach's reply. A
  * failure keeps what they typed and says so; a saved objection with no reply is
  * still saved (that is the server's contract, not an error here).
@@ -61,17 +89,17 @@ export function ObjectionForm(props: {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [why, setWhy] = useState<string | null>(null);
+  const [why, setWhy] = useState<TalkBackResult['replyFailed']>(null);
   const filed = objectionOf(props.feedback, props.target);
   const answered = repliesUnder(props.feedback, props.turnId).length > 0;
 
-  const send = async (kind: 'disagree' | 'clarify') => {
+  const send = async (kind: 'disagree' | 'clarify', said = comment) => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.talkBack(props.id, { target: props.target, kind, comment: comment.trim() || undefined });
+      const r = await api.talkBack(props.id, { target: props.target, kind, comment: said.trim() || undefined });
       props.onSaved(r);
-      setWhy(noReplyReason(r.replyFailed));
+      setWhy(r.replyFailed);
       setComment('');
       setOpen(null);
     } catch (e) {
@@ -112,7 +140,17 @@ export function ObjectionForm(props: {
           {answered && <a href={`#a-${props.turnId}`}>Our answer is under your answer.</a>}
         </p>
       )}
-      {why && <p class="small muted talk-back-why">{why}</p>}
+      {why && (
+        <p class="small muted talk-back-why">
+          {noReplyReason(why)}{' '}
+          {why === 'model' && filed && (
+            <button class="btn btn-sm" disabled={busy}
+              onClick={() => void send(filed.label === 'clarify' ? 'clarify' : 'disagree', filed.comment ?? '')}>
+              {busy ? <><Spinner /> Asking…</> : 'Try again'}
+            </button>
+          )}
+        </p>
+      )}
       {error && <p class="error-text small" role="alert">{error}</p>}
     </div>
   );

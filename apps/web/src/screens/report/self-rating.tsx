@@ -1,8 +1,9 @@
 // Before the scores are shown, ask the candidate to score themselves (§4.2).
 // Kept as a wrapper around the report screen rather than inside it: while the
 // card is up, none of the report is on the page, so our scores cannot colour
-// theirs. A Skip is remembered per interview, so nobody is asked twice.
-import { useEffect, useState } from 'preact/hooks';
+// theirs. The report is written behind the card, so scoring adds no waiting.
+// A Skip is remembered per interview, so nobody is asked twice.
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError } from '../../api.ts';
 import { Link, Loading } from '../../components.tsx';
 import { useSession } from '../../session.ts';
@@ -27,6 +28,9 @@ export function ReportWithSelfRating(props: { id: string }) {
   const [turns, setTurns] = useState<{ id: string; prompt: string; label: string }[]>([]);
   const [mine, setMine] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  // Scores still on their way to the server: the report is read only after they land.
+  const saving = useRef(new Set<Promise<boolean>>());
 
   useEffect(() => {
     let gone = false;
@@ -37,6 +41,9 @@ export function ReportWithSelfRating(props: { id: string }) {
       setTurns(answers.map((t, i) => ({ id: t.id, prompt: t.prompt, label: `A${i + 1}` })));
       setMine(Object.fromEntries(answers.map((t) => [t.id, selfScoreOf(v.feedback, t.id)]).filter(([, s]) => s != null)) as Record<string, number>);
       setPhase(worth ? 'asking' : 'open');
+      // Start the report now. The report screen asks for it again when it opens and
+      // gets this same run (one at a time per interview on the server), or its error.
+      if (worth && !v.report) void api.reportStream(props.id).catch(() => {});
     }).catch(() => {
       // The report screen loads it again and shows the same error properly.
       if (!gone) setPhase('open');
@@ -44,22 +51,31 @@ export function ReportWithSelfRating(props: { id: string }) {
     return () => { gone = true; };
   }, [props.id]);
 
-  const rate = async (turnId: string, score: number) => {
+  const rate = (turnId: string, score: number) => {
     setMine((m) => ({ ...m, [turnId]: score }));
     setError(null);
-    try {
-      await api.selfRate(props.id, turnId, score);
-    } catch (e) {
+    const save = api.selfRate(props.id, turnId, score).then(() => true, (e) => {
       setError(e instanceof ApiError ? e.message : 'Your score was not saved. Please try again.');
-    }
+      // Shown as not rated again, unless they have already picked another score.
+      setMine((m) => {
+        if (m[turnId] !== score) return m;
+        const { [turnId]: _, ...rest } = m;
+        return rest;
+      });
+      return false;
+    });
+    saving.current.add(save);
+    void save.then(() => saving.current.delete(save));
+  };
+
+  const openReport = async () => {
+    setOpening(true);
+    const saved = await Promise.all(saving.current);
+    setOpening(false);
+    if (saved.every(Boolean)) setPhase('open');
   };
 
   const allRated = turns.length > 0 && turns.every((t) => mine[t.id] != null);
-
-  useEffect(() => {
-    // Everyone scored: nothing left to ask, so the report opens by itself.
-    if (phase === 'asking' && allRated) setPhase('open');
-  }, [allRated, phase]);
 
   if (phase === 'loading') return <Loading />;
   if (phase === 'open') return <ReportScreen id={props.id} />;
@@ -69,7 +85,7 @@ export function ReportWithSelfRating(props: { id: string }) {
       <section class="card self-rating">
         <h1>Before you read our scores</h1>
         <p class="muted">
-          How do you think you did? Rate each answer out of 5, from 1 (I did not really answer it) to 5 (that was a strong answer).
+          Optional: how do you think you did? Rate each answer out of 5, from 1 (I did not really answer it) to 5 (that was a strong answer).
           Your scores are kept beside ours, and they do not change your report.
         </p>
         <ol class="self-rating-list">
@@ -79,7 +95,7 @@ export function ReportWithSelfRating(props: { id: string }) {
               <div class="stars" role="radiogroup" aria-label={`Your score for ${t.label}`}>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button key={n} role="radio" aria-checked={mine[t.id] === n} class={`star ${mine[t.id] === n ? 'star-on' : ''}`}
-                    onClick={() => void rate(t.id, n)}>{n}</button>
+                    onClick={() => rate(t.id, n)}>{n}</button>
                 ))}
                 {mine[t.id] == null && <span class="small muted">Not rated yet</span>}
               </div>
@@ -88,10 +104,10 @@ export function ReportWithSelfRating(props: { id: string }) {
         </ol>
         {error && <p class="error-text" role="alert">{error}</p>}
         <div class="actions">
-          <button class="btn btn-primary btn-lg" disabled={!allRated} onClick={() => setPhase('open')}>
-            {allRated ? 'See my report' : 'See my report (rate each answer first)'}
+          <button class="btn btn-primary btn-lg" disabled={!allRated || opening} onClick={() => void openReport()}>
+            {allRated ? 'See my report' : 'See my report with my scores'}
           </button>
-          <button class="btn btn-lg" onClick={() => { rememberSkip(props.id); setPhase('open'); }}>Skip</button>
+          <button class="btn btn-lg" onClick={() => { rememberSkip(props.id); setPhase('open'); }}>Skip to my report</button>
           <Link to="/history" class="btn btn-quiet btn-lg">Back to History</Link>
         </div>
         <p class="small muted">Skip means it is not asked again for this interview.</p>

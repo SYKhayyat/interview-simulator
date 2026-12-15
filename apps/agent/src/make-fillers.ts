@@ -1,5 +1,5 @@
 // Records the interviewer's short acknowledgements ("Mm-hmm, right.", "Hmm, okay.") and the
-// nudge ("Let me stop you there. What was the result?") once, into
+// nudge ("Let me stop you there. What's the bottom line?") once, into
 // apps/web/public/fillers/, so the browser can play one the instant the
 // candidate presses Done — or cuts into a long answer — instead of waiting for
 // the voice provider.

@@ -548,6 +548,9 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .answer-more > summary { cursor: pointer; color: var(--blue); font-size: .9rem; }
 
 /* ---- Warm-up card before an interview ---- */
+.aids { border: 1px solid var(--line); border-radius: 10px; margin: .75rem 0; padding: .6rem .9rem .75rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .4rem 1rem; }
+.aids legend { font-weight: 650; padding: 0 .3rem; }
+.aid { display: flex; align-items: baseline; gap: .5rem; cursor: pointer; font-size: .95rem; }
 .warmup { max-width: 34rem; margin: 0 auto; }
 .warmup-say { font-size: 1.9rem; font-weight: 700; margin: .1rem 0 1rem; color: var(--blue-d); }
 .warmup-clock { display: flex; align-items: center; gap: .75rem; margin: 0 0 1rem; }
@@ -567,6 +570,9 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .self-rating-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 1rem; }
 .self-rating-list li { border-top: 1px solid var(--line); padding-top: .85rem; }
 .self-rating-q { margin: 0 0 .5rem; }
+.quick-rating { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .75rem 0; }
+.quick-rating-picks { display: inline-flex; gap: .25rem; }
+.quick-on { background: var(--blue-l); color: var(--blue-d); font-weight: 700; }
 .self-badge { display: inline-block; margin-left: .5rem; padding: .1rem .55rem; border-radius: 999px; background: var(--blue-l); color: var(--blue-d); font-size: .85rem; font-weight: 600; }
 .self-agree { background: #ecfdf5; color: #065f46; }
 .talk-back { margin-top: .5rem; }

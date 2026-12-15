@@ -7,7 +7,7 @@ import { duration } from '../lib/format.ts';
 
 const FORMATS: { id: InterviewFormat; title: string; tagline: string }[] = [
   { id: 'standard', title: 'Standard', tagline: 'Questions and follow-ups, at your own pace.' },
-  { id: 'one_way', title: formatLabel('one_way'), tagline: 'One question, a moment to think, one take.' },
+  { id: 'one_way', title: formatLabel('one_way'), tagline: 'You record each answer alone: time to think, then one take.' },
 ];
 
 /** Setup screen: the format choice, with the checklist for talking to a camera. */
@@ -28,7 +28,7 @@ export function FormatChoice(props: { format: InterviewFormat; onChange: (f: Int
       {props.format === 'one_way' && (
         <div class="oneway-note">
           <p class="small"><strong>Know the format before you face it.</strong> The question is shown and read out,
-            then you get {duration(ONE_WAY.thinkingMs)} to think before one recorded answer of up to {duration(ONE_WAY.answerMs)}.
+            then you get {ONE_WAY.thinkingMs / 1000} seconds to think before one recorded answer of up to {ONE_WAY.answerMs / 60_000} minutes.
             No follow-ups, no pause, no second try.</p>
           <ul class="small">{ONE_WAY_TIPS.map((t) => <li key={t}>{t}</li>)}</ul>
           <p class="muted small">{ONE_WAY_NOTICE}</p>
@@ -45,18 +45,14 @@ export function FormatChoice(props: { format: InterviewFormat; onChange: (f: Int
  * Live screen: the countdown to think, then what is left of the one take.
  * Both come from the clock in the core, so the screen and the rules agree.
  */
-export function OneWayPanel(props: { clock: OneWayClock | null; phase: string }) {
+export function OneWayPanel(props: { clock: OneWayClock | null }) {
   const clock = props.clock;
   if (!clock) return null;
-  if (clock.phase === 'thinking' || props.phase === 'thinking') {
-    const secs = Math.ceil(clock.thinkingLeftMs / 1000);
+  if (clock.phase === 'thinking') {
     return (
-      <div class="oneway-clock" role="status" aria-live="polite">
-        <span class="oneway-count">{secs}</span>
-        <span class="oneway-label">
-          seconds to think. Your answer is not being recorded yet.
-          {clock.phase === 'over' && ' Recording starts now.'}
-        </span>
+      <div class="oneway-clock" role="timer" aria-live="off">
+        <span class="oneway-count">{Math.ceil(clock.thinkingLeftMs / 1000)}</span>
+        <span class="oneway-label">seconds to think. Recording starts by itself when they run out.</span>
       </div>
     );
   }

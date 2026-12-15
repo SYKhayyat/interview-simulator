@@ -1,6 +1,6 @@
 // The off-track nudge (§4.16): when an answer in practice runs well past the
-// length its question calls for, the interviewer cuts in — once — and asks for
-// the result. It is the thing a good interviewer does and a recording never
+// length its question calls for, the interviewer cuts in once and asks for
+// the bottom line. It is the thing a good interviewer does and a recording never
 // does, and it costs nothing: the line is recorded once and played from a file.
 //
 // Two things make it safe to ship rather than annoying:
@@ -23,11 +23,12 @@ export const NUDGE_AT = 1.5;
 export const nudgeAtMs = (kind: TurnKind): number => Math.round(EXPECTED_MAX_MS[kind] * NUDGE_AT);
 
 /**
- * What the interviewer says. Recorded once in the interviewer's own voice
+ * What the interviewer says. It has to suit any question and any answer, also one
+ * that already told the result, so it does not ask for the result. Recorded once in the interviewer's own voice
  * (`npm run make-fillers`, like the acknowledgements): a request to the voice
  * provider would start seconds after the moment it is meant to land in.
  */
-export const NUDGE_TEXT = 'Let me stop you there. What was the result?';
+export const NUDGE_TEXT = "Let me stop you there. What's the bottom line?";
 
 /**
  * How long the microphone has to have been quiet before the interviewer may cut

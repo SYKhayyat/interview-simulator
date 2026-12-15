@@ -114,12 +114,11 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect((await sim.start(a, {})).interview).toMatchObject({ mode: 'practice', format: 'standard', questions: 3 });
   });
 
-  it('runs the one-way format: no follow-up, the questions it can fit, and the format stored', async () => {
+  it('runs the one-way format: no follow-up, as many questions as asked, and the format stored', async () => {
     const { sim, repo } = setup();
     const a = await user(sim);
-    // Ten asked, four allowed: the format's own limit, so it fits the 10-minute stop.
-    let { interview, turn } = await sim.start(a, { format: 'one_way', questions: 10, mode: 'interview' });
-    expect(interview).toMatchObject({ format: 'one_way', mode: 'practice', questions: 4 });
+    let { interview, turn } = await sim.start(a, { format: 'one_way', questions: 6, mode: 'interview' });
+    expect(interview).toMatchObject({ format: 'one_way', mode: 'practice', questions: 6 });
     let asked = 0;
     for (let next: typeof turn | null = turn; next;) {
       asked++;
@@ -127,9 +126,9 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     }
     const turns = await repo.listTurns(interview.id);
     expect(turns.filter((t) => t.kind === 'follow_up')).toEqual([]);
-    expect(turns).toHaveLength(4);
-    expect(asked).toBe(4);
-    expect(await repo.getInterview(interview.id)).toMatchObject({ status: 'completed', format: 'one_way', questions: 4 });
+    expect(turns).toHaveLength(6);
+    expect(asked).toBe(6);
+    expect(await repo.getInterview(interview.id)).toMatchObject({ status: 'completed', format: 'one_way', questions: 6 });
   });
 
   it('reads an interview started before formats existed as the standard format', async () => {

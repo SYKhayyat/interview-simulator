@@ -39,10 +39,10 @@ function Player(props: { url: string; audio: RefObject<HTMLAudioElement | null> 
 
 /**
  * One answer, with its evidence in front of it: the claim, the words it comes
- * from and the number behind it. The long explanations wait behind a disclosure,
- * so a phone shows what was measured without a tap.
+ * from and the number behind it, then what to change and how it could sound. The
+ * rest waits behind a disclosure, so an open card stays short on a phone.
  */
-export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; again?: boolean; talkBack?: AnswerTalkBack }) {
+export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; open: boolean; again?: boolean; talkBack?: AnswerTalkBack }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
@@ -51,7 +51,7 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
   const [seen, setSeen] = useState(false);
   const lost = lostMs(a.lostAudio);
   return (
-    <details class="card answer" id={`a-${turn.id}`} open>
+    <details class="card answer" id={`a-${turn.id}`} open={props.open}>
       <summary>
         <span class="answer-label">{props.label}</span>
         <span class="answer-q">{turn.prompt}</span>
@@ -70,14 +70,14 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
       {lost >= 1000 && <p class="small muted">About {Math.round(lost / 1000)} seconds of this recording were lost: the microphone sent no sound at all. Gaps in the transcript there are not yours, and they are not counted against you.</p>}
+      {fb?.improve && <div class="tip tip-improve"><h3>What to change</h3><p>{fb.improve}</p></div>}
+      {fb?.say && (
+        <div class="tip tip-say"><h3>Try saying it like this</h3><p>“{fb.say}”</p>
+          {fb.say.includes('[') && <p class="small muted">Put your own details where you see [brackets].</p>}</div>
+      )}
       <details class="answer-more" onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
-        <summary>{fb ? 'What went well, what to change, and every number' : 'Your recording and transcript'}</summary>
+        <summary>{fb ? 'What went well, your recording, and every number' : 'Your recording and transcript'}</summary>
         {fb?.good && <div class="tip tip-good"><h3>What went well</h3><p>{fb.good}</p></div>}
-        {fb?.improve && <div class="tip tip-improve"><h3>What to change</h3><p>{fb.improve}</p></div>}
-        {fb?.say && (
-          <div class="tip tip-say"><h3>Try saying it like this</h3><p>“{fb.say}”</p>
-            {fb.say.includes('[') && <p class="small muted">Put your own details where you see [brackets].</p>}</div>
-        )}
         {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
         {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
         {a.audioKey && seen && <Player url={api.audioUrl(props.interviewId, turn.id)} audio={audio} />}

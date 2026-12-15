@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { modeLabel, questionCount } from '@isim/core/labels';
-import { formatLabel } from '@isim/core/formats';
+import { interviewLabel, questionCount } from '@isim/core/labels';
 import { api, ApiError, type Interview, type TrendPoint } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { DrillTag, isDrill } from '../interview/drill.tsx';
@@ -82,7 +81,7 @@ export function History() {
               <div class="hist-main">
                 <p class="hist-title">{i.targetRole ?? 'Behavioral interview'}{isDrill(i) && <DrillTag />}</p>
                 <p class="hist-meta">
-                  {dateTime(i.startedAt)} · {i.format === 'one_way' ? formatLabel('one_way') : modeLabel(i.mode)}, {questionCount(i.questions)} ·{' '}
+                  {dateTime(i.startedAt)} · {interviewLabel(i)}, {questionCount(i.questions)} ·{' '}
                   <span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span>
                 </p>
               </div>
