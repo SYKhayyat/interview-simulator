@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 3,
+  "next_id": 4,
   "tasks": [
     {
       "id": 1,
@@ -30,6 +30,21 @@
       },
       "created": "2026-12-15T02:33:45.825781520Z",
       "updated": "2026-12-15T02:33:45.825781520Z"
+    },
+    {
+      "id": 3,
+      "title": "Listen to the six recorded fillers and re-spell any that the voice says wrong",
+      "state": "todo",
+      "branch": "faster-interviewer-start",
+      "location": {
+        "file": "packages/core/src/fillers.ts",
+        "line": 16
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-15T02:45:04.113097025Z",
+      "updated": "2026-12-15T02:45:04.113097025Z"
     }
   ]
 }
