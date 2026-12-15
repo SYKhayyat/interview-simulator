@@ -124,13 +124,8 @@ export class OpenAiCompatibleLlm implements LlmStrategy {
       if (this.provider === 'openrouter') body.reasoning = { effort: this.o.reasoning, exclude: true };
       else body.reasoning_effort = this.o.reasoning;
     }
-    // OpenRouter reports what the call cost, provider fallbacks included, and is
-    // told to route only to model providers that keep nothing (data collection
-    // deny). Only OpenRouter takes these two fields.
-    if (this.provider === 'openrouter') {
-      body.usage = { include: true };
-      body.provider = { data_collection: 'deny' };
-    }
+    // OpenRouter reports what the call cost, provider fallbacks included.
+    if (this.provider === 'openrouter') body.usage = { include: true };
     return body;
   }
 

@@ -10,17 +10,18 @@ const server = read('../../../apps/server/src/app.ts');
 const wrangler = read('../../../apps/server/wrangler.toml');
 
 describe('privacy.html', () => {
-  it('names the providers the app actually calls, and no others', () => {
+  it('names every service that can receive an interview', () => {
     // Deepgram transcribes and speaks; OpenRouter runs every model (wrangler.toml).
     expect(page).toContain('Deepgram');
     expect(page).toContain('OpenRouter');
-    // The app no longer calls Gemini directly: it was replaced by OpenRouter in wrangler.toml.
-    expect(page).not.toMatch(/gemini/i);
+    // The eval screen's audio analyzer sends recordings to this model.
+    expect(wrangler).toMatch(/^EVAL_AUDIO_MODEL = "google\/gemini/m);
+    expect(page).toContain('Google Gemini');
   });
 
-  it('describes the opt-out it sends to each provider', () => {
-    expect(page).toContain('mip_opt_out');
-    expect(page).toContain('data_collection');
+  it('does not claim a training opt-out, because none is sent', () => {
+    expect(page).toContain('may keep it and use it to improve their own models');
+    expect(page).not.toMatch(/mip_opt_out|data_collection/);
   });
 
   it('says what talking back to the feedback stores, and that it is deleted with it', () => {

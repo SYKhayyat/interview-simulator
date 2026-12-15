@@ -17,6 +17,7 @@ problems in the spec itself.
 | 7 | Delete removes it from your History; nothing is erased (H3, A4) | Two buttons: **Hide from my history** (the spec's delete) and **Delete permanently** | A button that erases nothing shouldn't be the only "delete", and people should be able to remove recordings of their own voice. Check 13 passes with the hide button. The team loses anything a user deletes permanently |
 | 8 | Everything in the table is saved (D1) | It is, except that AI call logs and timeline events are purged after 90 days | These logs hold copies of transcripts and grow fastest; interviews, audio and reports stay |
 | 9 | Not required: feedback on vocal tone and delivery | We report pitch and speed against the words | An addition. It doesn't replace anything the spec asks for |
+| 10 | Not covered (RESEARCH.md §4.4 and the privacy brief suggest it) | We do not opt out of AI providers training on the data (`mip_opt_out`, `data_collection: deny`) | The owner puts cost and reliability first: Deepgram's docs warn the opt-out affects pricing, and OpenRouter's narrows which providers can serve a model. The notice and privacy page say so plainly |
 
 Self-serve **Delete all my data** (account, interviews and audio) is also an addition.
 

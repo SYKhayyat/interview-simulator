@@ -20,7 +20,7 @@
 
   <h2>What is stored</h2>
   <ul>
-    <li><strong>Your account.</strong> When you sign in with Google we receive your name and email address. Nothing else from Google is kept.</li>
+    <li><strong>Your account.</strong> When you sign in with Google we receive your name and email address, and the ID Google uses for your account. Nothing else from Google is kept.</li>
     <li><strong>Your answers.</strong> The microphone recording of each answer, the transcript made from it, the questions you were asked, and the feedback report written from them. Recordings are kept in Cloudflare object storage; everything else is kept in the app's database.</li>
     <li><strong>Comments and grades.</strong> If someone on the team or an instructor reads your interview, their grades and comments are stored with it.</li>
     <li><strong>Your own scores and what you write back.</strong> If you score your own answer before reading ours, disagree with a point in your report, or ask what a point means, what you picked and anything you typed are kept with that interview, and so is the short reply the coach writes to you. Your own scores are shown beside our scores and are never mixed into them or into the averages on the team screens.</li>
@@ -29,16 +29,16 @@
   </ul>
 
   <h2>How it is used</h2>
-  <p>Your recording is transcribed, the interviewer's next question is written from the transcript so far, and the report is written from the whole interview. Nothing else is done with it. The <strong>Target role</strong> you type is used to pick words the transcriber should expect and to aim the questions; it is stored with the interview.</p>
+  <p>Your recording is transcribed, the interviewer's next question is written from the transcript so far, and the report is written from the whole interview. The team may also read, listen to and re-analyze interviews to improve the app. The <strong>Target role</strong> you type is used to pick words the transcriber should expect and to aim the questions; it is stored with the interview.</p>
 
   <h2>Who processes it</h2>
   <p>Running an interview means sending part of it to two outside AI services. Only what that step needs is sent.</p>
   <ul>
     <li><strong>Deepgram</strong> transcribes each answer from the recording, and speaks the interviewer's questions (the same key is used for both).</li>
-    <li><strong>OpenRouter</strong> runs the model that writes the questions, the word hints for the transcriber, and the feedback report. OpenRouter passes the request to whichever provider serves the model it is configured with, so the model provider named in that request also sees it.</li>
+    <li><strong>OpenRouter</strong> runs the model that writes the questions, the word hints for the transcriber, and the feedback report. OpenRouter passes the request to whichever provider serves the model it is configured with, so that model provider also sees it. This is normally text only. If an admin re-checks an interview in the evaluation screen, its recordings can also be sent this way, to a Google Gemini model.</li>
     <li><strong>Cloudflare</strong> hosts the app, the database and the recordings.</li>
   </ul>
-  <p>Both AI services are asked, on every request, not to keep or reuse the data for their own purposes: Deepgram gets <code>mip_opt_out=true</code> (its model improvement programme opt-out) and OpenRouter gets <code>provider.data_collection = deny</code>, which routes each call only to model providers that do not collect it. Neither service is sent your email address.</p>
+  <p>These services handle the data under their own terms, and may keep it and use it to improve their own models. We do not opt out of that. Neither AI service is sent your email address.</p>
 
   <h2>Who can see it</h2>
   <p>You can. So can the operator of this site and the accounts it lists as team or instructor accounts: they see interviews, transcripts, recordings and reports, and can add grades and comments. Admin accounts also compare analyzer output on a recording in the app's internal evaluation screen. Nobody else can; each request is checked against the account that owns the interview.</p>
@@ -59,7 +59,7 @@
   <p>Questions you asked today and the AI money spent on them still count after a permanent delete, so deleting is not a way to get more questions. Deleting all of your data removes those counts with the account.</p>
 
   <h2>Limits</h2>
-  <p>Each person gets 10 main questions a day; follow-up questions are free. The day ends at midnight in New York time. There is also a cap on how much AI spend one person can cause in a day. Neither limit is applied to team, instructor or admin accounts.</p>
+  <p>Each person gets 10 main questions a day; follow-up questions are free. The day ends at midnight in New York time. There is also a cap on how much AI spend one person can cause in a day. Neither limit is applied to team or instructor accounts.</p>
 
   <h2>Contact</h2>
   <p>Questions, corrections or a deletion request: the operator of interview.siachshai.online.</p>
