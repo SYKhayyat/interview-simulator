@@ -50,6 +50,27 @@ describe('OpenAiCompatibleLlm on OpenRouter', () => {
     expect(r.costUsd).toBe(0.01);
   });
 
+  it('denies data collection on OpenRouter, streamed and not, and sends it to no other provider', async () => {
+    const plain = capture();
+    await new OpenAiCompatibleLlm({ apiKey: 'k', model: 'm', name: 'openrouter', fetch: plain.fetch }).complete(req());
+
+    const streamed: Body[] = [];
+    const enc = new TextEncoder();
+    const sseFetch = (async (_url: string, init: RequestInit) => {
+      streamed.push(JSON.parse(String(init.body)));
+      const sse = [`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\n`, 'data: [DONE]\n\n'];
+      return new Response(new ReadableStream({ start(c) { for (const s of sse) c.enqueue(enc.encode(s)); c.close(); } }), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    await new OpenAiCompatibleLlm({ apiKey: 'k', model: 'm', name: 'openrouter', fetch: sseFetch }).completeStream!(req(), () => {});
+
+    const other = capture();
+    await new OpenAiCompatibleLlm({ apiKey: 'k', model: 'm', name: 'deepseek', fetch: other.fetch }).complete(req());
+
+    expect(plain.sent[0]!.provider).toEqual({ data_collection: 'deny' });
+    expect(streamed[0]!.provider).toEqual({ data_collection: 'deny' });
+    expect(other.sent[0]).not.toHaveProperty('provider');
+  });
+
   it('other providers get reasoning_effort, and nothing when unset', async () => {
     const a = capture(), b = capture();
     await new OpenAiCompatibleLlm({ apiKey: 'k', model: 'm', name: 'deepseek', reasoning: 'low', fetch: a.fetch }).complete(req());

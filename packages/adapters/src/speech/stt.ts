@@ -15,7 +15,9 @@ export class DeepgramStt implements SttStrategy {
     this.model = o.model ?? 'nova-3';
   }
   async transcribe(audio: AudioInput, _meta?: CallMeta, signal?: AbortSignal): Promise<Transcription> {
-    const q = new URLSearchParams({ model: this.model, language: 'en', filler_words: 'true', punctuate: 'true', smart_format: 'false' });
+    // mip_opt_out keeps the recording out of Deepgram's model improvement programme.
+    // It goes on the shared query below, so the retry without key terms carries it too.
+    const q = new URLSearchParams({ model: this.model, language: 'en', filler_words: 'true', punctuate: 'true', smart_format: 'false', mip_opt_out: 'true' });
     const send = (query: URLSearchParams) => ff(this.o.fetch)(`https://api.deepgram.com/v1/listen?${query}`, {
       method: 'POST', headers: { authorization: `Token ${this.o.apiKey}`, 'content-type': audio.mime.split(';')[0] || 'audio/webm' }, body: new Blob([audio.bytes as BlobPart]), signal,
     });
