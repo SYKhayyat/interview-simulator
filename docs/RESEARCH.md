@@ -12,8 +12,9 @@ checked against the code on `main` (f6311fa).
 
 Reddit could not be read directly: reddit.com and old.reddit.com refuse
 automated fetches, and the Arctic Shift archive API rejected every query
-tried. Reddit opinion below comes secondhand, through news coverage of
-threads. It is anecdote, not a survey.
+tried. Reddit posts were read through the PullPush archive, where 2 of 6
+searches answered (§2.5), and through news coverage of threads. It is
+anecdote, not a survey.
 
 ---
 
@@ -204,6 +205,44 @@ Gaps **[code]**:
 - No independent data on waitlists was found. The earlier draft's "waitlists
   no team could clear" quote came from a vendor and was removed.
 
+### 2.5 Reddit, through the PullPush archive
+
+A thin sample. Only the r/cscareerquestions "mock interview AI" search and
+the r/jobs "interview practice" search returned data. The Yoodli, HireVue,
+r/interviews and comment searches timed out. Most matching posts have low
+scores, some were later deleted, and none names a specific practice tool.
+**[anecdotal]**
+
+- **AI mocks expose vague answers.** One poster found an AI mock interviewer
+  exposed how often their STAR stories said "we" instead of "I"
+  ([r/cscareerquestions, May 2026](https://reddit.com/r/cscareerquestions/comments/1thhuv2/i_just_realized_how_much_my_star_answers_were/),
+  later deleted). Our interviewer already probes "I" vs "we" **[code]**.
+- **Recordings reveal habits.** A candidate who kept reaching final rounds
+  reviewed their recordings and found they over-explained and thought aloud
+  too much. They wanted live mocks where the coach *interrupts* when they go
+  off track. Human coaching they priced at $300–500 a week, with big firms
+  near $10k
+  ([r/cscareerquestions, Jul 2026](https://reddit.com/r/cscareerquestions/comments/1uweaug/made_multiple_final_rounds_since_january_looking/)).
+- **Scripted answers backfire.** A recruiter says candidates who rehearse the
+  same scripted lines often can't recall a line of their own CV when asked
+  about it
+  ([r/jobs, Oct 2026](https://reddit.com/r/jobs/comments/1x1ered/this_question_is_for_job_seekers_please_share/)).
+- **AI practice gets recommended for weak speakers.** "Use AI to practice mock
+  interviews as well, especially if you have weak speaking/presenting
+  skills", alongside a running doc of weaknesses reviewed daily
+  ([r/cscareerquestions, Aug 2026](https://reddit.com/r/cscareerquestions/comments/1vznroy/got_an_offer_2026/)).
+- **One post's wish list** for a mock tool: voice practice, specific
+  feedback, tailoring to the role, and a fair price
+  ([r/cscareerquestions, Mar 2026](https://reddit.com/r/cscareerquestions/comments/1s0qrc2/what_to_actually_look_for_in_a_mock_practice/)).
+
+These fit the plan rather than change it:
+
+- The answers-compared-over-time and "weakness doc" habits support the drill
+  loop (§4.1) and per-type history (§4.13).
+- The interrupt wish suggests an optional nudge in practice mode (§4.16).
+- The scripted-answer warning is an argument for follow-ups that go off
+  script (§4.6, §4.10).
+
 ---
 
 ## 3. Problems we can solve
@@ -325,6 +364,12 @@ calls inside the daily budget.
     speech to text and voice is a larger project. The cheap step is to
     collect a few ESL interviews in the eval screen and check whether the
     pause and filler flags fire unfairly before changing thresholds.
+16. **Off-track nudge (practice mode only)**: free.
+    - When an answer runs well past the expected length for its question,
+      the interviewer politely cuts in ("Let me stop you there. What was
+      the result?").
+    - It trains concision live, as a coach would (§2.5).
+    - Never in interview mode, which should stay realistic.
 
 ---
 
