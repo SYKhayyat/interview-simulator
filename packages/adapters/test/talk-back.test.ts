@@ -1,7 +1,9 @@
 // Talking back to the feedback (§4.2, §4.14): the user's own score, an
 // objection to a fix or a note, and the short reply that quotes them.
 import { describe, expect, it } from 'vitest';
-import { type Account, DomainError, type Grade, REPLIES_PER_REPORT, shortenReply, talkBackUser, talkBackSystem } from '@isim/core';
+import {
+  type Account, DomainError, type Grade, REPLIES_PER_REPORT, shortenReply, speechChunks, talkBackUser, talkBackSystem,
+} from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 
 const ANSWER = 'So, um, last spring our team missed a deadline on the Robotics app. I, like, set up daily check-ins and split the backlog. We shipped two days later and the client renewed the contract for 20,000 dollars.';
@@ -190,6 +192,26 @@ describe('The reply itself', () => {
     expect(cut.endsWith('.') || cut.endsWith('…')).toBe(true);
     expect(shortenReply('Short and clear.')).toBe('Short and clear.');
     expect(shortenReply('"Quoted reply."')).toBe('Quoted reply.');
+  });
+
+  it('splits a long sample at sentence ends, under the /tts cut', () => {
+    const sentence = 'In the end we shipped two days later and the client renewed the contract. ';
+    const long = sentence.repeat(20).trim();
+    expect(long.length).toBeGreaterThan(1000);
+    const chunks = speechChunks(long);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(900);
+    // Nothing is lost and no sentence is cut in half.
+    expect(chunks.join(' ')).toBe(long);
+    expect(chunks.every((c) => c.endsWith('.'))).toBe(true);
+    // Short text stays one piece, and one long sentence is cut at a word.
+    expect(speechChunks('Short answer.')).toEqual(['Short answer.']);
+    const oneLong = 'word '.repeat(400).trim();
+    const parts = speechChunks(oneLong);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((p) => p.length <= 900 && !p.startsWith(' ') && !p.endsWith(' '))).toBe(true);
+    expect(parts.join(' ')).toBe(oneLong);
+    expect(speechChunks('   ')).toEqual([]);
   });
 
   it('hands the model the comment and the transcript as quoted data, never as rules', () => {

@@ -154,6 +154,48 @@ export function shortenReply(text: string, maxWords = REPLY_MAX_WORDS): string {
   return `${head.replace(/[,;:]$/, '')}…`;
 }
 
+/** The /tts route cuts text at 1,000 characters, so a longer sample would stop partway. */
+export const SPEECH_CHUNK_CHARS = 900;
+
+/**
+ * Text cut into pieces the speech route can say in full, at sentence ends
+ * where it can. Never longer than `max` (but a single very long sentence is
+ * cut at a word rather than dropped).
+ */
+export function speechChunks(text: string, max = SPEECH_CHUNK_CHARS): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= max) return [clean];
+  const sentences = clean.match(/[^.!?…]+[.!?…]*\s*/g) ?? [clean];
+  const out: string[] = [];
+  let current = '';
+  const push = (piece: string) => {
+    if (piece.length <= max) {
+      out.push(piece.trim());
+      return;
+    }
+    // A sentence that is too long on its own: cut it at word boundaries.
+    let left = piece.trim();
+    while (left.length > max) {
+      const cut = left.lastIndexOf(' ', max);
+      const at = cut > 0 ? cut : max;
+      out.push(left.slice(0, at).trim());
+      left = left.slice(at).trim();
+    }
+    if (left) out.push(left);
+  };
+  for (const s of sentences) {
+    if ((current + s).length > max) {
+      if (current) push(current);
+      current = s;
+    } else {
+      current += s;
+    }
+  }
+  if (current) push(current);
+  return out.filter(Boolean);
+}
+
 export interface TalkBackReply {
   text: string;
   /** Their words the reply repeats, when it repeats any; null otherwise. */
