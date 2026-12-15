@@ -31,13 +31,14 @@ export function Live(props: { id: string }) {
   const [needsResume, setNeedsResume] = useState(false);
   const [showLive, setShowLive] = useRemembered('isim.transcript');
   const [showTimer, setShowTimer] = useRemembered('isim.timer');
+  const [showNudge, setShowNudge] = useRemembered('isim.nudge');
   const ctlRef = useRef<InterviewController | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const open = (interview: Interview, turn: Turn, answered: number, resume: boolean) => {
       if (cancelled) return;
-      const c = new InterviewController(interview, turn, answered, { config: me.config, liveTranscript: !mobile(), resumed: resume });
+      const c = new InterviewController(interview, turn, answered, { config: me.config, liveTranscript: !mobile(), resumed: resume, nudge: showNudge });
       ctlRef.current = c;
       c.subscribe(setState);
       setState(c.state);
@@ -62,6 +63,9 @@ export function Live(props: { id: string }) {
     }
     return () => { cancelled = true; ctlRef.current?.dispose(); };
   }, [props.id]);
+
+  // The nudge switch applies to the answer in progress, not only the next one.
+  useEffect(() => { ctlRef.current?.setNudge(showNudge); }, [showNudge]);
 
   useEffect(() => {
     const vis = () => api.event(props.id, document.hidden ? 'page_hidden' : 'page_visible');
@@ -137,6 +141,10 @@ export function Live(props: { id: string }) {
               setShowTimer(!showTimer);
               api.event(s.interview.id, showTimer ? 'timer_hidden' : 'timer_shown', s.turn.id);
             }}>{showTimer ? 'Hide timer' : 'Show timer'}</button>
+            {!oneWay && (
+              <button class="btn-link small" title="The interviewer cuts in once if an answer runs well past its length, to ask for the result."
+                onClick={() => setShowNudge(!showNudge)}>{showNudge ? 'Turn off nudge' : 'Turn on nudge'}</button>
+            )}
           </span>
         )}
       </div>
@@ -159,6 +167,9 @@ export function Live(props: { id: string }) {
             {warnGapSec} seconds left for this answer. It will be sent automatically at {duration(me.config.maxAnswerMs)}
             {timerOn && remainingMs > 0 && ` (${Math.ceil(remainingMs / 1000)} s)`}.
           </div>
+        )}
+        {s.nudgeAtMs !== null && s.phase === 'listening' && (
+          <p class="muted small center-text">The interviewer cut in once, to ask for the result. Your answer is not being recorded while they speak.</p>
         )}
         {s.notice && <div class="alert" role="status">{s.notice}</div>}
         {s.error && (

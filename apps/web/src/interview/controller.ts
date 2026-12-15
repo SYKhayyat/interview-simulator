@@ -13,9 +13,10 @@
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
 import { Fillers } from '../lib/fillers.ts';
 import { duration } from '../lib/format.ts';
-import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
+import { decodeRecording, levelMeter, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
 import { FILLER_TEXT, fillerFor, fillerForLongWait, type FillerKind } from '@isim/core';
 import { ONE_WAY, oneWayClock, type OneWayClock } from '@isim/core/formats';
+import { mayNudge, NUDGE_TEXT } from '@isim/core/nudge';
 import { lostMs, type Span } from '@isim/core/lost-audio';
 
 /** 'thinking' is the one-way format's countdown: the question is on screen, nothing is recorded yet. */
@@ -46,6 +47,8 @@ export interface InterviewState {
   showQuestion: boolean;
   /** The one-way format's clock: thinking, then the one take. Null in every other format. */
   oneWay: OneWayClock | null;
+  /** Recorded time at which the interviewer cut in to ask for the result, if it has. */
+  nudgeAtMs: number | null;
 }
 
 /** Said when the microphone went silent for a second or more of the last answer. */
@@ -76,6 +79,8 @@ export interface ControllerDeps {
   liveTranscript: boolean;
   /** This page picked up an interview someone else's page started (see oneWayAnchor). */
   resumed?: boolean;
+  /** The off-track nudge, on by default; the person can turn it off (see setNudge). */
+  nudge?: boolean;
 }
 
 export class InterviewController {
@@ -88,6 +93,14 @@ export class InterviewController {
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
   private pausePing: ReturnType<typeof setInterval> | null = null;
+  /** Microphone level, only to know when the answer has gone quiet enough to cut in on. */
+  private meter: (() => void) | null = null;
+  /** How long the microphone has been quiet, in milliseconds. */
+  private quietMs = 0;
+  /** Whether the interviewer has already cut in on this answer. */
+  private nudged = false;
+  /** The person's nudge setting, changeable while the interview runs. */
+  private nudgeOn: boolean;
   /** Recorded time at which to next tell the server a long answer is still going. */
   private nextPingMs = PAUSE_PING_MS;
   /** Settles once the latest answer's lost audio is stored, or there was none. */
@@ -100,8 +113,9 @@ export class InterviewController {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
-      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice', oneWay: null,
+      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice', oneWay: null, nudgeAtMs: null,
     };
+    this.nudgeOn = deps.nudge !== false;
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
   }
@@ -159,7 +173,7 @@ export class InterviewController {
   async ask(): Promise<void> {
     const { turn } = this.state;
     this.hush();
-    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice, oneWay: null });
+    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice, oneWay: null, nudgeAtMs: null });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
     if (this.disposed || this.state.turn.id !== turn.id) return;
@@ -266,7 +280,16 @@ export class InterviewController {
       oneWay: this.oneWay ? { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: ONE_WAY.answerMs } : null,
     });
     this.event('recording_started');
+    // The nudge needs to know when the voice has stopped, so it never lands mid-word.
+    this.quietMs = 0;
+    this.nudged = false;
+    this.meter = levelMeter(s, (level) => { this.quietMs = level > 0.04 ? 0 : this.quietMs + 80; });
     this.timer = setInterval(() => this.tick(), 200);
+  }
+
+  private stopMeter(): void {
+    this.meter?.();
+    this.meter = null;
   }
 
   private tick(): void {
@@ -275,6 +298,10 @@ export class InterviewController {
     const maxAnswerMs = this.answerLimitMs;
     // The one-way format puts its own clock on screen instead of the 10-minute warning.
     if (this.oneWay) this.set({ oneWay: { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: Math.max(0, maxAnswerMs - ms) } });
+    if (!this.nudged && this.nudgeNow()) {
+      void this.nudge();
+      return;
+    }
     const { warnAtMs } = this.deps.config;
     if (!this.oneWay && !this.state.warned && ms >= warnAtMs) {
       this.event('warning_shown');
@@ -297,7 +324,54 @@ export class InterviewController {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.stopPing();
+    this.stopMeter();
     this.live.stop();
+  }
+
+  /** The person turns the off-track nudge on or off; it applies to the answer in progress. */
+  setNudge(on: boolean): void {
+    this.nudgeOn = on;
+  }
+
+  /**
+   * The off-track nudge: the interviewer cuts in once, in a gap between words,
+   * and asks for the result. The recorder is paused while its line plays, so
+   * our voice is never in their answer or in the times measured from it.
+   */
+  private async nudge(): Promise<void> {
+    // Set before the first await: one interruption per answer, whatever else happens.
+    this.nudged = true;
+    const atMs = Math.round(this.recorder.elapsedMs);
+    this.recorder.pause();
+    this.live.stop();
+    this.event('nudge', { atMs });
+    this.set({ nudgeAtMs: atMs, live: '' });
+    try {
+      await this.sayNudge();
+    } finally {
+      const listening = this.state.phase === 'listening' && !this.ending && !this.disposed;
+      if (listening) {
+        this.recorder.resume();
+        if (this.state.liveAvailable) this.live.start(true);
+        this.quietMs = 0;
+      }
+    }
+  }
+
+  /** Says the nudge: the recorded clip in the interviewer's voice, or the voice provider when it is missing. */
+  private async sayNudge(): Promise<void> {
+    if (this.deps.config.serverTts && this.fillers.play('nudge')) return this.fillers.finished();
+    // No recorded clip (never made, or removed): a voice is better than silence here,
+    // even though a provider takes a moment to start.
+    await speak(NUDGE_TEXT, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(NUDGE_TEXT) } : {});
+  }
+
+  /** Whether the interviewer may cut in on this answer right now (the rule is in @isim/core/nudge). */
+  private nudgeNow(): boolean {
+    return mayNudge({
+      mode: this.state.interview.mode, format: this.state.interview.format, kind: this.state.turn.kind,
+      elapsedMs: this.recorder.elapsedMs, quietMs: this.quietMs, enabled: this.nudgeOn, alreadyNudged: this.nudged,
+    });
   }
 
   /** Done answering (or the time limit). */
@@ -322,7 +396,9 @@ export class InterviewController {
   private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number, decoded: Promise<AudioBuffer | null>): Promise<void> {
     const { interview, turn } = this.state;
     try {
-      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
+      // The interruption is told to the server, so the trace says why the answer stopped there.
+      const nudged = this.state.nudgeAtMs === null ? undefined : { atMs: this.state.nudgeAtMs, text: NUDGE_TEXT };
+      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut, nudged });
       this.hush();
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
@@ -481,6 +557,7 @@ export class InterviewController {
   dispose(): void {
     this.hush();
     this.stopListening();
+    this.stopMeter();
     this.recorder.cancel();
     stopSpeaking();
     this.disposed = true;

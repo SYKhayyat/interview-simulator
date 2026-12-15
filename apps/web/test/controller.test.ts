@@ -5,6 +5,10 @@ const h = vi.hoisted(() => ({
   answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
   /** Recorded time the recorder reports; a test moves it on. */
   recElapsed: 1000,
+  /** What the controller hears from the microphone, when a test wants to drive it. */
+  level: null as null | ((level: number) => void),
+  /** What the recorder was told to do, in order. */
+  recCalls: [] as string[],
 }));
 
 vi.mock('../src/api.ts', () => {
@@ -18,10 +22,14 @@ vi.mock('../src/lib/media.ts', () => ({
   microphone: async () => ({}), speak: async () => ({ ok: true }), stopSpeaking: () => {},
   MicError: class extends Error {},
   LiveTranscript: class { start() { return false; } stop() {} },
+  levelMeter: (_s: unknown, cb: (level: number) => void) => { h.level = cb; return () => { h.level = null; }; },
   Recorder: class {
     get elapsedMs() { return h.recElapsed; }
-    start() {} pause() {} resume() {} cancel() {}
-    async stop() { return { blob: new Blob(['x']), ms: h.recElapsed }; }
+    start() { h.recCalls.push('start'); }
+    pause() { h.recCalls.push('pause'); }
+    resume() { h.recCalls.push('resume'); }
+    cancel() {}
+    async stop() { h.recCalls.push('stop'); return { blob: new Blob(['x']), ms: h.recElapsed }; }
   },
 }));
 
@@ -48,6 +56,9 @@ describe('InterviewController', () => {
     h.lost = [];
     for (const f of [h.answer, h.view, h.numbers, h.event]) f.mockReset();
     h.numbers.mockResolvedValue(true);
+    h.recElapsed = 1000;
+    h.recCalls = [];
+    h.level = null;
   });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -100,6 +111,75 @@ describe('InterviewController', () => {
     await flush();
     expect(c.state.notice).toContain('did not record');
     c.dispose();
+  });
+
+  /** A follow-up in the given mode, with plenty of room before the 10-minute stop. */
+  const longAnswer = (mode: 'practice' | 'interview') => new InterviewController(
+    { ...(interview as unknown as Record<string, unknown>), mode, format: 'standard', questions: 2 } as never,
+    { id: 't1', prompt: 'Question', kind: 'follow_up', mainIndex: 0, askedAt: new Date().toISOString() } as never,
+    0,
+    { config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 600_000, warnAtMs: 570_000 }, liveTranscript: false },
+  );
+
+  it('cuts in once on a long practice answer, in a gap, and keeps our voice out of the answer', async () => {
+    const c = longAnswer('practice');
+    h.answer.mockReturnValue(new Promise(() => {}));
+    await c.ask();
+    // A minute into a follow-up, past its 1.5 x 90 s, but still talking.
+    h.recElapsed = 140_000;
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.recCalls).toEqual(['start']);
+    expect(h.event.mock.calls.some(([, type]) => type === 'nudge')).toBe(false);
+    // The microphone goes quiet for the gap the rule asks for: now it may cut in.
+    for (let i = 0; i < 5; i++) h.level?.(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.event.mock.calls.some(([, type]) => type === 'nudge')).toBe(true);
+    // The recorder is paused while the line plays, so nothing the interviewer says is recorded.
+    expect(h.recCalls).toEqual(['start', 'pause', 'resume']);
+    expect(c.state.nudgeAtMs).toBe(140_000);
+    // It does not cut in a second time on the same answer.
+    h.recElapsed = 400_000;
+    for (let i = 0; i < 5; i++) h.level?.(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.event.mock.calls.filter(([, type]) => type === 'nudge')).toHaveLength(1);
+    // The answer says why it stopped there; the times sent are the recording's, with our line left out.
+    void c.done();
+    await flush();
+    expect(h.answer.mock.calls[0]![1]).toMatchObject({ recordingMs: 400_000, nudged: { atMs: 140_000 } });
+    c.dispose();
+  });
+
+  it('never cuts in during an interview-mode answer', async () => {
+    const c = longAnswer('interview');
+    await c.ask();
+    h.recElapsed = 400_000;
+    for (let i = 0; i < 5; i++) h.level?.(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.recCalls).toEqual(['start']);
+    expect(h.event.mock.calls.some(([, type]) => type === 'nudge')).toBe(false);
+    c.dispose();
+  });
+
+  it('never cuts in during a one-way take, and stays quiet when the person turned it off', async () => {
+    h.recElapsed = 0;
+    const oneWay = makeOneWay();
+    await start(oneWay);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(oneWay.state.phase).toBe('listening');
+    h.recElapsed = 100_000; // past the follow-up nudge point, inside the 2-minute take
+    for (let i = 0; i < 5; i++) h.level?.(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.event.mock.calls.some(([, type]) => type === 'nudge')).toBe(false);
+    oneWay.dispose();
+
+    const off = longAnswer('practice');
+    off.setNudge(false);
+    await off.ask();
+    h.recElapsed = 400_000;
+    for (let i = 0; i < 5; i++) h.level?.(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.event.mock.calls.some(([, type]) => type === 'nudge')).toBe(false);
+    off.dispose();
   });
 
   /** The one-way ask() runs the whole countdown, so it is not awaited: the timers are what move it. */

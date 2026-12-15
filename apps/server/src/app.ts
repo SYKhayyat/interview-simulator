@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
+  type Account, type AnswerInput, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -302,10 +302,12 @@ export function createApp(d: AppDeps) {
     const recordingMs = Number(form.get('recordingMs'));
     const pitch = form.get('pitch');
     const lostAudio = form.get('lostAudio');
+    const nudged = form.get('nudged');
     const r = await d.sim.answer(me(c), c.req.param('id'), {
       turnId: String(form.get('turnId') ?? ''), audio, text: typeof text === 'string' ? text : undefined,
       recordingMs: Number.isFinite(recordingMs) && recordingMs > 0 ? recordingMs : null,
       timedOut: form.get('timedOut') === 'true',
+      nudged: typeof nudged === 'string' && nudged ? (parseJson(nudged) as AnswerInput['nudged']) : undefined,
       pitch: typeof pitch === 'string' && pitch ? parseJson(pitch) : undefined,
       lostAudio: typeof lostAudio === 'string' && lostAudio ? parseJson(lostAudio) : undefined,
     });
