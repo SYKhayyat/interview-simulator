@@ -162,10 +162,11 @@ export function ReportScreen(props: { id: string }) {
             );
           })()}
 
+          {/* Every answer shows its evidence without a click, not only the first (idea 8). */}
           <h2 class="section-title" id="answers">Your answers</h2>
-          {answered.map((t, i) => {
+          {answered.map((t) => {
             const fb = report.answers.find((a) => a.turnId === t.id);
-            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} open={i === 0} keepsFillers={me.config.sttKeepsFillers} />;
+            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} />;
           })}
 
           {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
@@ -186,7 +187,7 @@ export function ReportScreen(props: { id: string }) {
       {report?.status !== 'ready' && rl.kind !== 'generating' && answered.length > 0 && (
         <>
           <h2 class="section-title">Your answers</h2>
-          {answered.map((t, i) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} open={i === 0} keepsFillers={me.config.sttKeepsFillers} />)}
+          {answered.map((t) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} />)}
         </>
       )}
 
