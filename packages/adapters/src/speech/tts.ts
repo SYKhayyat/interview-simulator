@@ -40,8 +40,7 @@ export class DeepgramTts implements TtsStrategy {
   }
   private async request(text: string, signal?: AbortSignal): Promise<Response> {
     const f: FetchLike = this.o.fetch ?? ((...a) => fetch(...a));
-    // mip_opt_out keeps the question text out of the model improvement programme.
-    const res = await f(`https://api.deepgram.com/v1/speak?model=${encodeURIComponent(this.model)}&mip_opt_out=true`, {
+    const res = await f(`https://api.deepgram.com/v1/speak?model=${encodeURIComponent(this.model)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Token ${this.o.apiKey}` },
       body: JSON.stringify({ text }),
