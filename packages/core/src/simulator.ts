@@ -130,8 +130,6 @@ export interface AnswerInput {
   recordingMs?: number | null;
   /** True when a time limit ended the turn. */
   timedOut?: boolean;
-  /** Where the interviewer cut in to ask for the result, if it did (§4.16). */
-  nudged?: { atMs: number; text: string } | null;
   /** The recording's pitch track (checked here), when the client could work it out before sending. */
   pitch?: unknown;
   /** Where the microphone sent nothing (checked here), when the client could tell. */
@@ -166,15 +164,6 @@ export interface TalkBackResult {
 function simulateFailure(account: Account | undefined, step: 'interviewer' | 'transcription' | 'report'): void {
   if (account?.dev?.fail === step) throw new Error(`Simulated ${step} outage (dev mode)`);
 }
-/** The client's own account of the nudge, checked and clamped: it is untrusted input. */
-function parseNudge(v: unknown): { atMs: number; text: string } | null {
-  if (!v || typeof v !== 'object') return null;
-  const o = v as Record<string, unknown>;
-  const atMs = Number(o.atMs);
-  if (!Number.isFinite(atMs) || atMs < 0) return null;
-  const text = typeof o.text === 'string' ? o.text.trim().slice(0, 200) : '';
-  return text ? { atMs: Math.round(atMs), text } : null;
-}
 
 /** The word list is made in the background; past this it is given up, and transcribing goes without it. */
 const VOCABULARY_TIMEOUT_MS = 6000;
@@ -186,7 +175,7 @@ const isTalkBack = (g: Grade): boolean =>
 
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
-  'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'filler_spoken', 'nudge', 'audio_lost', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
+  'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'filler_spoken', 'audio_lost', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
 ]);
 
 export class Simulator {
@@ -490,7 +479,7 @@ export class Simulator {
       answer: {
         transcript, words, audioKey, audioMime: input.audio?.mime ?? null,
         timeToStartMs: timing.timeToStartMs, answerLengthMs: timing.answerLengthMs,
-        durationMs, submittedAt: this.now(), timedOut: !!input.timedOut, nudged: parseNudge(input.nudged),
+        durationMs, submittedAt: this.now(), timedOut: !!input.timedOut,
         ...(pitch ? { pitch, prosody: prosodyOf(pitch, words) } : {}),
         ...(lostAudio ? { lostAudio } : {}),
       },

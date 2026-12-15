@@ -42,7 +42,7 @@ export function Live(props: { id: string }) {
       if (cancelled) return;
       const oneWay = interview.format === 'one_way';
       const c = new InterviewController(interview, turn, answered, {
-        config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume, nudge: aidOn('nudge'),
+        config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
       });
       ctlRef.current = c;
       c.subscribe(setState);
@@ -169,9 +169,6 @@ export function Live(props: { id: string }) {
             {timerOn && remainingMs > 0 && ` (${Math.ceil(remainingMs / 1000)} s)`}.
           </div>
         )}
-        {s.nudgeAtMs !== null && s.phase === 'listening' && (
-          <p class="muted small center-text">{s.repeating ? 'Your answer ran long, so the interviewer is cutting in. Recording has stopped for a moment.' : 'Your answer ran long, so the interviewer cut in. Finish with your main point.'}</p>
-        )}
         {s.notice && <div class="alert" role="status">{s.notice}</div>}
         {s.error && (
           <ErrorBox message={s.error}>
@@ -206,7 +203,7 @@ export function Live(props: { id: string }) {
 
         <div class="live-actions">
           {s.phase === 'listening' && practice && canPause && !oneWay && (
-            <button class="btn btn-lg" disabled={s.repeating} onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
+            <button class="btn btn-lg" onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
           )}
           {s.phase === 'listening' && !practice && (
             <button class="btn btn-lg" disabled={s.repeatUsed} onClick={() => void ctl.repeat()}>

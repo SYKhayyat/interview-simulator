@@ -125,12 +125,6 @@ export interface Answer {
   /** Whether the turn hit a time limit rather than Done answering. */
   timedOut: boolean;
   /**
-   * Where the interviewer cut in to ask for the result (the off-track nudge,
-   * §4.16). Our line is not in the recording: the recorder is paused while it
-   * plays, so the answer's own times leave it out.
-   */
-  nudged?: { atMs: number; text: string } | null;
-  /**
    * The voice's pitch through the recording, tracked by the browser (which can
    * decode the audio): one value every `stepMs`, 0 where nothing was voiced.
    * Kept so prosody can be worked out again from new word timings.
@@ -422,8 +416,6 @@ export interface PacketAnswer {
   question: string;
   transcript: string;
   timedOut: boolean;
-  /** Since packet-v3: where the interviewer cut in on a long answer (ms of recording). */
-  nudgedAtMs?: number;
   timing: { timeToStartMs: number | null; answerLengthMs: number | null; durationMs: number | null };
   /** Where the recording lost the voice (ms from the start); the transcript has gaps there. */
   lostAudio?: { startMs: number; endMs: number }[];

@@ -24,7 +24,6 @@ export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | '
       return {
         id: ids[i]!, turnId: t.id, kind: t.kind, mainQuestion: t.mainIndex + 1, question: t.prompt, transcript: a.transcript,
         timedOut: a.timedOut,
-        ...(a.nudged ? { nudgedAtMs: a.nudged.atMs } : {}),
         timing: { timeToStartMs: a.timeToStartMs, answerLengthMs: a.answerLengthMs, durationMs: a.durationMs },
         ...(a.lostAudio?.length ? { lostAudio: a.lostAudio } : {}),
         measured: {

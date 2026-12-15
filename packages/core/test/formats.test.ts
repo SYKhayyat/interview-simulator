@@ -25,14 +25,11 @@ describe('the one-way format', () => {
     expect(planNext(ctx)).toEqual({ ask: 'follow_up', nextMain: 1 });
   });
 
-  it('tells the report about the format, and where the interviewer cut in', () => {
+  it('tells the report about the format', () => {
     const answer = { transcript: 'hi', words: [], audioKey: null, audioMime: null, timeToStartMs: 0, answerLengthMs: 1, durationMs: 1, submittedAt: '', timedOut: false };
-    const turn = (nudged: { atMs: number; text: string } | null): Turn => ({ ...answered(0, 'question'), answer: { ...answer, nudged } });
-    expect(buildPacket(interview('one_way'), [turn(null)]).format).toBe('one_way');
-    const standard = buildPacket(interview('standard'), [turn({ atMs: 180_000, text: 'x' }), turn(null)]);
-    expect(standard).not.toHaveProperty('format');
-    expect(standard.answers[0]!.nudgedAtMs).toBe(180_000);
-    expect(standard.answers[1]).not.toHaveProperty('nudgedAtMs');
+    const turn: Turn = { ...answered(0, 'question'), answer };
+    expect(buildPacket(interview('one_way'), [turn]).format).toBe('one_way');
+    expect(buildPacket(interview('standard'), [turn])).not.toHaveProperty('format');
   });
 
   it('gives a fixed countdown, then a fixed recording, then no more', () => {

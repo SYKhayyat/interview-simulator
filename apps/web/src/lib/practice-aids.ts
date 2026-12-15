@@ -3,7 +3,7 @@
 // Interview mode has none of them, so it has nothing to choose.
 import type { InterviewMode } from '@isim/core';
 
-export type PracticeAid = 'warmup' | 'question' | 'skip' | 'pause' | 'timer' | 'transcript' | 'nudge';
+export type PracticeAid = 'warmup' | 'question' | 'skip' | 'pause' | 'timer' | 'transcript';
 
 export const PRACTICE_AIDS: { id: PracticeAid; label: string }[] = [
   { id: 'warmup', label: '30-second warm-up before the first question' },
@@ -12,7 +12,6 @@ export const PRACTICE_AIDS: { id: PracticeAid; label: string }[] = [
   { id: 'pause', label: 'Let me pause my answer' },
   { id: 'timer', label: 'Show a timer' },
   { id: 'transcript', label: 'Show my words as I speak' },
-  { id: 'nudge', label: 'Cut in once if my answer runs too long' },
 ];
 
 const key = (aid: PracticeAid) => `isim.${aid}`;

@@ -1,8 +1,6 @@
-// Records the interviewer's short acknowledgements ("Mm-hmm, right.", "Hmm, okay.") and the
-// nudge ("Let me stop you there. What's the bottom line?") once, into
-// apps/web/public/fillers/, so the browser can play one the instant the
-// candidate presses Done — or cuts into a long answer — instead of waiting for
-// the voice provider.
+// Records the interviewer's short acknowledgements ("Mm-hmm, right.", "Hmm, okay.") once,
+// into apps/web/public/fillers/, so the browser can play one the instant the
+// candidate presses Done instead of waiting for the voice provider.
 //
 //   npm run make-fillers                 # DEEPGRAM_API_KEY from the environment
 //   npm run make-fillers -- ~/keys/deepgram
@@ -14,8 +12,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DeepgramTts } from '@isim/adapters';
-import { FILLER_TEXT, NUDGE_TEXT } from '@isim/core';
-import { CLIP_IDS, type ClipId } from '../../web/src/lib/fillers.ts';
+import { FILLER_KINDS, FILLER_TEXT } from '@isim/core';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(here, '../../web/public/fillers');
@@ -38,9 +35,8 @@ function apiKey(): string {
 async function main(): Promise<void> {
   const tts = new DeepgramTts({ apiKey: apiKey(), voice });
   mkdirSync(outDir, { recursive: true });
-  const textOf = (kind: ClipId) => (kind === 'nudge' ? NUDGE_TEXT : FILLER_TEXT[kind]);
-  for (const kind of CLIP_IDS) {
-    const text = textOf(kind);
+  for (const kind of FILLER_KINDS) {
+    const text = FILLER_TEXT[kind];
     const audio = await tts.synthesize(text);
     const ext = audio.mime.includes('mpeg') ? 'mp3' : audio.mime.includes('wav') ? 'wav' : '';
     if (!ext) throw new Error(`${kind}: unexpected audio type ${audio.mime}`);

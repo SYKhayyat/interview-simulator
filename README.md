@@ -12,7 +12,6 @@ Built for MCON 368. [docs/DECISIONS.md](docs/DECISIONS.md) lists where the app d
 - **Real follow-ups.** You pick Short (3 main questions), Standard (5) or your own number up to 10, and each one can get a follow-up based on what you actually said.
 - **Two modes.** *Practice* shows each question and lets you skip the reading, pause your answer, and see a timer and a live transcript, with a 30-second warm-up first; each of these can be turned off before you start. *Interview* is like real life: you only hear the question (and can ask to hear it once more), with no pause, skip, timer or transcript.
 - **Formats.** Beyond the app's own mix of questions and follow-ups, a *one-way video style* format: the question is shown and read out, 30 seconds to think, then one take of up to two minutes, with no follow-ups and no second try. It is audio only, and says so: the point is knowing the format before you meet it.
-- **A nudge when an answer runs off-track.** In practice, when an answer runs to 1.5 times the length its question calls for, the interviewer cuts in once, in a gap between words, to ask for the bottom line. It can be turned off before you start. A one-way take and an interview-mode answer are never interrupted.
 - **Grounded report.** Every quote in the report is checked against the transcript. Measures such as word count, filler rate and rambling come from rules, so they stay the same from one run to the next. The LLM writes the coaching.
 - **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and either hide an interview from your history or delete it permanently.
 - **Daily cap.** Each person gets a limited number of main questions per day (10 by default), counted in a fixed time zone. Follow-ups are free, ending early only costs the questions that were asked, and an unfinished interview holds its questions.
@@ -92,8 +91,6 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `DATA_DIR` | `apps/server/data` | SQLite file and recordings when running on Node |
 
 With a server voice, the interviewer also says a short acknowledgement ("Mm-hmm, right.", "Hmm, okay.") while the next question is being written. Those are recorded once into `apps/web/public/fillers/` by `npm run make-fillers` (it reads `DEEPGRAM_API_KEY`, or the file named after `--`, and speaks with `TTS_VOICE`), so playing one costs nothing and starts instantly; a request made at the moment it is needed would arrive after the wait instead of covering it. Listen to the clips once after recording them: a voice sometimes spells "Mm-hmm" out loud. Wording lives in `packages/core/src/fillers.ts`; keep it neutral, because a clip plays before anything has read the answer.
-
-The off-track nudge ("Let me stop you there. What's the bottom line?") is recorded by the same command into `fillers/nudge.mp3`: it has to arrive the moment it cuts in. Until that clip exists it falls back to the voice provider, which takes a moment to start. Its wording and its rule live in `packages/core/src/nudge.ts`.
 
 API keys only ever live on the server. The browser never sees them.
 

@@ -61,14 +61,9 @@ The limit is enforced in the browser; the server enforces the upload size.
   speak at different speeds. Under 15 s is always short. Pace is flagged only at
   the extremes (over 230 or under 90 words a minute), and the separate "Rushed"
   delivery signal is gone, so one fast answer is not flagged twice.
-- **The off-track nudge is an exception to "an answer ends when you press Done"**
-  (practice only). When an answer runs to 1.5 times the length its question calls
-  for, the interviewer cuts in once, in a gap between words, and asks for the
-  bottom line. It is on by default and can be turned off on the setup screen. The line is a recording in the interviewer's voice, and the
-  microphone is paused while it plays, so our words are not in the answer and do
-  not count toward its length. It never happens in interview mode, where nobody
-  would interrupt you, or in the one-way format, whose take ends before the nudge
-  point anyway.
+- **The interviewer does not cut in on a long answer** (decided 2026-12-15; it was
+  built in the formats branch and taken out). It added a lot of moving parts for
+  something the report already tells you afterwards.
 - **The one-way format is audio only.** The recorded-video style interview
   (§4.9) is presented as the shape of the interview, not as a video call:
   nothing is filmed and nobody watches live. The app says so on the setup screen

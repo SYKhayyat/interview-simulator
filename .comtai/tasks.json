@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 21,
+  "next_id": 19,
   "tasks": [
     {
       "id": 1,
@@ -232,34 +232,6 @@
       },
       "created": "2026-12-15T11:32:55.443942969Z",
       "updated": "2026-12-15T11:32:58.538435058Z"
-    },
-    {
-      "id": 19,
-      "title": "Off-track nudge (§4.16): once per practice answer, in a gap, recorder paused while it plays",
-      "state": "done",
-      "branch": "formats",
-      "location": {
-        "file": "packages/core/src/nudge.ts"
-      },
-      "origin": {
-        "kind": "manual"
-      },
-      "created": "2026-12-15T11:32:55.493184592Z",
-      "updated": "2026-12-15T11:32:58.575154969Z"
-    },
-    {
-      "id": 20,
-      "title": "Record fillers/nudge.mp3 with npm run make-fillers (needs DEEPGRAM_API_KEY); until then the nudge falls back to the provider voice",
-      "state": "todo",
-      "branch": "formats",
-      "location": {
-        "file": "apps/web/src/lib/fillers.ts"
-      },
-      "origin": {
-        "kind": "manual"
-      },
-      "created": "2026-12-15T11:32:55.537812305Z",
-      "updated": "2026-12-15T11:32:55.537812305Z"
     }
   ]
 }

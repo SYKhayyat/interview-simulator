@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Account, DEV_DEFAULTS, DomainError, HybridAnalyzer, LlmInterviewer, loggedLlm, NUDGE_TEXT } from '@isim/core';
+import { type Account, DEV_DEFAULTS, DomainError, HybridAnalyzer, LlmInterviewer, loggedLlm } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 import { MockLlm, aiSinkFor } from '../src/index.ts';
 
@@ -256,22 +256,6 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect(await code(sim.start(a, { questions: before.remaining + 1 }))).toBe('daily_cap');
     clock.advance(24 * 3600_000);
     expect((await sim.capStatus(a)).used).toBe(0);
-  });
-
-  it('stores where the interviewer cut in, and ignores a marker that makes no sense', async () => {
-    const { sim } = setup();
-    const a = await user(sim);
-    const { interview, turn } = await sim.start(a, { questions: 1 });
-    const answered = await sim.answer(a, interview.id, {
-      turnId: turn.id, text: ANSWER, recordingMs: 200_000, nudged: { atMs: 140_000, text: NUDGE_TEXT },
-    });
-    expect(answered.answered.answer?.nudged).toEqual({ atMs: 140_000, text: NUDGE_TEXT });
-
-    const second = await sim.start(a, { questions: 1 });
-    const bad = await sim.answer(a, second.interview.id, {
-      turnId: second.turn.id, text: ANSWER, nudged: { atMs: -5, text: 'x' } as never,
-    });
-    expect(bad.answered.answer?.nudged).toBeNull();
   });
 
   it('ending early keeps answers and still gives a report from them', async () => {
