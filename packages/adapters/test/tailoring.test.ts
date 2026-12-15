@@ -94,6 +94,15 @@ describe('reading a job posting (extraction)', () => {
     expect(await sim.extractCompetencies(a, POSTING)).toEqual({ roleTitle: null, competencies: [] });
   });
 
+  it('with no extractor on the server, setup is told so and the interview still starts', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    // What EXTRACTOR=off leaves the simulator with.
+    (sim['deps'] as { extractor?: unknown }).extractor = undefined;
+    expect(await code(sim.extractCompetencies(a, POSTING))).toBe('ai_unavailable');
+    expect((await sim.start(a, { questions: 1 })).interview.status).toBe('in_progress');
+  });
+
   it('refuses an empty posting and one that is over the character limit', async () => {
     const { sim } = setup();
     const a = await user(sim);
@@ -188,6 +197,17 @@ describe('story bank', () => {
 
     await sim.removeStory(a, story.id);
     expect(await sim.stories(a)).toEqual([]);
+  });
+
+  it('a story filed under more than five themes is cut down, not refused', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const story = await sim.addStory(a, {
+      text: 'One story that could answer almost anything, which is why the list is capped.',
+      themes: ['conflict', 'failure', 'leadership', 'teamwork', 'pressure', 'achievement'],
+    });
+    expect(story.themes).toHaveLength(5);
+    expect(story.themes).not.toContain('achievement');
   });
 
   it('keeps a theme the known list does not have', async () => {

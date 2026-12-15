@@ -3,12 +3,9 @@
 // on the server, before Start, and only the competencies come back: the text
 // itself is never stored.
 import { useState } from 'preact/hooks';
-import type { CompetencyExtraction } from '@isim/core';
+import { type CompetencyExtraction, MAX_POSTING_CHARS, MIN_POSTING_CHARS } from '@isim/core';
 import { api, ApiError } from '../api.ts';
 import { Spinner } from '../components.tsx';
-
-/** About 8,000 characters (MAX_POSTING_CHARS in the core). */
-const MAX_POSTING_CHARS = 8000;
 
 type State = { kind: 'idle' } | { kind: 'reading' } | { kind: 'done' } | { kind: 'error'; message: string };
 
@@ -24,7 +21,7 @@ export function PostingBox(props: { value: CompetencyExtraction | null; onChange
 
   const read = async () => {
     const text = posting.trim();
-    if (text.length < 40) {
+    if (text.length < MIN_POSTING_CHARS) {
       setState({ kind: 'error', message: 'Paste the posting first, or leave the box closed and start without it.' });
       return;
     }
