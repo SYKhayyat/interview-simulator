@@ -37,7 +37,7 @@ async function drillOf(sim: Ctx['sim'], a: Account, source: { id: string }, turn
   return { interview, turn: copied };
 }
 
-const rows = async (db: Ctx['driver'], sql: string, params: unknown[] = []) => await db.all(sql, params);
+const rows = async (db: Ctx['driver'], sql: string, params: string[] = []) => await db.all(sql, params);
 
 describe('wave-1: a drill that is also a report you can talk back to', () => {
   it('keeps the user\u2019s own score out of the comparison, and keeps both', async () => {
