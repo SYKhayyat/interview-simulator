@@ -56,6 +56,8 @@ export function Setup() {
   const [mode, setMode] = useState<InterviewMode>('practice');
   const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
+  /** Off: the app picks the kinds. On: the list is open and its ticks count. */
+  const [picking, setPicking] = useState(false);
   /** The kinds of questions picked, per mode; a mode not touched keeps its default. */
   const [picks, setPicks] = useState<Partial<Record<InterviewMode, QuestionType[]>>>({});
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
@@ -126,7 +128,7 @@ export function Setup() {
     try {
       const count = questionsOverride ?? questions;
       const asked = dev?.mainQuestions ?? count;
-      const r = await api.start({ targetRole: role.trim(), mode, questions: count, mix: asked >= KINDS_FROM ? kindsFor(asked) : undefined });
+      const r = await api.start({ targetRole: role.trim(), mode, questions: count, mix: picking && asked >= KINDS_FROM ? kindsFor(asked) : undefined });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -219,12 +221,18 @@ export function Setup() {
           <legend class="field-label"><span class="section-n">4</span>Kinds of questions</legend>
           {planned < KINDS_FROM ? (
             <p class="muted small">With {KINDS_FROM} or more questions you can choose the kinds. For now, they are about your experience.</p>
+          ) : !picking ? (
+            <p>
+              <strong>Picked for you.</strong>{' '}
+              <button type="button" class="btn-link" aria-expanded={false} onClick={() => setPicking(true)}>Choose the kinds myself</button>
+            </p>
           ) : (
             <>
+              <p><button type="button" class="btn-link" aria-expanded={true} onClick={() => setPicking(false)}>Pick for me instead</button></p>
               <div class="kinds">
                 {KINDS.map((k) => {
                   const on = kinds.includes(k.id);
-                  const noRoom = !on && k.id !== 'closing' && kindsFull;
+                  const noRoom = !on && kindsFull;
                   return (
                     <label key={k.id} class={`kind ${on ? 'kind-on' : ''}`}>
                       <input type="checkbox" checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
@@ -233,8 +241,8 @@ export function Setup() {
                   );
                 })}
               </div>
-              {kindsFull && extraKinds(kinds).length < 3 && (
-                <p class="muted small">{questionCount(planned)} have room for {roomForKinds(planned)} of these besides your experience. Untick one, or add a question, to pick another.</p>
+              {kindsFull && kinds.length < KINDS.length && (
+                <p class="muted small">{questionCount(planned)}, so up to {planned} kinds. Untick one, or add a question, to pick another.</p>
               )}
               <p class="muted small">You pick the kinds. The questions themselves are a surprise.</p>
             </>

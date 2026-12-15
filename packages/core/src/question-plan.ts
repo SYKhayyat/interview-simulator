@@ -31,21 +31,21 @@ export function defaultKinds(mode: InterviewMode, questions: number): QuestionTy
   return [...QUESTION_TYPES];
 }
 
-/** How many kinds besides behavioral fit: each takes a main question, and one is kept for a story. The closing turn is extra. */
+/** How many kinds fit besides behavioral: never more kinds than questions, with the closing turn counted as a kind. */
 export const roomForKinds = (questions: number): number => Math.max(0, questions - 1);
 
-const isExtra = (k: QuestionType): boolean => k !== 'behavioral' && k !== 'closing';
+/** The kinds chosen besides behavioral, which is always in. */
+export const extraKinds = (kinds: QuestionType[]): QuestionType[] => QUESTION_TYPES.filter((k) => k !== 'behavioral' && kinds.includes(k));
 
-/** The main-question kinds chosen besides behavioral. */
-export const extraKinds = (kinds: QuestionType[]): QuestionType[] => QUESTION_TYPES.filter((k) => isExtra(k) && kinds.includes(k));
+/** What gives way first when there are more kinds than questions. */
+const DROP_FIRST: QuestionType[] = ['situational', 'motivation', 'opener', 'closing'];
 
-/** The chosen kinds in asking order, each once, with behavioral always in and no more than the questions have room for. */
+/** The chosen kinds in asking order, each once, with behavioral always in and no more kinds than questions. */
 export function fitKinds(kinds: QuestionType[], questions: number): QuestionType[] {
   if (questions < KINDS_FROM) return ['behavioral'];
   let extra = extraKinds(kinds);
-  // Motivation goes first: the opener usually touches on it.
-  if (extra.length > roomForKinds(questions)) extra = extra.filter((k) => k !== 'motivation');
-  return QUESTION_TYPES.filter((k) => k === 'behavioral' || extra.includes(k) || (k === 'closing' && kinds.includes(k)));
+  for (const k of DROP_FIRST) if (extra.length > roomForKinds(questions)) extra = extra.filter((e) => e !== k);
+  return QUESTION_TYPES.filter((k) => k === 'behavioral' || extra.includes(k));
 }
 
 /** Themes rotate so one interview covers several, and a theme repeats only after all the others. */

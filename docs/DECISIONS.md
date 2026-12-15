@@ -60,9 +60,10 @@ The limit is enforced in the browser; the server enforces the upload size.
   speak at different speeds. Under 15 s is always short. Pace is flagged only at
   the extremes (over 230 or under 90 words a minute), and the separate "Rushed"
   delivery signal is gone, so one fast answer is not flagged twice.
-- **The candidate picks the kinds of questions.** With 3 or more questions, setup
-  lists them in both modes. Behavioral questions always stay, and every kind
-  ticked is asked, so a short interview has room for fewer. Under 3 questions
+- **The app picks the kinds of questions, unless the candidate wants to.** With 3
+  or more questions, setup has a list to open, in both modes. Behavioral questions always stay, and every kind
+  ticked is asked. There are never more kinds than questions; the closing turn
+  counts as a kind, though not as a question. Under 3 questions
   everything is behavioral. Setup shows no sample questions and no order, so the
   interview stays unpredictable.
 - **The interviewer answers the closing questions.** The answer is spoken, then

@@ -85,6 +85,7 @@ describe('question plan', () => {
           const kinds = fitKinds(extras.filter((_, i) => bits & (1 << i)), questions);
           const p = planQuestionTypes(mode, questions, kinds);
           expect(p.mains).toHaveLength(questions);
+          expect(kinds.length).toBeLessThanOrEqual(questions);
           const asked = new Set([...p.mains.map((m) => m.type), ...(p.closing ? ['closing'] : [])]);
           expect([...asked].sort()).toEqual([...kinds].sort());
         }
@@ -92,9 +93,10 @@ describe('question plan', () => {
     }
   });
 
-  it('keeps stories in, and makes room in a short interview by dropping motivation', () => {
+  it('keeps stories in, and never has more kinds than questions', () => {
     expect(fitKinds([], 5)).toEqual(['behavioral']);
-    expect(fitKinds(['closing', 'situational', 'motivation', 'opener'], 3)).toEqual(['opener', 'behavioral', 'situational', 'closing']);
+    expect(fitKinds(['closing', 'situational', 'motivation', 'opener'], 3)).toEqual(['opener', 'behavioral', 'closing']);
+    expect(fitKinds(['closing', 'situational', 'motivation', 'opener'], 4)).toEqual(['opener', 'motivation', 'behavioral', 'closing']);
     expect(fitKinds(['opener', 'closing'], 2)).toEqual(['behavioral']);
   });
 

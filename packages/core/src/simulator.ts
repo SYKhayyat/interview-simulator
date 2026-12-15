@@ -146,7 +146,7 @@ function checkedMix(mix: unknown, questions: number): QuestionMix | null {
   }
   if (questions < KINDS_FROM) return null;
   if (extraKinds(mix).length > roomForKinds(questions)) {
-    throw new DomainError('invalid', `${questions} questions have room for ${roomForKinds(questions)} kinds besides behavioral.`);
+    throw new DomainError('invalid', `There can't be more kinds than questions: ${questions} questions have room for ${roomForKinds(questions)} kinds besides behavioral.`);
   }
   return fitKinds(mix, questions);
 }

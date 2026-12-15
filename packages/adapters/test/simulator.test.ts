@@ -148,7 +148,7 @@ describe('Simulator end to end (sqlite + mocks)', () => {
   it('refuses kinds it does not know or has no room for, and ignores them under 3 questions', async () => {
     const { sim, repo } = setup();
     const a = await user(sim);
-    const bad: unknown[] = [true, 'full', ['nonsense'], ['opener', 'motivation', 'situational']];
+    const bad: unknown[] = [true, 'full', ['nonsense'], ['opener', 'motivation', 'situational'], ['opener', 'situational', 'closing']];
     for (const mix of bad) expect(await code(sim.start(a, { questions: 3, mix: mix as QuestionType[] }))).toBe('invalid');
     const { interview, turn } = await sim.start(a, { questions: 2, mix: ['opener', 'closing'] });
     expect((await repo.getInterview(interview.id))!.mix).toBeNull();
