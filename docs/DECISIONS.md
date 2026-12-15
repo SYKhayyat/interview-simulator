@@ -76,7 +76,9 @@ The limit is enforced in the browser; the server enforces the upload size.
 - **No emoji icons in the app.** The owner finds they look machine-made. Plain
   text marks (✓, ▸, →) stay.
 - **The app picks the kinds of questions, unless the candidate wants to.** With 3
-  or more questions, setup has a list to open, in both modes. Behavioral questions always stay, and every kind
+  or more questions, setup has a list to open, in Practice only (2026-12-15): in a real
+  interview nobody chooses what they are asked. The same list has the skills from a
+  pasted job posting, all ticked to begin with. Behavioral questions always stay, and every kind
   ticked is asked. There are never more kinds than questions; the closing turn
   counts as a kind, though not as a question. Under 3 questions
   everything is behavioral. Setup shows no sample questions and no order, so the

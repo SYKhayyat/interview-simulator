@@ -79,7 +79,7 @@ export function PostingBox(props: {
               : problem ? problem
               : skills.length ? (
                 <>
-                  Some of your questions will be about these, and your report will say how each one came through:
+                  Some of your questions will be about these, and your report will say how each one came through. In Practice you can choose which, under Kinds of questions:
                   <ul class="posting-skills">{skills.map((c) => <li key={c}>{c}</li>)}</ul>
                 </>
               ) : <span class="muted">Some of your questions will be about what the job asks for.</span>}

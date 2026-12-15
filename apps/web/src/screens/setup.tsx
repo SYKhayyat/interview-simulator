@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CompetencyExtraction, InterviewFormat, InterviewMode, QuestionType } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
-import { defaultKinds, extraKinds, fitKinds, kindsIn, KINDS_FROM, roomForKinds } from '@isim/core/question-plan';
+import { defaultKinds, extraKinds, fitKinds, kindsIn, KINDS_FROM, planQuestionTypes, roomForKinds } from '@isim/core/question-plan';
 import { OneWayNote } from '../interview/one-way.tsx';
 import { api, ApiError } from '../api.ts';
 import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
@@ -67,6 +67,8 @@ export function Setup() {
   /** What a pasted job posting asks for; null without one. */
   const [aim, setAim] = useState<CompetencyExtraction | null>(null);
   const [reading, setReading] = useState(false);
+  /** Skills of the posting that were unticked. */
+  const [left, setLeft] = useState<string[]>([]);
   const [styleId, setStyleId] = useState<StyleId>('practice');
   const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
@@ -120,10 +122,16 @@ export function Setup() {
   const style = STYLES.find((x) => x.id === styleId)!;
   const { mode, format } = style;
   const offered = KINDS.filter((k) => kindsIn(format).includes(k.id));
-  const kindsFor = (n: number) => (picks ? fitKinds(picks.filter((k) => kindsIn(format).includes(k)), n) : defaultKinds(n, format));
+  // Only practice lets you choose what you are asked: the others are like the real thing, where nobody does.
+  const choosing = styleId === 'practice';
+  const kindsFor = (n: number) => (picks && choosing ? fitKinds(picks.filter((k) => kindsIn(format).includes(k)), n) : defaultKinds(n, format));
   const kinds = kindsFor(planned);
   const kindsFull = extraKinds(kinds).length >= roomForKinds(planned);
   const toggleKind = (id: QuestionType) => setPicks(kinds.includes(id) ? kinds.filter((k) => k !== id) : [...kinds, id]);
+  const allSkills = aim?.competencies ?? [];
+  const skills = choosing ? allSkills.filter((x) => !left.includes(x)) : allSkills;
+  /** How many skills an interview this long can aim a question at. */
+  const skillRoom = planQuestionTypes(planned, kinds, 0, Array.from({ length: planned }, (_, n) => `${n}`)).mains.filter((m) => m.competency).length;
   const helps = PRACTICE_AIDS.filter((a) => a.id !== 'transcript' || !mobile());
   const micOk = mic.kind === 'listening' && mic.heard;
   // A tested mic is offered, not required: permission is asked when the first answer records,
@@ -148,8 +156,8 @@ export function Setup() {
       const count = questionsOverride ?? questions;
       const asked = dev?.mainQuestions ?? count;
       const r = await api.start({
-        targetRole: role.trim(), mode, questions: count, format, mix: picks && asked >= KINDS_FROM ? kindsFor(asked) : undefined,
-        ...(aim ? { competencies: aim.competencies, roleTitle: aim.roleTitle } : {}),
+        targetRole: role.trim(), mode, questions: count, format, mix: choosing && picks && asked >= KINDS_FROM ? kindsFor(asked) : undefined,
+        ...(aim ? { competencies: skills, roleTitle: aim.roleTitle } : {}),
       });
       stopMeter.current?.();
       if ('dev' in r) {
@@ -207,7 +215,7 @@ export function Setup() {
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (canStart) void start(); else void tryDev(); } }} />
           <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Questions are tuned to the role if you give one.</span>
         </label>
-        <PostingBox value={aim} reading={reading} onChange={setAim} onReading={setReading} />
+        <PostingBox value={aim} reading={reading} onChange={(v) => { setAim(v); setLeft([]); }} onReading={setReading} />
 
         <fieldset class="field">
           <legend class="field-label"><span class="section-n">2</span>What kind of interview?</legend>
@@ -252,34 +260,57 @@ export function Setup() {
         </fieldset>
 
         <div class="field options">
-          <details class="option">
-            <summary><span class="option-name">Kinds of questions</span><span class="option-value">{kindsSummary(picks && kinds, planned)}</span></summary>
-            <div class="option-body">
-              {planned < KINDS_FROM ? (
-                <p class="muted small">With {KINDS_FROM} or more questions you can choose the kinds. For now, they are about your experience.</p>
-              ) : (
-                <>
-                  <p class="muted small">We pick a good mix unless you change it here. The questions themselves stay a surprise.</p>
-                  <div class="kinds">
-                    {offered.map((k) => {
-                      const on = kinds.includes(k.id);
-                      const noRoom = !on && kindsFull;
-                      return (
-                        <label key={k.id} class={`kind ${on ? 'kind-on' : ''}`}>
-                          <input type="checkbox" checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
-                          <span><strong>{k.title}</strong><span class="muted small">{k.about}</span></span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  {kindsFull && kinds.length < offered.length && (
-                    <p class="muted small">{questionCount(planned)}, so up to {planned} kinds. Untick one, or add a question, to pick another.</p>
-                  )}
-                  {picks && <button type="button" class="btn-link" onClick={() => setPicks(null)}>Pick for me instead</button>}
-                </>
-              )}
-            </div>
-          </details>
+          {choosing && (
+            <details class="option">
+              <summary><span class="option-name">Kinds of questions</span><span class="option-value">{kindsSummary(picks && kinds, planned)}{left.length > 0 && `, ${skills.length} of ${allSkills.length} skills`}</span></summary>
+              <div class="option-body">
+                {planned < KINDS_FROM ? (
+                  <p class="muted small">With {KINDS_FROM} or more questions you can choose the kinds. For now, they are about your experience.</p>
+                ) : (
+                  <>
+                    <p class="muted small">We pick a good mix unless you change it here. The questions themselves stay a surprise.</p>
+                    <div class="kinds">
+                      {offered.map((k) => {
+                        const on = kinds.includes(k.id);
+                        const noRoom = !on && kindsFull;
+                        return (
+                          <label key={k.id} class={`kind ${on ? 'kind-on' : ''}`}>
+                            <input type="checkbox" checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
+                            <span><strong>{k.title}</strong><span class="muted small">{k.about}</span></span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {kindsFull && kinds.length < offered.length && (
+                      <p class="muted small">{questionCount(planned)}, so up to {planned} kinds. Untick one, or add a question, to pick another.</p>
+                    )}
+                    {picks && <button type="button" class="btn-link" onClick={() => setPicks(null)}>Pick for me instead</button>}
+                  </>
+                )}
+                {allSkills.length > 0 && (
+                  <>
+                    <strong>Skills from the job posting</strong>
+                    <p class="muted small">
+                      {skills.length > skillRoom
+                        ? `${questionCount(planned)} can cover ${skillRoom} of these, starting from the top. Untick the ones you don't need to practice.`
+                        : "Untick the ones you don't need to practice. They are left out of your report too."}
+                    </p>
+                    <div class="kinds">
+                      {allSkills.map((name) => {
+                        const on = !left.includes(name);
+                        return (
+                          <label key={name} class={`kind ${on ? 'kind-on' : ''}`}>
+                            <input type="checkbox" checked={on} onChange={() => setLeft(on ? [...left, name] : left.filter((x) => x !== name))} />
+                            <span><strong>{name}</strong></span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            </details>
+          )}
           {styleId === 'practice' && (
             <details class="option">
               <summary><span class="option-name">Help while you practice</span><span class="option-value">{helpSummary(helps.filter((a) => aids[a.id]).length, helps.length)}</span></summary>
