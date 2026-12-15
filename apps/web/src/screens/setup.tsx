@@ -8,6 +8,7 @@ import { levelMeter, microphone, MicError, type MicProblem, support } from '../l
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
 import { markStartedHere } from './live.tsx';
+import { OpenAssignments } from './assignments.tsx';
 
 const MODES: { id: InterviewMode; title: string; tagline: string; points: string[] }[] = [
   { id: 'practice', title: 'Practice', tagline: 'Learn at your own pace.', points: [
@@ -258,6 +259,7 @@ export function Setup() {
           </button>
         </div>
       </div>
+      <OpenAssignments />
     </div>
   );
 }

@@ -189,3 +189,52 @@ describe('HTTP API', () => {
     expect(res.headers.get('content-security-policy')).toContain("default-src 'self'");
   });
 });
+
+describe('Instructor HTTP routes', () => {
+  it('requires sign-in', async () => {
+    const app = makeApp();
+    expect((await app.request('/api/cohorts')).status).toBe(401);
+    expect((await app.request('/api/assignments/open')).status).toBe(401);
+  });
+
+  it('creates a cohort, joins with a code, lists the assignment open and starts from it', async () => {
+    const app = makeApp();
+    const teacher = client(app), student = client(app);
+    await teacher.signIn('teacher@example.edu');
+    await student.signIn('sam@example.edu');
+    await teacher.call('POST', '/api/notice');
+    await student.call('POST', '/api/notice');
+    const created = await teacher.call('POST', '/api/cohorts', { name: 'CS101' });
+    expect(created.status).toBe(201);
+    const joined = await student.call('POST', '/api/cohorts/join', { code: created.body.cohort.joinCode });
+    expect(joined.status).toBe(200);
+    expect(joined.body.instructorName).toBeTruthy();
+    const made = await teacher.call('POST', `/api/cohorts/${created.body.cohort.id}/assignments`, { targetRole: 'Data analyst', questions: 3 });
+    expect(made.status).toBe(201);
+    const open = await student.call('GET', '/api/assignments/open');
+    expect(open.body.assignments).toHaveLength(1);
+    const started = await student.call('POST', '/api/interviews', { assignmentId: made.body.assignment.id });
+    expect(started.status).toBe(201);
+    expect(started.body.interview).toMatchObject({ targetRole: 'Data analyst', questions: 3, assignmentId: made.body.assignment.id });
+  });
+
+  it('the review queue is staff only, and marking it needs staff too', async () => {
+    const app = makeApp();
+    const student = client(app), ta = client(app);
+    await student.signIn('sam@example.edu');
+    await ta.signIn('ta@example.edu');
+    expect((await student.call('GET', '/api/team/review-queue')).status).toBe(403);
+    expect((await student.call('POST', '/api/team/interviews/whatever/review')).status).toBe(403);
+    expect((await ta.call('GET', '/api/team/review-queue')).status).toBe(200);
+  });
+
+  it('progress is refused for a cohort the caller does not teach', async () => {
+    const app = makeApp();
+    const t1 = client(app), t2 = client(app);
+    await t1.signIn('t1@example.edu');
+    await t2.signIn('t2@example.edu');
+    const created = await t1.call('POST', '/api/cohorts', { name: 'One' });
+    expect((await t2.call('GET', `/api/cohorts/${created.body.cohort.id}/progress`)).status).toBe(403);
+    expect((await t1.call('GET', `/api/cohorts/${created.body.cohort.id}/progress`)).status).toBe(200);
+  });
+});

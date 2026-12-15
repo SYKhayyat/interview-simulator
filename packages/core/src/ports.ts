@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, Assignment, Cohort, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, Report, ReportShare, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -322,6 +322,37 @@ export interface Repository {
   listEvalRuns(interviewIds: string[]): Promise<EvalRun[]>;
   /** Changes only the given fields, so two people editing one row do not undo each other. */
   updateEvalRun(id: string, patch: Partial<Pick<EvalRun, 'notes' | 'review' | 'judge'>>): Promise<void>;
+
+  // ---- Instructor: cohorts, assignments, share links, review marks (idea 11, 12) ----
+
+  createCohort(c: Cohort): Promise<void>;
+  getCohort(id: string): Promise<Cohort | null>;
+  getCohortByJoinCode(code: string): Promise<Cohort | null>;
+  listCohortsByInstructor(instructorId: string): Promise<Cohort[]>;
+  listCohortsByMember(accountId: string): Promise<Cohort[]>;
+  /** Idempotent: joining a cohort one is already in changes nothing. */
+  addCohortMember(cohortId: string, accountId: string, joinedAt: string): Promise<void>;
+  isCohortMember(cohortId: string, accountId: string): Promise<boolean>;
+  listCohortMemberAccounts(cohortId: string): Promise<Account[]>;
+  countCohortMembers(cohortId: string): Promise<number>;
+
+  createAssignment(a: Assignment): Promise<void>;
+  getAssignment(id: string): Promise<Assignment | null>;
+  listAssignmentsByCohort(cohortId: string): Promise<Assignment[]>;
+  countAssignments(cohortId: string): Promise<number>;
+  /** Every interview started from any of these assignments (for cohort progress). */
+  listInterviewsByAssignments(assignmentIds: string[]): Promise<Interview[]>;
+
+  createShare(s: ReportShare): Promise<void>;
+  getShareByTokenHash(hash: string): Promise<ReportShare | null>;
+  listSharesByOwner(ownerId: string): Promise<ReportShare[]>;
+  /** Sets revoked_at only if the link is the owner's and not already revoked. False = nothing changed. */
+  revokeShare(id: string, ownerId: string, at: string): Promise<boolean>;
+
+  saveReview(interviewId: string, reviewerId: string, at: string): Promise<void>;
+  deleteReview(interviewId: string, reviewerId: string): Promise<void>;
+  /** Every interview that carries at least one reviewed mark. */
+  listReviewedInterviewIds(): Promise<Set<string>>;
 }
 
 export interface BlobStore {

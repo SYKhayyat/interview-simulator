@@ -4,6 +4,7 @@ import { isStaff } from './access.ts';
 import { backgroundSink, loggedLlm, loggedStt, retry, withTimeout, type BackgroundSink } from './decorators.ts';
 import { DomainError, errorMessage } from './errors.ts';
 import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
+import { Instructor } from './instructor.ts';
 import { latestReport } from './latest.ts';
 import { aggregate } from './aggregate.ts';
 import { timingFromWords } from './measures.ts';
@@ -102,6 +103,8 @@ export interface StartOptions {
   questions?: number;
   /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
   length?: InterviewLength;
+  /** Start from an instructor assignment: its role, mode and questions fill in (idea 11). */
+  assignmentId?: string | null;
 }
 
 export interface AnswerInput {
@@ -167,11 +170,14 @@ export class Simulator {
       aiTimeoutMs: this.config.aiTimeoutMs, reportTimeoutMs: this.config.reportTimeoutMs,
       settle: (i) => this.settle(i), limit: (k, n, what) => this.limit(k, n, what),
     });
+    this.instructor = new Instructor({ repo: this.repo, clock: deps.clock, ids: deps.ids });
   }
 
   readonly build: BuildInfo;
   /** The eval screen (admins only). */
   readonly evals: Evals;
+  /** Instructor assignments, the review queue and shareable reports (idea 11, 12). */
+  readonly instructor: Instructor;
 
   /** Sink for AI call logs; also used to wrap LLMs before they are given to strategies. */
   readonly aiSink: BackgroundSink;
@@ -244,18 +250,21 @@ export class Simulator {
     await this.checkBudget(account);
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const exempt = isStaff(account) || !!account.dev?.noCap;
-    const mode = opts.mode ?? 'practice';
+    // An assignment fills in the settings; the interview remembers it came from one (idea 11).
+    const assignment = opts.assignmentId ? await this.instructor.resolveAssignment(account, opts.assignmentId) : null;
+    const mode = assignment ? assignment.mode : (opts.mode ?? 'practice');
     if (!INTERVIEW_MODES.includes(mode)) throw new DomainError('invalid', 'The mode must be "practice" or "interview".');
-    const asked = opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS;
+    const asked = assignment ? assignment.questions : (opts.questions ?? (opts.length && MAIN_QUESTIONS[opts.length]) ?? DEFAULT_QUESTIONS);
     if (!Number.isInteger(asked) || asked < 1 || asked > MAX_QUESTIONS) {
       throw new DomainError('invalid', `The number of questions must be from 1 to ${MAX_QUESTIONS}.`);
     }
     const questions = account.dev?.mainQuestions ?? asked;
-    const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
+    const role = assignment ? assignment.targetRole : ((opts.targetRole ?? '').trim().slice(0, 120) || null);
     const now = this.now();
     const interview: Interview = {
       id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, status: 'in_progress',
       startedAt: now, endedAt: null, lastActivityAt: now, deletedByUser: false, failureReason: null,
+      assignmentId: assignment?.id ?? null,
       strategies: {
         interviewer: this.deps.interviewer.id, llm: this.deps.interviewer.id, stt: this.stt ? `${this.stt.provider}/${this.stt.model}` : 'none',
         analyzer: this.deps.analyzer.id, commit: this.build.commit, dirty: this.build.dirty,

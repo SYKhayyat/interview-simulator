@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type InterviewMode, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -427,6 +427,27 @@ export function createApp(d: AppDeps) {
     const body = await jsonBody<{ target: GradeTarget; metric: string; score?: number; label?: string; comment?: string }>(c);
     return c.json({ grade: await d.sim.grade(me(c), c.req.param('id'), body) });
   });
+
+  // ---- Instructor: cohorts, assignments, review queue (idea 11) -----------------
+
+  api.post('/cohorts', async (c) => {
+    const { name } = await jsonBody<{ name?: string }>(c);
+    return c.json({ cohort: await d.sim.instructor.createCohort(me(c), String(name ?? '')) }, 201);
+  });
+  api.post('/cohorts/join', async (c) => {
+    const { code } = await jsonBody<{ code?: string }>(c);
+    return c.json(await d.sim.instructor.joinCohort(me(c), String(code ?? '')));
+  });
+  api.get('/cohorts', async (c) => c.json({ cohorts: await d.sim.instructor.listMyCohorts(me(c)) }));
+  api.get('/cohorts/:id/progress', async (c) => c.json(await d.sim.instructor.cohortProgress(me(c), c.req.param('id'))));
+  api.post('/cohorts/:id/assignments', async (c) => {
+    const body = await jsonBody<{ targetRole?: string | null; mode?: InterviewMode; questions?: number; dueAt?: string | null }>(c);
+    return c.json({ assignment: await d.sim.instructor.createAssignment(me(c), c.req.param('id'), body) }, 201);
+  });
+  api.get('/assignments/open', async (c) => c.json({ assignments: await d.sim.instructor.openAssignments(me(c)) }));
+  api.get('/team/review-queue', async (c) => c.json({ rows: await d.sim.instructor.reviewQueue(me(c)) }));
+  api.post('/team/interviews/:id/review', async (c) => { await d.sim.instructor.markReviewed(me(c), c.req.param('id')); return c.json({ ok: true }); });
+  api.delete('/team/interviews/:id/review', async (c) => { await d.sim.instructor.unmarkReviewed(me(c), c.req.param('id')); return c.json({ ok: true }); });
 
   // ---- Evals (admins only; the Evals service checks) ---------------------------
 

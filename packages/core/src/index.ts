@@ -12,6 +12,7 @@ export * from './simulator.ts';
 export * from './labels.ts';
 export * from './access.ts';
 export * from './team.ts';
+export * from './instructor.ts';
 export * from './prosody.ts';
 export * from './packet.ts';
 export * from './judge.ts';

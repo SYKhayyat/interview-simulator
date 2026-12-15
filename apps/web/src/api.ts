@@ -1,15 +1,17 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, DevSettings, Grade, Interview, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, Assignment, Cohort, DevSettings, Grade, Interview, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
 import type { TeamRow } from '@isim/core/team';
 import type { EvalBoard, RerunKind } from '@isim/core/evals';
+import type { CohortProgress, InstructorCohort, OpenAssignment, ReviewQueueRow } from '@isim/core';
 import type { EvalReview, EvalRun } from '@isim/core';
 export { isAdmin, isStaff } from '@isim/core/access';
 export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
+export type { Assignment, Cohort, CohortProgress, InstructorCohort, OpenAssignment, ReviewQueueRow };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
 export type { Account, AiCall, DevSettings, Grade, Interview, Report, Trace, TraceEvent, TrendPoint, Turn };
@@ -69,7 +71,7 @@ export const api = {
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
   /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole: string; mode: InterviewMode; questions: number }) =>
+  start: (opts: { targetRole?: string; mode?: InterviewMode; questions?: number; assignmentId?: string }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   historySummary: () => request<{ points: TrendPoint[] }>('GET', '/api/history/summary'),
@@ -153,6 +155,18 @@ export const api = {
     request<{ grade: Grade }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/grades`, body),
   trace: (id: string) => request<Trace>('GET', `/api/team/interviews/${encodeURIComponent(id)}/trace`),
   exportUrl: '/api/team/export',
+
+  // Instructor: cohorts, assignments and the review queue (idea 11).
+  openAssignments: () => request<{ assignments: OpenAssignment[] }>('GET', '/api/assignments/open'),
+  joinCohort: (code: string) => request<{ cohort: Cohort; instructorName: string }>('POST', '/api/cohorts/join', { code }),
+  createCohort: (name: string) => request<{ cohort: Cohort }>('POST', '/api/cohorts', { name }),
+  myCohorts: () => request<{ cohorts: InstructorCohort[] }>('GET', '/api/cohorts'),
+  cohortProgress: (id: string) => request<CohortProgress>('GET', `/api/cohorts/${encodeURIComponent(id)}/progress`),
+  createAssignment: (cohortId: string, body: { targetRole?: string | null; mode?: InterviewMode; questions?: number; dueAt?: string | null }) =>
+    request<{ assignment: Assignment }>('POST', `/api/cohorts/${encodeURIComponent(cohortId)}/assignments`, body),
+  reviewQueue: () => request<{ rows: ReviewQueueRow[] }>('GET', '/api/team/review-queue'),
+  markReviewed: (id: string) => request<{ ok: true }>('POST', `/api/team/interviews/${encodeURIComponent(id)}/review`),
+  unmarkReviewed: (id: string) => request<{ ok: true }>('DELETE', `/api/team/interviews/${encodeURIComponent(id)}/review`),
 
   /**
    * Sends the pitch track of an answer and the stretches its microphone lost,

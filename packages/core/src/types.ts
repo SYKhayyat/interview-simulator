@@ -81,6 +81,45 @@ export interface Interview {
   deletedByUser: boolean;
   failureReason: string | null;
   strategies: StrategyStamp;
+  /** The assignment this interview was started from, when it was (idea 11); null otherwise. */
+  assignmentId: string | null;
+}
+
+// ---- Instructor: cohorts, assignments, shared reports (idea 11, idea 12) ----
+
+/** A group an instructor teaches. Students join with the random join code. */
+export interface Cohort {
+  id: string;
+  instructorId: string;
+  name: string;
+  joinCode: string;
+  createdAt: string;
+}
+
+/** Practice set for a whole cohort: a role, a mode, a question count and an optional due date. */
+export interface Assignment {
+  id: string;
+  cohortId: string;
+  instructorId: string;
+  targetRole: string | null;
+  mode: InterviewMode;
+  questions: number;
+  dueAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * A read-only report link. Only the hash of the token is stored, never the token, so a leaked
+ * database hands out no working links. `revokedAt` set means the owner pulled the link.
+ */
+export interface ReportShare {
+  id: string;
+  interviewId: string;
+  ownerId: string;
+  tokenHash: string;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
 }
 
 export type TurnKind = 'question' | 'follow_up';

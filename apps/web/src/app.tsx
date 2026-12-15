@@ -13,6 +13,7 @@ import { Live } from './screens/live.tsx';
 import { ReportScreen } from './screens/report.tsx';
 import { History } from './screens/history.tsx';
 import { Team } from './screens/team.tsx';
+import { Teach } from './screens/teach.tsx';
 import { Help } from './screens/help.tsx';
 import { Dev } from './screens/dev.tsx';
 import { EvalScreen } from './screens/eval.tsx';
@@ -53,6 +54,7 @@ export function App() {
   else if ((p = match('/interviews/:id/live', path))) screen = <Live id={p.id!} />;
   else if ((p = match('/interviews/:id', path))) screen = <ReportScreen id={p.id!} />;
   else if (path === '/history') screen = <History />;
+  else if (path === '/teach') screen = <Teach />;
   else if (path === '/dev') screen = <Dev />;
   else if (path === '/eval') screen = isAdmin(load.me.account) ? <EvalScreen /> : <NotFound />;
   else if (path === '/team') screen = isStaff(load.me.account) ? <Team /> : <NotFound />;
@@ -80,6 +82,7 @@ function Shell(props: { me?: Me; onSignOut?: () => void; children: preact.Compon
         {me && (
           <nav class="nav" aria-label="Main">
             {ready && <Link to="/history" aria-current={cur('/history')}>History</Link>}
+            {ready && <Link to="/teach" aria-current={cur('/teach')}>Teaching</Link>}
             {ready && isStaff(me.account) && <Link to="/team" aria-current={cur('/team')}>Team view</Link>}
             {ready && isAdmin(me.account) && <Link to="/eval" aria-current={cur('/eval')}>Evals</Link>}
             <Link to="/help" aria-current={cur('/help')}>Help</Link>
