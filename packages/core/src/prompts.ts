@@ -112,6 +112,19 @@ export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumb
   }
 }
 
+/** Asks for the interviewer's answer to what the candidate asked in the closing turn, which ends the interview. */
+export function closingReplyUser(turns: Turn[]): string {
+  return `Interview so far:\n${transcriptForPrompt(turns)}\n\n` + [
+    'The candidate has just had their turn to ask you questions. Answer them, then end the interview. For this reply only, use two to four short spoken sentences.',
+    '- Answer what they asked, directly. If they asked several things, take the most important one or two.',
+    '- You have no facts about a particular company, team, pay or hiring process, so never invent any: say it depends on the company, and what is usual for a role like this.',
+    '- If they ask how they did, say their report will cover it. Give no feedback or score.',
+    '- If they had no questions, say that is fine.',
+    '- End with a brief, warm goodbye. Do not ask them anything: they cannot answer.',
+    'Reply as {"reply": "..."}',
+  ].join('\n');
+}
+
 export function analyzerSystem(listens = false): string {
   return [
     'You are a friendly, expert interview coach writing a feedback report for a mock behavioral interview a candidate just did by voice. They will read it on their own, so it must be easy to understand and easy to act on.',

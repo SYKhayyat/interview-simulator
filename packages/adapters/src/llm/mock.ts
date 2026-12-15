@@ -30,6 +30,7 @@ export class MockLlm implements LlmStrategy {
     const q = QUESTION_BANK[(n - 1) % QUESTION_BANK.length]!;
     if (prompt.startsWith('List likely vocabulary')) return { terms: ['backlog', 'standup', 'Kubernetes'] };
     if (prompt.startsWith('Open the interview')) return { question: `Thanks for joining. ${QUESTION_BANK[0]}` };
+    if (prompt.includes('Reply as {"reply"')) return { reply: 'Good question. It depends on the company, but for a role like this you would usually join a small team and have someone to guide you. Thank you for your time today, and goodbye.' };
     if (prompt.includes('Close the interview')) return { question: 'Before we finish, what would you like to ask me about the role or the team?' };
     if (prompt.includes('Reply as {"follow_up"')) return { follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
     if (prompt.includes('"decision": "closing"')) return { decision: 'closing', question: 'Before we finish, what would you like to ask me about the role or the team?' };

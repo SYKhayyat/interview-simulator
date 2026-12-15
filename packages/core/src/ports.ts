@@ -126,6 +126,8 @@ export interface InterviewerStrategy {
   readonly id: string;
   readonly promptVersion: string;
   next(ctx: InterviewContext): Promise<NextTurn>;
+  /** Answers what the candidate asked in the closing turn (the last of `turns`), and says goodbye. */
+  reply(ctx: InterviewContext): Promise<string>;
 }
 
 export interface AnalyzerInput {
@@ -265,6 +267,8 @@ export interface Repository {
   answerTurn(turnId: string, answer: Answer): Promise<boolean>;
   /** Replaces the answer of a turn already answered (e.g. to add its pitch track). False = it is not answered. */
   updateAnswer(turnId: string, answer: Answer): Promise<boolean>;
+  /** Saves what the interviewer answered in the closing turn. */
+  setReply(turnId: string, reply: string): Promise<void>;
   listTurns(interviewId: string): Promise<Turn[]>;
   /** Turns and reports of many interviews in two queries (per chunk). */
   turnsAndReports(ids: string[]): Promise<Map<string, { turns: Turn[]; reports: Report[] }>>;

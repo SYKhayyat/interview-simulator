@@ -30,9 +30,11 @@ server.registerTool('start_interview', {
     role: z.string().max(120).optional().describe('Target role, e.g. "Backend engineer".'),
     questions: z.number().int().min(1).max(MAX_QUESTIONS).optional().describe(`Main questions, 1 to ${MAX_QUESTIONS}. Default ${DEFAULT_QUESTIONS}. Follow-ups come on top.`),
     length: z.enum(['short', 'standard']).optional().describe('Older way to say 3 (short) or 5 (standard) questions; questions wins.'),
+    kinds: z.array(z.enum(['opener', 'motivation', 'behavioral', 'situational', 'closing'])).optional()
+      .describe('Kinds of questions, with 3 or more questions. Behavioral (a past story) is always in, and is the default. closing: the user asks the interviewer questions at the end, and gets an answer.'),
   },
-}, wrap(async ({ role, questions, length }) => {
-  const { interview, turn } = await sim.start(account, { targetRole: role, questions, length });
+}, wrap(async ({ role, questions, length, kinds }) => {
+  const { interview, turn } = await sim.start(account, { targetRole: role, questions, length, mix: kinds });
   return `Interview ${interview.id} started (${questionCount(interview.questions)}).\n\n${askLine(turn)}`;
 }));
 
@@ -46,7 +48,8 @@ server.registerTool('answer_question', {
   },
 }, wrap(async ({ interview_id, turn_id, answer }) => {
   const r = await sim.answer(account, interview_id, { turnId: turn_id, text: answer });
-  return r.next ? askLine(r.next) : `The interview is ${r.interview.status.replace('_', ' ')}. Call get_report for feedback.`;
+  const reply = r.answered.reply ? `The interviewer answers: ${r.answered.reply}\n\n` : '';
+  return r.next ? askLine(r.next) : `${reply}The interview is ${r.interview.status.replace('_', ' ')}. Call get_report for feedback.`;
 }));
 
 server.registerTool('end_interview', {

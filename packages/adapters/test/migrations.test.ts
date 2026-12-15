@@ -30,6 +30,7 @@ it('a turn saved before question types existed still loads, and reads as behavio
     const old = (await first.repo.listTurns(interview.id)).find((t) => t.id === 'old-1')!;
     expect(old.type).toBeNull();
     expect(old.theme).toBeNull();
+    expect(old.reply).toBeNull();
     expect(turnType(old)).toBe('behavioral');
     expect((await open().repo.listTurns(interview.id)).some((t) => t.id === 'old-1')).toBe(true);
   } finally {

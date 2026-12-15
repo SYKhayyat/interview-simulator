@@ -60,3 +60,11 @@ The limit is enforced in the browser; the server enforces the upload size.
   speak at different speeds. Under 15 s is always short. Pace is flagged only at
   the extremes (over 230 or under 90 words a minute), and the separate "Rushed"
   delivery signal is gone, so one fast answer is not flagged twice.
+- **The candidate picks the kinds of questions.** With 3 or more questions, setup
+  lists them in both modes. Behavioral questions always stay, and every kind
+  ticked is asked, so a short interview has room for fewer. Under 3 questions
+  everything is behavioral.
+- **The interviewer answers the closing questions.** The answer is spoken, then
+  kept in the report. The interviewer is told not to invent facts about a real
+  company. If the AI is slow or fails, a stock line is used, so the interview
+  always ends normally. The reply itself is not scored.

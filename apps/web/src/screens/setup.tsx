@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { InterviewMode } from '@isim/core';
+import type { InterviewMode, QuestionType } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
+import { defaultKinds, extraKinds, fitKinds, KINDS_FROM, planQuestionTypes, roomForKinds } from '@isim/core/question-plan';
 import { api, ApiError } from '../api.ts';
 import { ErrorBox, Link, Spinner, Steps, Wave } from '../components.tsx';
 import { time } from '../lib/format.ts';
@@ -25,6 +26,27 @@ const MODES: { id: InterviewMode; title: string; tagline: string; points: string
   ] },
 ];
 
+/** The kinds of questions to choose from, in the order they are asked, and the short name for the order line. */
+const KINDS: { id: QuestionType; title: string; example: string; short: string }[] = [
+  { id: 'opener', title: 'About yourself', example: '“Tell me a little about yourself.”', short: 'about yourself' },
+  { id: 'motivation', title: 'Why this role', example: '“What draws you to this job?”', short: 'why this role' },
+  { id: 'behavioral', title: 'Your stories', example: '“Tell me about a time you…” Always included.', short: 'a story' },
+  { id: 'situational', title: 'What would you do?', example: '“Imagine a teammate quits just before a deadline…”', short: 'what would you do' },
+  { id: 'closing', title: 'Your questions at the end', example: 'You ask the interviewer, and they answer. An extra: it doesn\'t use up a question.', short: 'your questions' },
+];
+
+/** "About yourself → a story ×2 → your questions": what the choice means, in order. */
+function orderLine(mode: InterviewMode, questions: number, kinds: QuestionType[]): string {
+  const { mains, closing } = planQuestionTypes(mode, questions, kinds);
+  const steps: { id: QuestionType; n: number }[] = [];
+  for (const id of [...mains.map((m) => m.type), ...(closing ? ['closing' as const] : [])]) {
+    const last = steps[steps.length - 1];
+    if (last?.id === id) last.n++; else steps.push({ id, n: 1 });
+  }
+  const line = steps.map((s) => `${KINDS.find((k) => k.id === s.id)!.short}${s.n > 1 ? ` ×${s.n}` : ''}`).join(' → ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
 /** Most main questions in one interview (MAX_QUESTIONS in the core). */
 const MAX_QUESTIONS = 10;
 /** The spec's two lengths (MAIN_QUESTIONS in the core), plus a number of your own. */
@@ -46,8 +68,8 @@ export function Setup() {
   const [mode, setMode] = useState<InterviewMode>('practice');
   const [length, setLength] = useState<(typeof LENGTHS)[number]['id']>('short');
   const [wanted, setWanted] = useState<number>(DEFAULT_CUSTOM);
-  /** Practice only: the full mix of question types. */
-  const [mix, setMix] = useState(false);
+  /** The kinds of questions picked, per mode; a mode not touched keeps its default. */
+  const [picks, setPicks] = useState<Partial<Record<InterviewMode, QuestionType[]>>>({});
   const [mic, setMic] = useState<Mic>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -88,8 +110,13 @@ export function Setup() {
   // A preset longer than what is left today falls back to Custom.
   const chosen = preset !== null && preset <= most ? length : 'custom';
   const questions = chosen === 'custom' ? Math.min(wanted, most) : preset!;
-  const micOk = mic.kind === 'listening' && mic.heard;
   const dev = me.account.dev;
+  const planned = dev?.mainQuestions ?? questions;
+  const kindsFor = (n: number) => fitKinds(picks[mode] ?? defaultKinds(mode, n), n);
+  const kinds = kindsFor(planned);
+  const kindsFull = extraKinds(kinds).length >= roomForKinds(planned);
+  const toggleKind = (id: QuestionType) => setPicks({ ...picks, [mode]: kinds.includes(id) ? kinds.filter((k) => k !== id) : [...kinds, id] });
+  const micOk = mic.kind === 'listening' && mic.heard;
   // A tested mic is offered, not required: permission is asked when the first answer records,
   // so a returning user does not have to retest on every visit (AUDIT-REFRESH U1).
   const canStart = sup.record && !capped && !busy;
@@ -109,7 +136,9 @@ export function Setup() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.start({ targetRole: role.trim(), mode, questions: questionsOverride ?? questions, mix: mode === 'practice' ? mix : undefined });
+      const count = questionsOverride ?? questions;
+      const asked = dev?.mainQuestions ?? count;
+      const r = await api.start({ targetRole: role.trim(), mode, questions: count, mix: asked >= KINDS_FROM ? kindsFor(asked) : undefined });
       stopMeter.current?.();
       if ('dev' in r) {
         await refresh();
@@ -149,7 +178,7 @@ export function Setup() {
           <input type="text" maxLength={120} placeholder="e.g. Software intern, Product manager, Nurse" value={role}
             onInput={(e) => setRole((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (canStart) void start(); else void tryDev(); } }} />
-          <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Behavioral questions, tuned to the role if you give one.</span>
+          <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Questions are tuned to the role if you give one.</span>
         </label>
 
         <fieldset class="field">
@@ -165,13 +194,7 @@ export function Setup() {
               </label>
             ))}
           </div>
-          <p class="muted small">Both modes give you the same report. Practice stays with behavioral questions unless you ask for the full mix; an interview of 3 or more questions always runs the full mix, opener to closing.</p>
-          {mode === 'practice' && (
-            <label class="dev-check">
-              <input type="checkbox" checked={mix} onChange={(e) => setMix((e.target as HTMLInputElement).checked)} />
-              Full mix of question types: opener, motivation and situational too
-            </label>
-          )}
+          <p class="muted small">Both modes give you the same report.</p>
         </fieldset>
 
         <fieldset class="field">
@@ -204,8 +227,34 @@ export function Setup() {
           )}
         </fieldset>
 
+        <fieldset class="field">
+          <legend class="field-label"><span class="section-n">4</span>Kinds of questions</legend>
+          {planned < KINDS_FROM ? (
+            <p class="muted small">With {KINDS_FROM} or more questions you can choose the kinds. For now: “Tell me about a time you…”</p>
+          ) : (
+            <>
+              <div class="kinds">
+                {KINDS.map((k) => {
+                  const on = kinds.includes(k.id);
+                  const noRoom = !on && k.id !== 'closing' && kindsFull;
+                  return (
+                    <label key={k.id} class={`kind ${on ? 'kind-on' : ''}`}>
+                      <input type="checkbox" checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
+                      <span><strong>{k.title}</strong><span class="muted small">{k.example}</span></span>
+                    </label>
+                  );
+                })}
+              </div>
+              {kindsFull && extraKinds(kinds).length < 3 && (
+                <p class="muted small">{questionCount(planned)} have room for {roomForKinds(planned)} of these besides your stories. Untick one, or add a question, to pick another.</p>
+              )}
+              <p class="small" aria-live="polite"><strong>You'll get:</strong> {orderLine(mode, planned, kinds)}</p>
+            </>
+          )}
+        </fieldset>
+
         <div class="field">
-          <span class="field-label"><span class="section-n">4</span>Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
+          <span class="field-label"><span class="section-n">5</span>Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
           <div class={`mic-check ${micOk ? 'mic-ok' : ''}`}>
             {mic.kind === 'idle' && (
               <>

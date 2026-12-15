@@ -62,8 +62,10 @@ export type QuestionType = 'opener' | 'motivation' | 'behavioral' | 'situational
 export type QuestionTheme = 'conflict' | 'failure' | 'leadership' | 'teamwork' | 'pressure' | 'achievement' | 'other';
 export const QUESTION_THEMES: QuestionTheme[] = ['conflict', 'failure', 'leadership', 'teamwork', 'pressure', 'achievement', 'other'];
 
-/** Practice mode with the full mix of question types (the default for interviews of 3 or more). */
-export type QuestionMix = 'full';
+export const QUESTION_TYPES: QuestionType[] = ['opener', 'motivation', 'behavioral', 'situational', 'closing'];
+
+/** The kinds of questions chosen at setup, in the order they are asked; always includes behavioral. */
+export type QuestionMix = QuestionType[];
 
 export type InterviewStatus = 'in_progress' | 'completed' | 'ended_early' | 'failed';
 
@@ -88,7 +90,7 @@ export interface Interview {
   mode: InterviewMode;
   /** Main questions planned; follow-ups come on top. */
   questions: number;
-  /** 'full' when practice was asked for the full mix of types; null: the default for the mode. */
+  /** The kinds of questions chosen at setup (3 or more questions only); null: the default for the mode. */
   mix?: QuestionMix | null;
   status: InterviewStatus;
   startedAt: string;
@@ -169,6 +171,8 @@ export interface Turn {
   prompt: string;
   askedAt: string;
   answer: Answer | null;
+  /** Closing turn only: what the interviewer answered to the candidate's questions. */
+  reply?: string | null;
 }
 
 export interface FillerHit {

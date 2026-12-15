@@ -1,15 +1,15 @@
 import { normalizeTheme, planQuestionTypes, themeStart, type QuestionPlan } from './question-plan.ts';
 import type { InterviewContext, InterviewerStrategy, LlmStrategy, NextTurn } from './ports.ts';
 import {
-  INTERVIEWER_PROMPT_VERSION, interviewerSystem, interviewerUser, parseJsonObject, type InterviewerAsk,
+  INTERVIEWER_PROMPT_VERSION, closingReplyUser, interviewerSystem, interviewerUser, parseJsonObject, type InterviewerAsk,
 } from './prompts.ts';
 import type { QuestionType, Turn } from './types.ts';
 
 /**
  * The flow rules, kept out of any model: each main question gets one
  * required follow-up and one optional one, then the next main question,
- * until the length runs out. In interview mode of 3 or more questions a
- * closing turn follows the last one, where the candidate asks the questions.
+ * until the length runs out. When the plan has a closing turn it follows the
+ * last one: the candidate asks the questions, and the interviewer answers.
  */
 export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; nextMain: number; plan: QuestionPlan } {
   const { turns, mainQuestions, interview } = ctx;
@@ -28,6 +28,19 @@ export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; 
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+/** Said when the AI could not answer the candidate's questions; it also fits when they asked nothing. */
+export const STOCK_REPLY = "Thanks for that. What I could tell you would depend on the company, so keep your questions for the real interview too. That brings us to the end. Thank you for your time today.";
+
+/** The speech route reads at most 1,000 characters, so a long reply stops at the last whole sentence before this. */
+const REPLY_CHARS = 900;
+
+function capReply(text: string): string {
+  if (text.length <= REPLY_CHARS) return text;
+  const cut = text.slice(0, REPLY_CHARS);
+  const end = Math.max(...['. ', '! ', '? '].map((m) => cut.lastIndexOf(m)));
+  return end > 0 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' ')).trimEnd()}.`;
 }
 
 /** Interviewer whose wording comes from any LLM strategy. */
@@ -83,6 +96,21 @@ export class LlmInterviewer implements InterviewerStrategy {
         if (followUp) return { kind: 'follow_up', text: followUp };
         return { kind: 'end' };
     }
+  }
+
+  async reply(ctx: InterviewContext): Promise<string> {
+    const res = await this.llm.complete({
+      system: interviewerSystem(ctx.interview, ctx.mainQuestions),
+      messages: [{ role: 'user', content: closingReplyUser(ctx.turns) }],
+      json: true,
+      maxTokens: 300,
+      temperature: 0.7,
+      signal: ctx.signal,
+      meta: { step: 'question', interviewId: ctx.interview.id, promptVersion: this.promptVersion },
+    });
+    const reply = str(parseJsonObject(res.text).reply);
+    if (!reply) throw new Error('interviewer reply had no "reply"');
+    return capReply(reply);
   }
 }
 
@@ -177,5 +205,9 @@ export class ScriptedInterviewer implements InterviewerStrategy {
       default:
         return { kind: 'end' };
     }
+  }
+
+  async reply(): Promise<string> {
+    return STOCK_REPLY;
   }
 }

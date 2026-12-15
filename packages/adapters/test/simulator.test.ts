@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Account, DEV_DEFAULTS, DomainError, HybridAnalyzer, LlmInterviewer, loggedLlm } from '@isim/core';
+import { type Account, DEV_DEFAULTS, DomainError, HybridAnalyzer, LlmInterviewer, loggedLlm, type QuestionType, STOCK_REPLY } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 import { MockLlm, aiSinkFor } from '../src/index.ts';
 
@@ -113,31 +113,65 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect((await sim.start(a, {})).interview).toMatchObject({ mode: 'practice', questions: 3 });
   });
 
-  it('interview mode of 3 or more runs the full mix, then a closing turn that costs no daily question', async () => {
+  it('interview mode of 3 or more runs a mix, then a closing turn that is answered and costs no daily question', async () => {
     const { sim, repo } = setup();
     const a = await user(sim);
     const { interview, turn } = await sim.start(a, { mode: 'interview', questions: 3 });
     expect(turn.type).toBe('opener');
     for (let next: typeof turn | null = turn; next;) next = (await sim.answer(a, interview.id, { turnId: next.id, text: ANSWER })).next;
     const all = await repo.listTurns(interview.id);
-    expect(all.filter((t) => t.kind === 'question').map((t) => t.type)).toEqual(['opener', 'motivation', 'behavioral']);
+    expect(all.filter((t) => t.kind === 'question').map((t) => t.type)).toEqual(['opener', 'behavioral', 'behavioral']);
     const closing = all.filter((t) => t.kind === 'closing');
     expect(closing).toHaveLength(1);
     expect(closing[0]).toMatchObject({ type: 'closing', theme: null, mainIndex: 2 });
     expect(closing[0]!.prompt).toContain('what would you like to ask me');
     expect(closing[0]!.answer).not.toBeNull();
+    expect(closing[0]!.reply).toContain('depends on the company');
+    expect(all.filter((t) => t.kind !== 'closing').every((t) => !t.reply)).toBe(true);
     expect(await repo.getInterview(interview.id)).toMatchObject({ status: 'completed' });
     expect(await sim.capStatus(a)).toMatchObject({ used: 3, held: 0, remaining: 7 });
   });
 
-  it('practice with the full mix is stored and opens with an opener; interview mode ignores the option', async () => {
+  it('stores and asks the kinds picked, in practice too', async () => {
     const { sim, repo } = setup();
     const a = await user(sim);
-    const { interview, turn } = await sim.start(a, { questions: 3, mix: true });
-    expect(turn.type).toBe('opener');
-    expect((await repo.getInterview(interview.id))!.mix).toBe('full');
-    const second = await sim.start(a, { mode: 'interview', questions: 3, mix: true });
-    expect((await repo.getInterview(second.interview.id))!.mix).toBeNull();
+    const { interview, turn } = await sim.start(a, { questions: 3, mix: ['closing', 'situational', 'behavioral'] });
+    expect((await repo.getInterview(interview.id))!.mix).toEqual(['behavioral', 'situational', 'closing']);
+    let last: Awaited<ReturnType<typeof sim.answer>> | null = null;
+    for (let next: typeof turn | null = turn; next; next = last.next) last = await sim.answer(a, interview.id, { turnId: next.id, text: ANSWER });
+    const all = await repo.listTurns(interview.id);
+    expect(new Set(all.map((t) => t.type))).toEqual(new Set(['behavioral', 'situational', 'closing']));
+    expect(last!.answered.reply).toBeTruthy();
+    expect(all.at(-1)!.reply).toBe(last!.answered.reply);
+  });
+
+  it('refuses kinds it does not know or has no room for, and ignores them under 3 questions', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const bad: unknown[] = [true, 'full', ['nonsense'], ['opener', 'motivation', 'situational']];
+    for (const mix of bad) expect(await code(sim.start(a, { questions: 3, mix: mix as QuestionType[] }))).toBe('invalid');
+    const { interview, turn } = await sim.start(a, { questions: 2, mix: ['opener', 'closing'] });
+    expect((await repo.getInterview(interview.id))!.mix).toBeNull();
+    expect(turn.type).toBe('behavioral');
+  });
+
+  it('ends normally, with a stock line, when the closing reply fails', async () => {
+    const ctx = setup();
+    const a = await user(ctx.sim);
+    const { interview, turn } = await ctx.sim.start(a, { mode: 'interview', questions: 3 });
+    const real = MockLlm.prototype.complete;
+    MockLlm.prototype.complete = async function (req) {
+      if (JSON.stringify(req.messages).includes('Reply as {\\"reply\\"')) throw new Error('down');
+      return real.call(this, req);
+    };
+    try {
+      let last: Awaited<ReturnType<typeof ctx.sim.answer>> | null = null;
+      for (let next: typeof turn | null = turn; next; next = last.next) last = await ctx.sim.answer(a, interview.id, { turnId: next.id, text: ANSWER });
+      expect(last!.answered.reply).toBe(STOCK_REPLY);
+      expect(last!.interview.status).toBe('completed');
+    } finally {
+      MockLlm.prototype.complete = real;
+    }
   });
 
   it('an unfinished interview holds its questions; ending early charges only those asked', async () => {

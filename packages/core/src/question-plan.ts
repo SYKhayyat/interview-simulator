@@ -2,7 +2,7 @@
 // each main question is, which theme it tries, and whether a closing turn
 // follows. Pure and deterministic, so it is fully testable.
 import {
-  QUESTION_THEMES, type Interview, type InterviewMode, type QuestionMix, type QuestionTheme, type QuestionType, type Turn,
+  QUESTION_THEMES, QUESTION_TYPES, type Interview, type InterviewMode, type QuestionMix, type QuestionTheme, type QuestionType, type Turn,
 } from './types.ts';
 
 /** One main question's kind and, for behavioral or situational, its theme. */
@@ -17,12 +17,36 @@ export interface QuestionPlan {
   closing: boolean;
 }
 
-/** Practice mode with the full mix asked for: the plan of an interview, without its closing. */
-export const isFullMix = (mode: InterviewMode, questions: number, mix: QuestionMix | null | undefined): boolean =>
-  mode === 'interview' ? questions >= 3 : mix === 'full';
+/** From this many main questions there is room to choose the kinds; below it every question is behavioral. */
+export const KINDS_FROM = 3;
 
-/** The closing turn exists only in interview mode, from three questions, where there is room for it. */
-export const hasClosing = (mode: InterviewMode, questions: number): boolean => mode === 'interview' && questions >= 3;
+/**
+ * The kinds that are ticked unless the user picks others. Practice is for
+ * stories; an interview looks like a real one, as far as its length has room.
+ */
+export function defaultKinds(mode: InterviewMode, questions: number): QuestionType[] {
+  if (mode === 'practice' || questions < KINDS_FROM) return ['behavioral'];
+  if (questions === 3) return ['opener', 'behavioral', 'closing'];
+  if (questions === 4) return ['opener', 'motivation', 'behavioral', 'closing'];
+  return [...QUESTION_TYPES];
+}
+
+/** How many kinds besides behavioral fit: each takes a main question, and one is kept for a story. The closing turn is extra. */
+export const roomForKinds = (questions: number): number => Math.max(0, questions - 1);
+
+const isExtra = (k: QuestionType): boolean => k !== 'behavioral' && k !== 'closing';
+
+/** The main-question kinds chosen besides behavioral. */
+export const extraKinds = (kinds: QuestionType[]): QuestionType[] => QUESTION_TYPES.filter((k) => isExtra(k) && kinds.includes(k));
+
+/** The chosen kinds in asking order, each once, with behavioral always in and no more than the questions have room for. */
+export function fitKinds(kinds: QuestionType[], questions: number): QuestionType[] {
+  if (questions < KINDS_FROM) return ['behavioral'];
+  let extra = extraKinds(kinds);
+  // Motivation goes first: the opener usually touches on it.
+  if (extra.length > roomForKinds(questions)) extra = extra.filter((k) => k !== 'motivation');
+  return QUESTION_TYPES.filter((k) => k === 'behavioral' || extra.includes(k) || (k === 'closing' && kinds.includes(k)));
+}
 
 /** Themes rotate so one interview covers several, and a theme repeats only after all the others. */
 const ROTATION = QUESTION_THEMES.filter((t) => t !== 'other');
@@ -61,32 +85,25 @@ export function normalizeTheme(v: unknown): QuestionTheme | null {
 }
 
 /**
- * The shape of an interview of `questions` main questions.
- * - Interview mode, 3 or more: an opener, one motivation, then mostly
- *   behavioral with some situational, and a closing turn.
- * - Practice mode: behavioral only, or the same full mix (without closing)
- *   when asked for.
- * - Fewer than 3 in interview mode: behavioral only, as before.
+ * The shape of an interview of `questions` main questions, from the kinds
+ * chosen (`mix`; null is the mode's default): the opener, then motivation, then
+ * stories with a situational question among them, and a closing turn. Every
+ * chosen kind is asked at least once. Fewer than 3 questions: behavioral only.
  * `start` is the place in the theme rotation to begin from (see themeStart).
  */
 export function planQuestionTypes(mode: InterviewMode, questions: number, mix: QuestionMix | null | undefined = null, start = 0): QuestionPlan {
-  const closing = hasClosing(mode, questions);
-  const full = isFullMix(mode, questions, mix);
+  const kinds = fitKinds(mix ?? defaultKinds(mode, questions), questions);
   const mains: PlannedQuestion[] = [];
-  const themeAt = (n: number) => ROTATION[(start + n) % ROTATION.length] ?? null;
-  for (let i = 0; i < questions; i++) {
-    if (!full) {
-      mains.push({ type: 'behavioral', theme: themeAt(i) });
-    } else if (i === 0) {
-      mains.push({ type: 'opener', theme: null });
-    } else if (i === 1) {
-      mains.push({ type: 'motivation', theme: null });
-    } else {
-      const rest = i - 2;
-      mains.push({ type: rest % 3 === 2 ? 'situational' : 'behavioral', theme: themeAt(rest) });
-    }
+  if (kinds.includes('opener')) mains.push({ type: 'opener', theme: null });
+  if (kinds.includes('motivation')) mains.push({ type: 'motivation', theme: null });
+  const themed = questions - mains.length;
+  // Every third one is situational; with only two left, the last one is.
+  const at = Math.min(2, themed - 1);
+  for (let i = 0; i < themed; i++) {
+    const situational = kinds.includes('situational') && i % 3 === at;
+    mains.push({ type: situational ? 'situational' : 'behavioral', theme: ROTATION[(start + i) % ROTATION.length] ?? null });
   }
-  return { mains, closing };
+  return { mains, closing: kinds.includes('closing') };
 }
 
 /**

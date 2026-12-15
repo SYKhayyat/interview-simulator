@@ -265,6 +265,12 @@ function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedbac
         <h3>Transcript</h3>
         <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
       </div>
+      {turn.reply && (
+        <div class="transcript-details">
+          <h3>The interviewer's answer</h3>
+          <p class="transcript">{turn.reply}</p>
+        </div>
+      )}
     </details>
   );
 }

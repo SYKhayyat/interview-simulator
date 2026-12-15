@@ -42,6 +42,8 @@ export interface InterviewState {
   repeatUsed: boolean;
   /** Whether the question's text is on screen. */
   showQuestion: boolean;
+  /** The interviewer's answer to the candidate's own questions, being read out before the interview ends. */
+  reply: string | null;
 }
 
 /** Said when the microphone went silent for a second or more of the last answer. */
@@ -94,7 +96,7 @@ export class InterviewController {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
-      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice',
+      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice', reply: null,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
@@ -185,9 +187,9 @@ export class InterviewController {
     this.set({ repeating: false });
   }
 
-  /** Skip the spoken question (practice mode, where its text is on screen). */
+  /** Skip the spoken question (practice mode, where its text is on screen), or the closing reply (the report shows it). */
   skipSpeaking(): void {
-    if (this.practice) stopSpeaking();
+    if (this.practice || this.state.reply) stopSpeaking();
   }
 
   private async listen(): Promise<void> {
@@ -267,10 +269,17 @@ export class InterviewController {
       const sendNumbers = () => { this.lostStored = this.sendNumbers(decoded, interview.id, turn.id); };
       if (this.ending || this.disposed) return sendNumbers();
       if (!r.next) {
+        const answered = this.state.answered + 1;
+        const reply = r.answered?.reply;
+        // The interview is over, but the interviewer still answers what they were asked.
+        if (reply) this.set({ phase: 'speaking', interview: r.interview, answered, reply, notice: null, showQuestion: this.practice });
+        const spoken = reply ? speak(reply, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(reply) } : {}) : null;
         sendNumbers();
+        await spoken;
+        if (this.ending || this.disposed) return;
         await this.waitForLostAudio();
         if (this.ending || this.disposed) return;
-        this.set({ phase: 'finished', interview: r.interview, answered: this.state.answered + 1, notice: null });
+        this.set({ phase: 'finished', interview: r.interview, answered, notice: null });
         return;
       }
       this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null });

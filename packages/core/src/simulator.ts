@@ -9,7 +9,8 @@ import { aggregate } from './aggregate.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
 import { parsePitchTrack, prosodyOf } from './prosody.ts';
-import { isThemedType, nextTurnPlan, turnType } from './question-plan.ts';
+import { STOCK_REPLY } from './interviewers.ts';
+import { extraKinds, fitKinds, isThemedType, KINDS_FROM, nextTurnPlan, roomForKinds, turnType } from './question-plan.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository, RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
@@ -17,8 +18,8 @@ import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
-  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES,
-  type Account, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewLength, type InterviewMode, type QuestionTheme,
+  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES, QUESTION_TYPES,
+  type Account, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewLength, type InterviewMode, type QuestionMix, type QuestionTheme,
   type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
@@ -103,8 +104,8 @@ export interface StartOptions {
   questions?: number;
   /** Older way to say 3 (short) or 5 (standard) questions; `questions` wins. */
   length?: InterviewLength;
-  /** Practice only: ask the full mix of question types instead of behavioral ones. Interview mode of 3 or more always does. */
-  mix?: boolean;
+  /** Kinds of questions to ask, with 3 or more questions (ignored below that). Behavioral is always in. Default: the mode's own. */
+  mix?: QuestionMix | null;
 }
 
 export interface AnswerInput {
@@ -137,11 +138,26 @@ export interface InterviewView {
 }
 
 /** Dev mode "make this step fail": thrown inside the retry so the real failure path runs. */
+/** The kinds asked for, checked and in asking order. Null = the mode's default, or too few questions to choose. */
+function checkedMix(mix: unknown, questions: number): QuestionMix | null {
+  if (mix === undefined || mix === null) return null;
+  if (!Array.isArray(mix) || mix.some((k) => !QUESTION_TYPES.includes(k))) {
+    throw new DomainError('invalid', `The kinds of questions must be a list from: ${QUESTION_TYPES.join(', ')}.`);
+  }
+  if (questions < KINDS_FROM) return null;
+  if (extraKinds(mix).length > roomForKinds(questions)) {
+    throw new DomainError('invalid', `${questions} questions have room for ${roomForKinds(questions)} kinds besides behavioral.`);
+  }
+  return fitKinds(mix, questions);
+}
+
 function simulateFailure(account: Account | undefined, step: 'interviewer' | 'transcription' | 'report'): void {
   if (account?.dev?.fail === step) throw new Error(`Simulated ${step} outage (dev mode)`);
 }
 /** The word list is made in the background; past this it is given up, and transcribing goes without it. */
 const VOCABULARY_TIMEOUT_MS = 6000;
+/** The candidate is waiting in silence for the interviewer's answer to their question. */
+const REPLY_TIMEOUT_MS = 8000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const EVENT_TYPES = new Set([
@@ -255,8 +271,7 @@ export class Simulator {
     }
     const questions = account.dev?.mainQuestions ?? asked;
     const role = (opts.targetRole ?? '').trim().slice(0, 120) || null;
-    // The mix is a practice option: an interview of 3 or more has it anyway.
-    const mix = mode === 'practice' && opts.mix === true ? 'full' : null;
+    const mix = checkedMix(opts.mix, questions);
     const now = this.now();
     const interview: Interview = {
       id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, questions, mix, status: 'in_progress',
@@ -419,7 +434,27 @@ export class Simulator {
     await this.repo.touchInterview(interviewId, this.now());
     const all = [...turns.slice(0, -1), answered];
     const next = await this.askNext(interview, all, account);
+    if (turn.kind === 'closing') {
+      // The interview is already stored as completed, so nothing here can fail it.
+      answered.reply = await this.closingReply(interview, all, account);
+      await this.repo.setReply(turn.id, answered.reply)
+        .catch((e) => console.error(`[interviewer] interview ${interviewId}: the closing reply was not saved: ${errorMessage(e)}`));
+    }
     return { interview: (await this.repo.getInterview(interviewId))!, answered, next };
+  }
+
+  /** The interviewer's answer to the candidate's own questions. One try, and a stock line if it fails: they are waiting. */
+  private async closingReply(interview: Interview, turns: Turn[], account: Account): Promise<string> {
+    try {
+      simulateFailure(account, 'interviewer');
+      return await withTimeout(
+        (signal) => this.deps.interviewer.reply({ interview, turns, mainQuestions: interview.questions, signal }),
+        Math.min(REPLY_TIMEOUT_MS, this.config.aiTimeoutMs), 'The closing reply',
+      );
+    } catch (e) {
+      console.error(`[interviewer] interview ${interview.id}: closing reply: ${errorMessage(e)}`);
+      return STOCK_REPLY;
+    }
   }
 
   /**

@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, DevSettings, Grade, HistorySummary, Interview, InterviewMode, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, DevSettings, Grade, HistorySummary, Interview, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
 import type { TeamRow } from '@isim/core/team';
@@ -70,7 +70,7 @@ export const api = {
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
   /** Starts an interview; when the role is the dev password, unlocks dev mode instead. */
-  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; mix?: boolean }) =>
+  start: (opts: { targetRole: string; mode: InterviewMode; questions: number; mix?: QuestionType[] }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   historySummary: () => request<HistorySummary>('GET', '/api/history/summary'),

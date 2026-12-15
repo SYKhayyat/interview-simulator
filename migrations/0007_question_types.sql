@@ -3,6 +3,7 @@
 -- Null question_type reads as behavioral, so turns saved before this keep working.
 ALTER TABLE turns ADD COLUMN question_type TEXT;
 ALTER TABLE turns ADD COLUMN theme TEXT;
--- 'full' when practice mode was asked for the full mix of types; null is the
--- default for the mode (behavioral for practice, the full mix for interviews).
+-- What the interviewer answered when the candidate asked the questions (closing turn only).
+ALTER TABLE turns ADD COLUMN reply TEXT;
+-- JSON list of the kinds of questions chosen at setup; null is the default for the mode.
 ALTER TABLE interviews ADD COLUMN mix TEXT;

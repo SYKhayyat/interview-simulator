@@ -35,7 +35,7 @@ const toAccount = (r: Row): Account => ({
 
 const toInterview = (r: Row): Interview => ({
   id: String(r.id), ownerId: String(r.owner_id), targetRole: s(r.target_role),
-  mode: r.mode as Interview['mode'], questions: Number(r.questions), mix: (r.mix as Interview['mix']) ?? null,
+  mode: r.mode as Interview['mode'], questions: Number(r.questions), mix: r.mix ? json(r.mix) : null,
   status: r.status as Interview['status'], startedAt: String(r.started_at), endedAt: s(r.ended_at),
   lastActivityAt: String(r.last_activity_at), deletedByUser: Number(r.deleted_by_user) === 1,
   failureReason: s(r.failure_reason), strategies: json(r.strategies),
@@ -45,7 +45,7 @@ const toTurn = (r: Row): Turn => ({
   id: String(r.id), interviewId: String(r.interview_id), index: Number(r.idx), kind: r.kind as Turn['kind'],
   mainIndex: Number(r.main_index), type: (r.question_type as Turn['type']) ?? null, theme: (r.theme as Turn['theme']) ?? null,
   prompt: String(r.prompt), askedAt: String(r.asked_at),
-  answer: r.answer ? json(r.answer) : null,
+  answer: r.answer ? json(r.answer) : null, reply: s(r.reply),
 });
 
 const toEvalRun = (r: Row): EvalRun => ({
@@ -69,7 +69,7 @@ const toEvent = (r: Row): TraceEvent => ({
 
 const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, mix, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies';
 const interviewValues = (i: Interview): SqlValue[] => [
-  i.id, i.ownerId, i.targetRole, i.mode, i.questions, i.mix ?? null, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
+  i.id, i.ownerId, i.targetRole, i.mode, i.questions, i.mix ? JSON.stringify(i.mix) : null, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
 ];
 /** A day's total carried over from interviews deleted for good (see deleteInterview). Params: key, day start. */
 const CARRIED = 'COALESCE((SELECT count FROM rate_limits WHERE key = ? AND window_start >= ?), 0)';
@@ -240,6 +240,9 @@ export class SqlRepository implements Repository {
   async answerTurn(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NULL', [JSON.stringify(answer), turnId]);
     return changes === 1;
+  }
+  async setReply(turnId: string, reply: string) {
+    await this.db.run('UPDATE turns SET reply = ? WHERE id = ?', [reply, turnId]);
   }
   async updateAnswer(turnId: string, answer: Answer) {
     const { changes } = await this.db.run('UPDATE turns SET answer = ? WHERE id = ? AND answer IS NOT NULL', [JSON.stringify(answer), turnId]);

@@ -117,6 +117,7 @@ async function interview(sim: Awaited<ReturnType<typeof openLocal>>['sim'], acco
         const r = await sim.answer(account, interview.id, { turnId: current.id, text: said.join(' '), recordingMs: Date.now() - started });
         interview = r.interview;
         current = r.next;
+        if (r.answered.reply) console.log(`\n${r.answered.reply}`);
       } catch (e) {
         if (e instanceof DomainError && e.code === 'empty_transcript') { console.log(e.message); continue; }
         throw e;

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { RuleAnalyzer, HybridAnalyzer } from '../src/analyzers.ts';
-import { planNext } from '../src/interviewers.ts';
-import { isStarType, nextTurnPlan, normalizeTheme, planQuestionTypes, themeStart, turnType } from '../src/question-plan.ts';
+import { LlmInterviewer, planNext } from '../src/interviewers.ts';
+import { defaultKinds, fitKinds, isStarType, nextTurnPlan, normalizeTheme, planQuestionTypes, themeStart, turnType } from '../src/question-plan.ts';
 import { buildPacket } from '../src/packet.ts';
 import { interviewerUser } from '../src/prompts.ts';
 import type { LlmRequest, LlmResponse, LlmStrategy } from '../src/ports.ts';
-import type { Answer, Interview, Turn } from '../src/types.ts';
+import type { Answer, Interview, QuestionType, Turn } from '../src/types.ts';
 
 const interview = (o: Partial<Interview> = {}): Interview => ({
   id: 'i1', ownerId: 'o1', targetRole: null, mode: 'practice', questions: 3, mix: null, status: 'in_progress',
@@ -59,7 +59,7 @@ describe('question plan', () => {
     });
   }
 
-  it('an interview of 3 or more opens with an opener and a motivation question, then mostly behavioral with some situational', () => {
+  it('a long interview opens with an opener and a motivation question, then mostly behavioral with some situational', () => {
     const p = planQuestionTypes('interview', 10);
     expect(p.mains[0]!.type).toBe('opener');
     expect(p.mains[1]!.type).toBe('motivation');
@@ -77,10 +77,32 @@ describe('question plan', () => {
     }
   });
 
-  it('practice with the full mix runs the interview plan, without the closing turn', () => {
-    const p = planQuestionTypes('practice', 5, 'full');
-    expect(p.mains.map((m) => m.type)).toEqual(planQuestionTypes('interview', 5).mains.map((m) => m.type));
-    expect(p.closing).toBe(false);
+  it('asks every kind picked, and only those, in either mode', () => {
+    const extras: QuestionType[] = ['opener', 'motivation', 'situational', 'closing'];
+    for (const mode of ['practice', 'interview'] as const) {
+      for (let questions = 3; questions <= 10; questions++) {
+        for (let bits = 0; bits < 16; bits++) {
+          const kinds = fitKinds(extras.filter((_, i) => bits & (1 << i)), questions);
+          const p = planQuestionTypes(mode, questions, kinds);
+          expect(p.mains).toHaveLength(questions);
+          const asked = new Set([...p.mains.map((m) => m.type), ...(p.closing ? ['closing'] : [])]);
+          expect([...asked].sort()).toEqual([...kinds].sort());
+        }
+      }
+    }
+  });
+
+  it('keeps stories in, and makes room in a short interview by dropping motivation', () => {
+    expect(fitKinds([], 5)).toEqual(['behavioral']);
+    expect(fitKinds(['closing', 'situational', 'motivation', 'opener'], 3)).toEqual(['opener', 'behavioral', 'situational', 'closing']);
+    expect(fitKinds(['opener', 'closing'], 2)).toEqual(['behavioral']);
+  });
+
+  it('ticks stories only for practice, and a mix that grows with an interview', () => {
+    expect(defaultKinds('practice', 10)).toEqual(['behavioral']);
+    expect(defaultKinds('interview', 3)).toEqual(['opener', 'behavioral', 'closing']);
+    expect(defaultKinds('interview', 5)).toEqual(['opener', 'motivation', 'behavioral', 'situational', 'closing']);
+    for (const n of [1, 2, 3, 4, 5, 10]) expect(fitKinds(defaultKinds('interview', n), n)).toEqual(defaultKinds('interview', n));
   });
 
   it('themes go only on behavioral and situational questions, and rotate so none repeats early', () => {
@@ -134,7 +156,7 @@ describe('question plan', () => {
   });
 
   it('a new main question takes the plan entry, and the closing turn is its own', () => {
-    const i = interview({ mode: 'interview' });
+    const i = interview({ mode: 'interview', questions: 5 });
     const first = turn({ kind: 'question', mainIndex: 0, type: 'opener' });
     expect(nextTurnPlan(i, [first], 'question')).toEqual({ type: 'motivation', theme: null });
     expect(nextTurnPlan(i, [first], 'closing')).toEqual({ type: 'closing', theme: null });
@@ -155,7 +177,12 @@ describe('planNext with question types', () => {
     expect(planNext(ctx('interview', 3, [turn({ kind: 'closing', mainIndex: 2 })])).ask).toBe('end');
   });
 
-  it('does not add a closing turn in practice mode, or in an interview of 1 or 2', () => {
+  it('adds the closing turn to practice when it was picked', () => {
+    const c = ctx('practice', 3, lastMain);
+    expect(planNext({ ...c, interview: { ...c.interview, mix: ['behavioral', 'closing'] } }).ask).toBe('closing');
+  });
+
+  it('does not add a closing turn in practice mode by default, or in an interview of 1 or 2', () => {
     expect(planNext(ctx('practice', 3, lastMain)).ask).toBe('end');
     expect(planNext(ctx('interview', 2, [turn({ kind: 'question', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 })])).ask).toBe('end');
   });
@@ -163,6 +190,24 @@ describe('planNext with question types', () => {
   it('still plans an interview whose old turns have no type', () => {
     const old = [turn({ kind: 'question', mainIndex: 0 }), turn({ kind: 'follow_up', mainIndex: 0 })];
     expect(planNext(ctx('practice', 3, old)).ask).toBe('follow_up_or_next');
+  });
+});
+
+describe('the reply to the closing questions', () => {
+  const turns = [answered({ kind: 'closing', type: 'closing' })];
+  const ctx = { interview: interview(), turns, mainQuestions: 3 };
+
+  it('is written by the model from what was asked', async () => {
+    const calls: LlmRequest[] = [];
+    expect(await new LlmInterviewer(fakeLlm({ reply: ' It depends on the team. ' }, calls)).reply(ctx)).toBe('It depends on the team.');
+    expect(JSON.stringify(calls[0]!.messages)).toContain(ANSWER.transcript);
+  });
+
+  it('is cut at a sentence when too long, and an empty one is an error', async () => {
+    const long = await new LlmInterviewer(fakeLlm({ reply: 'One more sentence here. '.repeat(100) })).reply(ctx);
+    expect(long.length).toBeLessThanOrEqual(900);
+    expect(long.endsWith('.')).toBe(true);
+    await expect(new LlmInterviewer(fakeLlm({})).reply(ctx)).rejects.toThrow('no "reply"');
   });
 });
 

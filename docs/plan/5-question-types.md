@@ -8,11 +8,11 @@
   `teamwork`, `pressure`, `achievement`, `other`. Family 7 reuses this list.
 - Code chooses the type and the model writes the words. The plan is a pure function beside
   `planNext`, fully tested.
-- Interview mode with 3 or more questions: opener first, one motivation, the rest mostly
-  behavioral with some situational. Practice mode stays behavioral, with a setup option
-  for the full mix. Opener and motivation count as main questions.
-- The closing turn ("what would you like to ask me?") is extra, has no follow-up, and gets
-  brief feedback only. Interview mode with 3 or more questions only.
+- With 3 or more questions, in both modes, the candidate ticks the kinds they want on the
+  setup screen. Behavioral is always in. Untouched, practice is behavioral only and an
+  interview is a mix that grows with its length. Opener and motivation count as main questions.
+- The closing turn ("what would you like to ask me?") is one of the kinds. It is extra, has
+  no follow-up, and gets brief feedback only. The interviewer answers it out loud.
 
 **Build**
 - Migration 0007: nullable `question_type` and `theme` on `turns`. Null reads as behavioral.
