@@ -108,3 +108,59 @@ The limit is enforced in the browser; the server enforces the upload size.
 - **No classes and no review list.** Cohorts with join codes and assignments, and a
   staff list of reports to check, were built in the instructor branch and taken
   out: running a course is a different product from practising an interview.
+- **A check-in shows the report so far, mid-interview** (decided 2026-12-15). In
+  Practice, once an answer is in, "How am I doing so far?" pauses the answer and
+  opens the report over it: the same analyzer, over the answers given up to now,
+  with its own score, verdict and fixes. It says plainly that the score
+  is only up to here. Nothing is stored, so the final report is still written
+  afresh over every answer — and the two are counted apart, a check-in being one
+  analyzer run against a daily limit of its own (`checkpointsPerDay`, 10).
+  Opening it really stops the interview: the microphone records nothing behind
+  the panel, even when it is opened while the interviewer is still speaking.
+  Interview mode keeps no pause of any kind, and the one-way format is one take,
+  so neither offers it. The analyzer is told it is part-way through, so it never
+  blames the candidate for questions it has not asked yet.
+- **History has two more trends:** typical answer length and voice variety, beside
+  the score, fillers, pace and time to start. These run across interviews, where
+  each point is a whole interview.
+- **A goal picked at a check-in gets one line in the report** (decided 2026-12-16).
+  The goal is optional. The line gives the number before and after and nothing
+  else: no "met", better or worse, because a few answers on each side cannot
+  carry a verdict. If a side could not be measured, it says so. With several
+  check-ins, the split is the first one where a goal was picked. Silences are
+  counted per answer, since the two sides rarely hold the same number. The goal
+  and the split come from the interview's own timeline events, so nothing new is
+  stored or migrated, and regenerating a report reads the same split.
+- **The decision model reads an answer, it never writes one** (decided
+  2026-12-15). Between two answers, while the next question is being written and
+  an acknowledgement plays, one reading of the answer just given is asked for. A
+  decision model (Gemini Decision 2 through OpenRouter, `DECIDER=openrouter`)
+  returns only codes — a probability, a choice — and every sentence shown is
+  written in `packages/core/src/decide.ts`, so nothing can be invented and the
+  closed set of lines can be read and tested. Rules answer first and alone when
+  there is no key, and they only say what they can count: length, the same
+  opening over and over, "we" far more than "I". Whether a result or an example
+  is missing takes reading, so only the model may say it. A failure or a slow
+  answer costs the tip, never the turn. It is shown closed, as "Tip on your last
+  answer", so it is read only by someone who wants it just then. Practice only:
+  a real interview has no coach at the table. This is why it sits at the seam
+  and not live: at fifteen seconds there is no ending to judge, so a live check
+  would mostly report that the answer is unfinished.
+- **Filler words are counted only where the transcriber keeps them.** Deepgram is
+  asked for them on every request. Whisper-style services drop them and have no
+  setting for it, so with one of those the filler numbers are hidden rather than
+  shown too low, and so is a filler goal.
+- **A decision record, not a decider** (considered 2026-12-15). An LLM layer that
+  picks the next question or re-ranks the fixes was considered and not added: the
+  question plan is deterministic and frozen by tests, and a paid call per turn
+  would make an interview harder to reproduce. What the app decides is already
+  recorded where it is judged (the trace and the grades); saying why in words
+  belongs there if it is added at all.
+- **Built and then dropped** (2026-12-16):
+  - *Half-time table* (the answers before and after a check-in, measure by
+    measure): too few answers on each side, so it is mostly noise.
+  - *Live cues* (a filler and word count while answering): they make people
+    self-conscious, and the count is incomplete.
+  - *Voice warm-up* (a read-aloud kept as a baseline): a page and a database
+    column for one weak number.
+  - *Answer-by-answer charts*: 3 to 5 points look like a trend but aren't one.

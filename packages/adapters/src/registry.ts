@@ -7,6 +7,7 @@ import {
 } from '@isim/core';
 import { AnthropicLlm, COMPATIBLE_PRESETS, GeminiLlm, OpenAiCompatibleLlm } from './llm/providers.ts';
 import { MockLlm } from './llm/mock.ts';
+import { buildDecider } from './llm/decider.ts';
 import { DeepgramStt, MockStt, WhisperStt } from './speech/stt.ts';
 import { DeepgramTts, MockTts, OpenAiTts } from './speech/tts.ts';
 import type { FetchLike } from './llm/http.ts';
@@ -164,6 +165,8 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
     ids, clock, aiSink, roles: emailRoles(env),
     interviewer: buildInterviewer(env, llm),
     analyzer: buildAnalyzer(env, reportLlm),
+    // The between-answer reading: rules by default, a decision model when one is named.
+    decider: buildDecider(env, opts.fetch, { sink: aiSink, ids, clock }),
     // The short reply to an objection reads like the report, so it uses the report model.
     replier: new LlmReplier(reportLlm),
     stt: buildStt(env, opts.fetch),

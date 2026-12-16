@@ -3,9 +3,11 @@ import type { AnswerFeedback } from '@isim/core';
 import { aggregate, pitchWords } from '@isim/core';
 import { Tile } from '../../components.tsx';
 import { duration, seconds } from '../../lib/format.ts';
+import { useSession } from '../../session.ts';
 import { Signal, StarRow } from './parts.tsx';
 
 export function AggregatePanel(props: { answers: AnswerFeedback[] }) {
+  const { me } = useSession();
   const a = aggregate(props.answers);
   if (a.answers === 0) return null;
   const flag = (k: string) => (a.flagged[k] ?? 0) > 0;
@@ -13,7 +15,7 @@ export function AggregatePanel(props: { answers: AnswerFeedback[] }) {
     <section class="card aggregate">
       <h2>Across the interview</h2>
       <div class="tiles">
-        <Tile label="Filler words" flagged={flag('fillers')} value={a.fillerPerMinute != null ? `${a.fillerPerMinute}/min` : '—'} sub={`${a.fillerCount} in total`} />
+        {me.config.sttKeepsFillers && <Tile label="Filler words" flagged={flag('fillers')} value={a.fillerPerMinute != null ? `${a.fillerPerMinute}/min` : '—'} sub={`${a.fillerCount} in total`} />}
         <Tile label="Typical answer" flagged={flag('tooLong') || flag('tooShort')} value={duration(a.medianAnswerLengthMs)} sub="the right length depends on the question" />
         {a.medianWpm != null && <Tile label="Pace" flagged={flag('tooFast') || flag('tooSlow')} value={`${a.medianWpm} wpm`} sub={a.wpmRange ? `${a.wpmRange[0]}–${a.wpmRange[1]} across answers` : undefined} />}
         {a.medianTimeToStartMs != null && <Tile label="Time to start" flagged={flag('slowStart')} value={seconds(a.medianTimeToStartMs)} sub="before your first word" />}

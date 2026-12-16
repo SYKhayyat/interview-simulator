@@ -18,6 +18,38 @@ export interface Account {
   admin?: boolean;
 }
 
+/**
+ * One judgement about an answer: a probability, a choice, or a number on a
+ * scale. A decision model returns these and no prose, so nothing can be said
+ * to a candidate that the app did not write itself.
+ */
+export interface DecideResult {
+  /** The question's own id, e.g. "outcome". */
+  id: string;
+  kind: 'yes_no' | 'choice' | 'score';
+  /** yes/no: how sure, from 0.01 to 0.99. */
+  probability?: number;
+  /** choice: one of the options that were offered. */
+  choice?: string;
+  score?: number;
+}
+
+/**
+ * The line shown between two answers: what was noticed in the last one, in
+ * words written by this app, chosen from a closed set of hints.
+ */
+export interface Hint {
+  text: string;
+  /** Which reading chose it, for the trace: "outcome=false". */
+  why: string;
+  /** Every reading of the answer, for the trace and for the report later. */
+  codes: Record<string, boolean | string | number | null>;
+  /** The question it was about, short enough for a trace line. */
+  question: string;
+  /** Who decided: the rules, or a model by name. */
+  source: string;
+}
+
 /** Dev mode: testing switches for the session that typed the dev password. */
 export interface DevSettings {
   /** 'staff' sees Team view and every interview; 'user' sees the app as a student does. */
@@ -301,6 +333,8 @@ export interface TrendPoint {
   answerLengthMs: number | null;
   wpm: number | null;
   timeToStartMs: number | null;
+  /** Median phrase pitch range in semitones: how much the voice rose and fell. */
+  pitchRangeST: number | null;
 }
 
 /** One answer in a theme's trend: the result of one interview question on that theme. */
@@ -377,7 +411,38 @@ export interface Report {
   confidence?: { level: 'low' | 'medium' | 'high'; reason: string } | null;
   /** What came of each skill the job posting asked for; absent when no posting was given. */
   skills?: SkillResult[] | null;
+  /** The goal picked at a check-in, before and after it; absent when none was picked. */
+  goal?: GoalResult | null;
   error: string | null;
+}
+
+/** What can be picked at a check-in: only habits the app measures, so the report can give the numbers. */
+export type GoalId = 'fillers' | 'shorter' | 'silences' | 'start';
+
+/** The goal picked at a check-in, and its measure on each side of it. */
+export interface GoalResult {
+  id: GoalId;
+  /** How many answers had been given at the check-in. */
+  splitAt: number;
+  /** Null where it was not measured. */
+  before: number | null;
+  after: number | null;
+}
+
+/**
+ * The report so far, asked for in the middle of a practice interview. Built by
+ * the same analyzer as the final report, over the answers given up to now, and
+ * stored nowhere: the interview carries on and the final report runs afresh
+ * over every answer when it ends.
+ */
+export interface Checkpoint {
+  report: Report;
+  /** The answers this check-in read. */
+  answered: number;
+  /** Main questions the interview will ask in all. */
+  total: number;
+  /** The answered turns, in order: the report's cards need the questions and the words. */
+  turns: Turn[];
 }
 
 /**
@@ -424,7 +489,7 @@ export interface Grade {
 // ---- Logs and events -----------------------------------------------------
 
 /** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. 'reply' is a talk-back answer to one objection. */
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'extraction' | 'reply' | 'eval';
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'extraction' | 'reply' | 'eval' | 'decision';
 
 export interface AiCall {
   id: string;
@@ -478,6 +543,8 @@ export interface Packet {
   format?: InterviewFormat;
   questions?: number;
   length?: InterviewLength;
+  /** Only on a mid-interview check-in: the answers so far, and no final score yet. Never stored. */
+  partial?: true;
   /** Since packet-v4, and only with a job posting: each skill, and the answers to questions that aimed at it. */
   skills?: PacketSkill[];
   answers: PacketAnswer[];

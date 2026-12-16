@@ -11,6 +11,12 @@ AUTH_DEV=1
 # OPENAI_API_KEY=
 # DEEPSEEK_API_KEY=
 
+# The tip on the last answer: rules (free, offline) or a decision model, which
+# answers a fixed list of yes/no questions and writes no text of its own.
+# DECIDER=rules          # rules | openrouter | off
+# DECIDER_MODEL=google/gemini-decision-2
+# OPENROUTER_API_KEY=
+
 # Optional separate model for the report
 # REPORT_PROVIDER=
 # REPORT_MODEL=

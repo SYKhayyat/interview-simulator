@@ -6,14 +6,19 @@ import type { AnswerFeedback, InterviewAggregate } from './types.ts';
 
 const nums = (xs: (number | null | undefined)[]): number[] => xs.filter((x): x is number => typeof x === 'number');
 
-function median(xs: number[]): number | null {
+function middle(xs: number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
-  return s.length % 2 ? Math.round(s[m]!) : Math.round((s[m - 1]! + s[m]!) / 2);
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
+function median(xs: number[]): number | null {
+  const v = middle(xs);
+  return v === null ? null : Math.round(v);
+}
+/** To one decimal: a voice range of 1.6 semitones must not be rounded up to 2, where "flat" ends. */
 function median1(xs: number[]): number | null {
-  const v = median(xs);
+  const v = middle(xs);
   return v === null ? null : Math.round(v * 10) / 10;
 }
 

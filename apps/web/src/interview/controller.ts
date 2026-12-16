@@ -12,6 +12,7 @@
 // the recording, so neither the wait nor the repeated question is in the answer.
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
 import { Fillers } from '../lib/fillers.ts';
+import type { Hint } from '@isim/core';
 import { duration } from '../lib/format.ts';
 import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
 import { FILLER_TEXT, fillerFor, fillerForLongWait, type FillerKind } from '@isim/core';
@@ -48,6 +49,10 @@ export interface InterviewState {
   oneWay: OneWayClock | null;
   /** The interviewer's answer to the candidate's own questions, being read out before the interview ends. */
   reply: string | null;
+  /** The report so far is open, and the interview is paused behind it (practice mode). */
+  checkingIn: boolean;
+  /** The tip on the last answer, kept until the next answer replaces it. */
+  hint: Hint | null;
   /**
    * Whether it is the interviewer's turn to be heard: the question being asked (from
    * the moment its sound is requested), or the one being read again. The sound wave is this and nothing else — the mic
@@ -86,6 +91,8 @@ export interface ControllerDeps {
   resumed?: boolean;
   /** Practice mode writes each question on screen, unless this is false. */
   questionText?: boolean;
+  /** Tips between answers are on (practice mode); false asks the server not to write one. */
+  hints?: boolean;
 }
 
 export class InterviewController {
@@ -109,13 +116,17 @@ export class InterviewController {
   private disposed = false;
   /** Set by end(): replies to an answer still in flight must not move the screen on. */
   private ending = false;
+  /** The answer was running when the check-in opened, so the recorder is left running again on return. */
+  private resumeAfterCheckIn = false;
+  /** Which asking of a question is the current one. A check-in cancels the one under way: its voice must not open the mic. */
+  private askNo = 0;
 
   constructor(interview: Interview, turn: Turn, answered: number, private readonly deps: ControllerDeps) {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
-      voicePlaying: false,
+      checkingIn: false, hint: null, voicePlaying: false,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
@@ -176,20 +187,20 @@ export class InterviewController {
 
   /** Ask the current turn: show it (practice mode), speak it, then listen. */
   async ask(): Promise<void> {
-    const { turn } = this.state;
+    const no = ++this.askNo;
+    const current = () => !this.disposed && !this.ending && this.askNo === no;
     this.hush();
     this.voiceFailed = false;
     this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice && (this.oneWay || this.deps.questionText !== false), oneWay: null });
     this.event('question_shown');
     const { ok } = await this.speakQuestion();
-    if (this.disposed || this.state.turn.id !== turn.id) return;
-    // end() stops the voice, which resolves the wait above.
-    if (this.ending) return;
+    // end() and a check-in both stop the voice, which resolves the wait above.
+    if (!current()) return;
     this.event(ok ? 'question_spoken' : 'tts_error');
     if (!ok) this.showUnspoken();
     // One-way: the question has been read out, so the clock to think starts here.
-    if (this.oneWay) await this.think(turn.id);
-    if (this.disposed || this.ending || this.state.turn.id !== turn.id) return;
+    if (this.oneWay) await this.think(this.state.turn.id);
+    if (!current()) return;
     await this.listen();
   }
 
@@ -234,6 +245,12 @@ export class InterviewController {
     this.live.stop();
     this.event('answer_paused', { ms: Math.round(this.recorder.elapsedMs) });
     this.set({ paused: true, elapsedMs: this.recorder.elapsedMs });
+    this.startPing();
+  }
+
+  /** Nothing is being recorded, but the person is still here. */
+  private startPing(): void {
+    this.stopPing();
     let pings = 0;
     this.pausePing = setInterval(() => {
       if (++pings > PAUSE_PINGS) this.stopPing();
@@ -276,17 +293,53 @@ export class InterviewController {
     if (this.practice || this.state.reply) stopSpeaking();
   }
 
+  /**
+   * "How am I doing so far?" (practice mode): the question is set aside and the
+   * answer in progress is paused, not thrown away. Nothing is recorded behind the
+   * panel: a question still being read out is cancelled, so its end cannot open the
+   * microphone. The server is pinged meanwhile, so a long look is not read as an
+   * abandoned interview. The screen opens the report itself; this only holds the interview still.
+   */
+  checkIn(): void {
+    const { phase, paused, checkingIn, reply } = this.state;
+    // The closing reply is spoken too, but the interview is over: the report is next.
+    if (!this.practice || this.oneWay || checkingIn || reply) return;
+    // Nothing to ask or answer yet (uploading, finished, failed): there is no moment to stop in.
+    if (phase !== 'listening' && phase !== 'speaking') return;
+    if (phase === 'speaking') this.askNo++;
+    this.hush();
+    this.resumeAfterCheckIn = phase === 'listening' && !paused;
+    if (this.resumeAfterCheckIn) this.pause();
+    else if (phase === 'speaking') this.startPing();
+    this.set({ checkingIn: true });
+    this.event('checkpoint_opened', { answered: this.state.answered });
+  }
+
+  /** Back to the interview, where it stopped. */
+  backToInterview(): void {
+    if (!this.state.checkingIn) return;
+    this.set({ checkingIn: false });
+    this.event('checkpoint_closed');
+    // The question's reading was cut off by the check-in and nothing was recorded:
+    // read it again. Its text is on screen in practice mode, so nothing is lost.
+    if (this.state.phase === 'speaking') { this.stopPing(); void this.ask(); return; }
+    if (this.resumeAfterCheckIn && this.state.paused) this.resume();
+    this.resumeAfterCheckIn = false;
+  }
+
   private async listen(): Promise<void> {
+    const no = this.askNo;
     let s: MediaStream;
     try {
       s = await microphone();
     } catch (e) {
+      if (this.askNo !== no) return; // a check-in opened meanwhile; coming back asks for the microphone again
       const msg = e instanceof MicError ? e.message : 'The microphone could not start.';
       this.event('mic_error', { message: msg });
       this.set({ phase: 'failed', error: `${msg} Allow microphone access for this site, then reload the page to continue this interview.` });
       return;
     }
-    if (this.ending || this.disposed) return;
+    if (this.ending || this.disposed || this.askNo !== no) return;
     this.recorder.start(s);
     this.nextPingMs = PAUSE_PING_MS;
     const liveOn = this.practice && this.deps.liveTranscript && this.live.start();
@@ -353,7 +406,7 @@ export class InterviewController {
   private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number, decoded: Promise<AudioBuffer | null>): Promise<void> {
     const { interview, turn } = this.state;
     try {
-      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut });
+      const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut, hints: this.practice && this.deps.hints !== false });
       this.hush();
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
@@ -374,7 +427,8 @@ export class InterviewController {
         this.set({ phase: 'finished', interview: r.interview, answered, notice: null });
         return;
       }
-      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null });
+      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null, hint: r.hint ?? null });
+      if (r.hint) this.event('hint_given', { why: r.hint.why, source: r.hint.source });
       const asked = this.ask();
       sendNumbers();
       await asked;

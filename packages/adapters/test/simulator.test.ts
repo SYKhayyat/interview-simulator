@@ -32,6 +32,20 @@ async function runInterview(sim: ReturnType<typeof setup>['sim'], a: Account, le
 
 const code = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return e instanceof DomainError ? e.code : String(e); } };
 
+/** Answers the open question of an interview already going, until it ends. */
+async function finish(sim: ReturnType<typeof setup>['sim'], a: Account, interviewId: string) {
+  const v = await sim.view(a, interviewId);
+  let next = v.turns.find((t) => !t.answer) ?? null;
+  let interview = v.interview;
+  let n = 0;
+  while (next) {
+    const r = await sim.answer(a, interviewId, { turnId: next.id, text: ANSWER, recordingMs: 60_000 });
+    next = r.next; interview = r.interview; n++;
+    if (n > 30) throw new Error('interview never ended');
+  }
+  return { interview, turns: n };
+}
+
 describe('Simulator end to end (sqlite + mocks)', () => {
   it('needs the notice accepted before starting', async () => {
     const { sim } = setup();
@@ -441,11 +455,172 @@ describe('History trends (idea 14)', () => {
     expect(summary.points).toHaveLength(1);
     expect(summary.points[0]!.id).toBe(interview.id);
     expect(summary.points[0]!.mode).toBe(interview.mode);
+    // Voice variety travels with the rest of the measures: the charts draw it beside them.
+    expect(summary.points[0]).toHaveProperty('pitchRangeST');
     // Answers are also grouped by theme, each series oldest first.
     expect(summary.themes.length).toBeGreaterThan(0);
     for (const t of summary.themes) expect(t.points.every((p) => p.interviewId === interview.id)).toBe(true);
     // One point per main question with a theme (the opener has none): its follow-ups belong to the same story.
     expect(summary.themes.flatMap((t) => t.points)).toHaveLength(interview.questions - 1);
+  });
+});
+
+describe('Between answers (the hint)', () => {
+  it('gives a practice answer a line about itself', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'practice' });
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: 'We did the work and we shipped it.', recordingMs: 60_000 });
+    expect(r.hint).toBeTruthy();
+    expect(r.hint!.source).toBe('rules');
+    expect(r.hint!.text.length).toBeGreaterThan(20);
+    // The readings travel with it, so the trace can say why this line was chosen.
+    expect(r.hint!.codes.own_part).toBe('team');
+  });
+
+  it('works nothing out when the person turned the line off', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'practice' });
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: 'We did the work and we shipped it.', recordingMs: 60_000, hints: false });
+    expect(r.hint).toBeNull();
+  });
+
+  it('drops a line that is not ready rather than keep the next question waiting', async () => {
+    const { sim } = setup();
+    (sim as unknown as { deps: { decider: unknown } }).deps.decider = { id: 'slow', decide: () => new Promise(() => {}) };
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'practice' });
+    const from = Date.now();
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: 'We did the work and we shipped it.', recordingMs: 60_000 });
+    expect(r.hint).toBeNull();
+    expect(r.next).toBeTruthy();
+    expect(Date.now() - from).toBeLessThan(1000);
+  });
+
+  it('says nothing in a real interview, where nobody is coaching', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'interview' });
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: ANSWER, recordingMs: 60_000 });
+    expect(r.hint).toBeNull();
+  });
+});
+
+describe('The goal picked at a check-in', () => {
+  // Recorded answers, since a typed one has no word timings to measure.
+  const audio = { bytes: new Uint8Array([1, 2, 3]), mime: 'audio/webm;codecs=opus' };
+  const withCheckIn = async (goal: string | null, spoken = true) => {
+    const said = spoken ? { audio } : { text: ANSWER };
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short' });
+    let { next } = await sim.answer(a, started.interview.id, { turnId: started.turn.id, ...said, recordingMs: 60_000 });
+    await sim.event(a, started.interview.id, { type: 'checkpoint_opened', data: { answered: 1 } });
+    if (goal) await sim.event(a, started.interview.id, { type: 'checkpoint_goal', data: { goal } });
+    while (next) ({ next } = await sim.answer(a, started.interview.id, { turnId: next.id, ...said, recordingMs: 60_000 }));
+    return sim.report(a, started.interview.id);
+  };
+
+  it('is in the final report with its number before and after', async () => {
+    const { goal } = await withCheckIn('shorter');
+    expect(goal).toMatchObject({ id: 'shorter', splitAt: 1 });
+    expect(goal!.before).toBeGreaterThan(0);
+    expect(goal!.after).toBeGreaterThan(0);
+  });
+
+  it('keeps the goal but gives no numbers when the answers could not be measured', async () => {
+    expect((await withCheckIn('shorter', false)).goal).toEqual({ id: 'shorter', splitAt: 1, before: null, after: null });
+  });
+
+  it('is absent when none was picked, or nobody checked in', async () => {
+    expect((await withCheckIn(null)).goal).toBeUndefined();
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    expect((await sim.report(a, interview.id)).goal).toBeUndefined();
+  });
+});
+
+describe('Check-in (the report so far, mid-interview)', () => {
+  /** A practice interview with one answer in it: the state a check-in is offered in. */
+  async function oneAnswer(sim: ReturnType<typeof setup>['sim'], a: Account, mode: 'practice' | 'interview' = 'practice') {
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode });
+    const answered = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: ANSWER, recordingMs: 60_000 });
+    return { interview: answered.interview, turn: started.turn };
+  }
+
+  it('writes the report over the answers so far and stores nothing', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const { interview } = await oneAnswer(sim, a);
+
+    const c = await sim.checkpoint(a, interview.id);
+    expect(c.answered).toBe(1);
+    expect(c.total).toBe(interview.questions);
+    expect(c.turns).toHaveLength(1);
+    expect(c.report.status).toBe('ready');
+    // A whole report: a score per answer, a verdict, and the three fixes.
+    expect(c.report.answers).toHaveLength(1);
+    expect(c.report.answers[0]!.score).toBeTypeOf('number');
+    expect(c.report.verdict).toBeTruthy();
+    expect(c.report.fixes).toHaveLength(3);
+    expect(c.report.band).toBeTruthy();
+
+    // Nothing is written down, and the interview is still going: the final report
+    // must be a fresh run over every answer, not this one handed back.
+    expect(await repo.listReports(interview.id)).toHaveLength(0);
+    expect((await sim.view(a, interview.id)).interview.status).toBe('in_progress');
+
+    const rest = await finish(sim, a, interview.id);
+    expect(rest.interview.status).toBe('completed');
+    const final = await sim.report(a, rest.interview.id);
+    expect(final.answers.length).toBeGreaterThan(c.report.answers.length);
+  });
+
+  it('is offered in practice only, and only once an answer is in', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const byEar = await oneAnswer(sim, a, 'interview');
+    expect(await code(sim.checkpoint(a, byEar.interview.id))).toBe('conflict');
+
+    const fresh = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'practice' });
+    expect(await code(sim.checkpoint(a, fresh.interview.id))).toBe('conflict');
+  });
+
+  it('is not offered once the interview has ended', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await oneAnswer(sim, a);
+    await sim.end(a, interview.id);
+    expect(await code(sim.checkpoint(a, interview.id))).toBe('conflict');
+  });
+
+  it('has a daily limit of its own, which the report allowance does not touch', async () => {
+    const clock = new TestClock();
+    const sim = createNodeSimulator({
+      env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' }, clock, overrides: { config: { checkpointsPerDay: 1 } },
+    }).sim;
+    const a = await user(sim);
+    const { interview } = await oneAnswer(sim, a);
+    await sim.checkpoint(a, interview.id);
+    expect(await code(sim.checkpoint(a, interview.id))).toBe('rate_limited');
+    // Reports are counted apart from check-ins, so the allowance still has its own runs.
+    expect((await finish(sim, a, interview.id)).interview.status).toBe('completed');
+    expect((await sim.report(a, interview.id)).status).toBe('ready');
+  });
+
+  it('spends nothing when the analyzer fails', async () => {
+    const clock = new TestClock();
+    const sim = createNodeSimulator({
+      env: { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock' }, clock, overrides: { config: { checkpointsPerDay: 1 } },
+    }).sim;
+    const a = await user(sim);
+    const { interview } = await oneAnswer(sim, a);
+    const failing = { ...a, dev: { ...DEV_DEFAULTS, fail: 'report' as const } };
+    expect(await code(sim.checkpoint(failing, interview.id))).toBe('ai_unavailable');
+    // The one check-in the day allows is still there.
+    expect((await sim.checkpoint(a, interview.id)).report.status).toBe('ready');
   });
 });
 

@@ -9,10 +9,12 @@ const perMinute = (usd: number, ms: number | null) => (ms === null ? null : (usd
 
 export class DeepgramStt implements SttStrategy {
   readonly provider = 'deepgram';
-  readonly keepsFillers = true;
+  readonly keepsFillers: boolean;
   readonly model: string;
   constructor(private readonly o: { apiKey: string; model?: string; fetch?: FetchLike; usdPerMinute?: number }) {
     this.model = o.model ?? 'nova-3';
+    // Deepgram also hosts Whisper, which takes no filler_words and drops them.
+    this.keepsFillers = !this.model.startsWith('whisper');
   }
   async transcribe(audio: AudioInput, _meta?: CallMeta, signal?: AbortSignal): Promise<Transcription> {
     const q = new URLSearchParams({ model: this.model, language: 'en', filler_words: 'true', punctuate: 'true', smart_format: 'false' });

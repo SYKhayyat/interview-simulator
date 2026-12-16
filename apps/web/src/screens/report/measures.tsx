@@ -27,7 +27,7 @@ function lengthNote({ flags, expectedLength: e, wordCount }: Measures): string {
   return `${said}${flags.tooShort ? 'Short for this question: ' : flags.tooLong ? 'Long for this question: ' : 'Suits this question: '}${target}`;
 }
 
-export function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
+export function MeasureTiles(props: { m: Measures; keepsFillers: boolean; onSeek?: (ms: number) => void }) {
   const { m } = props;
   return (
     <div class="tiles">
@@ -46,6 +46,14 @@ export function MeasureTiles(props: { m: Measures; keepsFillers: boolean }) {
         <Tile label="Pace" flagged={m.flags.tooFast || m.flags.tooSlow} value={`${m.wordsPerMinute} wpm`}
           sub={m.flags.tooFast ? `Very fast, over ${THRESHOLDS.fastWordsPerMinute}` : m.flags.tooSlow ? `Very slow, under ${THRESHOLDS.slowWordsPerMinute}`
             : 'Pace only matters at the extremes'} />
+      )}
+      {props.onSeek && props.keepsFillers && m.fillers.length > 0 && (
+        <div class="filler-hear">
+          <span class="small muted">Hear each one</span>
+          {m.fillers.filter((f) => f.startMs != null).slice(0, 12).map((f, i) => (
+            <button key={`${f.offset}-${i}`} class="btn-link small" onClick={() => props.onSeek!(f.startMs!)}>“{f.phrase}” {Math.round((f.startMs ?? 0) / 100) / 10}s</button>
+          ))}
+        </div>
       )}
       {m.pauses && (
         <Tile label="Pauses" flagged={m.flags.longPause} value={m.pauses.length}
@@ -70,14 +78,23 @@ function topFillers(m: Measures): string {
   return [...c].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([p, n]) => `“${p}” ×${n}`).join(', ');
 }
 
-export function highlight(text: string, m: Measures) {
+/**
+ * The transcript with its filler words marked. Given `onSeek`, each mark is a
+ * button that jumps the recording to that moment: hearing your own "um" in
+ * place lands harder than counting it.
+ */
+export function highlight(text: string, m: Measures, onSeek?: (ms: number) => void) {
   const hits = [...m.fillers].filter((f) => f.offset >= 0).sort((a, b) => a.offset - b.offset);
   const out: (string | preact.JSX.Element)[] = [];
   let at = 0;
   for (const h of hits) {
     if (h.offset < at) continue;
     const len = text.slice(h.offset).toLowerCase().startsWith(h.phrase) ? h.phrase.length : (text.slice(h.offset).match(/^\S+/)?.[0].length ?? 0);
-    out.push(text.slice(at, h.offset), <mark title="filler">{text.slice(h.offset, h.offset + len)}</mark>);
+    const word = text.slice(h.offset, h.offset + len);
+    const canSeek = !!onSeek && h.startMs != null;
+    out.push(text.slice(at, h.offset), canSeek
+      ? <button class="filler-mark" title="Hear it" onClick={() => onSeek!(h.startMs!)}>{word}</button>
+      : <mark title="filler">{word}</mark>);
     at = h.offset + len;
   }
   out.push(text.slice(at));

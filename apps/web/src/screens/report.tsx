@@ -12,6 +12,7 @@ import { AnswerCard } from './report/answer-card.tsx';
 import { HearIt } from './report/hear-it.tsx';
 import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
+import { GoalLine } from './report/goal-line.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
 import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
 import { SkillsCard } from './report/skills.tsx';
@@ -93,7 +94,10 @@ export function ReportScreen(props: { id: string }) {
             {interview.deletedByUser && <span class="status status-deleted">Removed by user</span>}
           </p>
         </div>
-        <Link to={staff && !owner ? '/team' : '/history'} class="btn">Back</Link>
+        <div class="actions">
+          {owner && answered.some((t) => t.answer?.audioKey) && <Link to={`/interviews/${interview.id}/watch`} class="btn">Watch it back</Link>}
+          <Link to={staff && !owner ? '/team' : '/history'} class="btn">Back</Link>
+        </div>
       </div>
 
       {interview.status === 'in_progress' && owner && (
@@ -142,6 +146,7 @@ export function ReportScreen(props: { id: string }) {
           </nav>
 
           <AggregatePanel answers={report.answers} />
+          <GoalLine goal={report.goal} keepsFillers={me.config.sttKeepsFillers} />
 
           {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
 

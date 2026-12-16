@@ -609,6 +609,28 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .share-link input { flex: 1; min-width: 12rem; }
 .share-list { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: .4rem; }
 
+/* ---- The mid-interview check-in ---- */
+.checkpoint {
+  position: fixed; inset: 0; z-index: 40; overflow-y: auto; padding: 1.5rem 1rem 3rem;
+  background: rgba(15, 23, 42, .55); backdrop-filter: blur(2px);
+}
+.checkpoint-panel {
+  max-width: 780px; margin: 0 auto; background: var(--bg); border-radius: 20px;
+  padding: 1.5rem 1.5rem 2rem; box-shadow: var(--shadow-lg);
+}
+.checkpoint-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.checkpoint-head h1 { margin: 0 0 .25rem; font-size: 1.5rem; }
+.checkpoint-head p { margin: 0; }
+.checkpoint-count { background: var(--blue-xl); border-color: #bfdbfe; }
+.checkpoint-foot { display: flex; justify-content: center; margin-top: 1.5rem; }
+
+@media (max-width: 640px) {
+  .checkpoint { padding: .75rem .5rem 2rem; }
+  .checkpoint-panel { padding: 1rem 1rem 1.5rem; border-radius: 14px; }
+  .checkpoint-head { flex-direction: column; }
+  .checkpoint-head .btn, .checkpoint-foot .btn { width: 100%; }
+}
+
 /* A printed report: the words, without the controls. The share panel opens every
    answer before printing. */
 @media print {
@@ -618,3 +640,43 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .card { box-shadow: none; border: 1px solid #bbb; }
   .fixes li, .tip, blockquote { break-inside: avoid; }
 }
+
+/* ---- Hearing a moment in your own answer ---- */
+.filler-mark {
+  font: inherit; background: #fef3c7; border: 1px dotted #d97706; border-radius: 4px;
+  padding: 0 .15rem; cursor: pointer; color: inherit;
+}
+.filler-mark:hover { background: #fde68a; }
+.filler-hear { display: flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; grid-column: 1 / -1; }
+.filler-hear .btn-link { margin: 0; }
+
+/* ---- The goal picked at a check-in ---- */
+.checkpoint-goals { border: 0; padding: 0; margin: 0 0 .8rem; display: flex; flex-wrap: wrap; gap: 0 .5rem; }
+.checkpoint-goals legend { font-weight: 650; padding: 0; }
+
+/* ---- Watch it back ---- */
+.watch-stage { display: grid; gap: .75rem; }
+.watch-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.watch-transcript { font-size: 1.1rem; line-height: 1.65; min-height: 4.5rem; margin: 0; }
+.watch-word { transition: opacity .2s; }
+.watch-next { color: var(--ink-2); opacity: .35; }
+.watch-markers { display: flex; flex-wrap: wrap; gap: .3rem; min-height: 1.6rem; }
+.watch-chip { animation: chip-in .18s ease-out; }
+.watch-silence { background: #e2e8f0; color: var(--ink-2); border-color: #cbd5e1; }
+@keyframes chip-in { from { transform: translateY(3px); opacity: 0; } to { transform: none; opacity: 1; } }
+.watch-controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.watch-scrub { display: grid; gap: .1rem; flex: 1 1 12rem; }
+.watch-scrub input { width: 100%; }
+.inline-check { display: inline-flex; gap: .35rem; align-items: center; }
+.watch-feedback { background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; display: grid; gap: .4rem; justify-items: start; }
+.watch-feedback p { margin: 0; }
+.watch-score { font-size: 1.05rem; }
+.watch-halfway { background: var(--blue-xl); border-color: #bfdbfe; }
+
+/* ---- The tip on the last answer ---- */
+.hint-line {
+  margin: .5rem 0; padding: .55rem .8rem; border-radius: 12px;
+  background: #fffbeb; border: 1px solid #fde68a; color: #78350f;
+}
+.hint-line summary { cursor: pointer; font-weight: 600; }
+.hint-line p { margin: .4rem 0 0; }

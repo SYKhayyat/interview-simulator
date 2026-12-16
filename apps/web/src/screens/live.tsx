@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError, type Interview, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Steps, Wave } from '../components.tsx';
+import { CheckpointPanel } from '../interview/checkpoint.tsx';
 import { InterviewController, type InterviewState } from '../interview/controller.ts';
 import { OneWayPanel } from '../interview/one-way.tsx';
+import { LastAnswerTip } from '../interview/tip.tsx';
 import { formatLabel } from '@isim/core/formats';
 import { duration } from '../lib/format.ts';
 import { aidOn, mobile, setAid, type PracticeAid } from '../lib/practice-aids.ts';
@@ -31,6 +33,7 @@ export function Live(props: { id: string }) {
   const [needsResume, setNeedsResume] = useState(false);
   const [showLive, setShowLive] = useAid('transcript');
   const [showTimer, setShowTimer] = useAid('timer');
+  const [hintsOn] = useAid('hints');
   // Chosen on the setup screen, and kept for the whole interview.
   const [canSkip] = useAid('skip');
   const [canPause] = useAid('pause');
@@ -43,6 +46,7 @@ export function Live(props: { id: string }) {
       const oneWay = interview.format === 'one_way';
       const c = new InterviewController(interview, turn, answered, {
         config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
+        hints: aidOn('hints'),
       });
       ctlRef.current = c;
       c.subscribe(setState);
@@ -99,6 +103,9 @@ export function Live(props: { id: string }) {
   // The real gap between the warning and the limit, which dev mode can shorten (AUDIT-REFRESH U6).
   const warnGapSec = Math.max(1, Math.round((me.config.maxAnswerMs - me.config.warnAtMs) / 1000));
   const closing = s.turn.kind === 'closing';
+  // A check-in is a practice aid, and only worth opening once an answer is in and
+  // the interview is in a moment that can be held still.
+  const canCheckIn = practice && !oneWay && s.answered > 0 && !s.reply && (s.phase === 'listening' || s.phase === 'speaking');
   const speaker = s.phase === 'speaking' || s.repeating ? 'Interviewer is speaking'
     : s.phase === 'thinking' ? 'Your thinking time'
       : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Your turn — ask your questions out loud' : 'Your turn — answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
@@ -203,6 +210,8 @@ export function Live(props: { id: string }) {
           </div>
         )}
 
+        {practice && hintsOn && <LastAnswerTip hint={s.hint} turnId={s.turn.id} />}
+
         {s.paused && <div class="alert" role="status">Paused. Nothing is being recorded and the clock has stopped. Press Resume answer when you're ready.</div>}
 
         <div class="live-actions">
@@ -225,6 +234,9 @@ export function Live(props: { id: string }) {
 
       {s.phase !== 'failed' && s.phase !== 'finished' && !s.reply && (
         <div class="end-row">
+          {canCheckIn && (
+            <button class="btn-link" onClick={() => ctl.checkIn()}>How am I doing so far?</button>
+          )}
           {s.confirmingEnd ? (
             <div class="confirm" role="alertdialog" aria-label="End interview?">
               <span>End the interview now? {s.phase === 'listening' ? 'The answer in progress is not saved. ' : ''}
@@ -237,6 +249,8 @@ export function Live(props: { id: string }) {
           )}
         </div>
       )}
+
+      {s.checkingIn && <CheckpointPanel interview={s.interview} onClose={() => ctl.backToInterview()} />}
     </div>
   );
 }

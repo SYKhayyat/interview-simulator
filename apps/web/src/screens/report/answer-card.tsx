@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AnswerFeedback } from '@isim/core';
 import { lostMs } from '@isim/core/lost-audio';
 import { api, type TalkBackResult, type Turn } from '../../api.ts';
-import { Spinner } from '../../components.tsx';
+import { Link, Spinner } from '../../components.tsx';
 import { AnswerAgain } from '../../interview/drill.tsx';
 import { playable } from '../../lib/media.ts';
+import { momentOf, watchPath } from '../../lib/playback.ts';
 import { PitchAndSpeed } from '../prosody.tsx';
 import { Evidence } from './evidence.tsx';
 import { Flags, highlight, MeasureTiles } from './measures.tsx';
@@ -49,6 +50,13 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
   const audio = useRef<HTMLAudioElement>(null);
   // The recording is fetched and converted only for a card that has been opened.
   const [seen, setSeen] = useState(false);
+  /** Jumps the recording to a measured moment: the filler words and the tiles both point here. */
+  const seek = (ms: number) => {
+    const el = audio.current;
+    if (!el) return;
+    el.currentTime = Math.max(0, ms / 1000);
+    void el.play().catch(() => { /* a browser that refuses still moved the playhead */ });
+  };
   const lost = lostMs(a.lostAudio);
   return (
     <details class="card answer" id={`a-${turn.id}`} open={props.open}>
@@ -64,7 +72,11 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
           turnId={turn.id} feedback={props.talkBack.feedback} onSaved={props.talkBack.onSaved} />
       )}
       {props.talkBack && <Replies feedback={props.talkBack.feedback} turnId={turn.id} />}
-      {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers} />}
+      {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers}
+        after={(q) => {
+          const ms = props.again && a.audioKey ? momentOf(q, a.words) : null;
+          return ms !== null && <Link to={watchPath(props.interviewId, turn.id, ms)} class="small">Hear this moment</Link>;
+        }} />}
       {props.again && turn.kind !== 'closing' && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
       {m && <Flags m={m} />}
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
@@ -79,12 +91,12 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
         <summary>{fb ? 'What went well, your recording, and every number' : 'Your recording and transcript'}</summary>
         {fb?.good && <div class="tip tip-good"><h3>What went well</h3><p>{fb.good}</p></div>}
         {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
-        {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} />}
+        {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} onSeek={a.audioKey ? seek : undefined} />}
         {a.audioKey && seen && <Player url={api.audioUrl(props.interviewId, turn.id)} audio={audio} />}
         {a.audioKey && a.words.length > 0 && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
         <div class="transcript-details">
           <h3>Transcript</h3>
-          <p class="transcript">{m ? highlight(a.transcript, m) : a.transcript}</p>
+          <p class="transcript">{m ? highlight(a.transcript, m, a.audioKey ? seek : undefined) : a.transcript}</p>
         </div>
         {turn.reply && (
           <div class="transcript-details">

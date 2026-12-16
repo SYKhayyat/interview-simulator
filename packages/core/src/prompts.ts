@@ -130,9 +130,13 @@ export function closingReplyUser(turns: Turn[]): string {
   ].join('\n');
 }
 
-export function analyzerSystem(listens = false, skills = false): string {
+export function analyzerSystem(listens = false, skills = false, partial = false): string {
   return [
     'You are a friendly, expert interview coach writing a feedback report for a mock behavioral interview a candidate just did by voice. They will read it on their own, so it must be easy to understand and easy to act on.',
+    ...(partial ? [
+      'This is a check-in partway through a practice interview: you have only the answers given so far, not the whole interview. Write the verdict, the per-answer feedback and the fixes about those answers only.',
+      'Never mention the questions not yet asked, never count them as missing or unanswered, and never call an answer their last one. Write what is true now.',
+    ] : []),
     'How to write: talk to the candidate as "you", the way a kind coach would in person. Short sentences and everyday words. No interview or HR jargon: never write "STAR", "behavioral", "structure", "quantify" or "articulate"; say what you mean instead ("say how it turned out", "give a number"). Be honest: if an answer was weak, say so kindly and show the way out. No empty praise.',
     listens
       ? 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results) and, from the attached recordings, delivery: confidence, energy, clarity, pace and whether the voice sounds flat or engaged. Never judge accent.'
@@ -177,6 +181,7 @@ export function analyzerSystem(listens = false, skills = false): string {
 /** The packet travels as a fenced JSON block; the mock LLM finds it the same way. */
 export function analyzerUser(packet: Packet, listens = false): string {
   const ids = packet.answers.map((a) => a.id);
+  const partial = packet.partial ? ['', 'This is a check-in, partway through the interview: judge the answers above and nothing else.'] : [];
   const delivery = listens ? ', "delivery": "how it sounded"' : '';
   const skills = packet.skills?.length ? ', "skills": [{"id": "S1", "status": "shown", "answer": "A1", "quote": "exact words from that transcript"}, {"id": "S2", "status": "asked", "answer": null, "quote": null}]' : '';
   return [
@@ -189,6 +194,7 @@ export function analyzerUser(packet: Packet, listens = false): string {
     'Reply with exactly this shape:',
     `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one sentence that sums up the answer", "good": "what worked", "improve": "the one change that helps most", "say": "how they could say it", "quote": "exact words from the transcript", "quality": 3, "expected_length": {"min_words": 150, "max_words": 450}, "star": {"situation": 2, "task": 2, "action": 2, "result": 1} or null, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]${skills}}`,
     `There must be one entry in "answers" for each of: ${ids.join(', ')}.`,
+    ...partial,
   ].join('\n');
 }
 
