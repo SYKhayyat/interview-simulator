@@ -139,6 +139,18 @@ The limit is enforced in the browser; the server enforces the upload size.
   Reports then compare voice variety with the person's own warm-up. Only the
   figure is stored (migration `0011`), because a baseline to measure against is
   the whole use of it, and a recording would need retention rules of its own.
+- **The decision model reads an answer, it never writes one** (decided 2026-12-16).
+  Between two answers, while the next question is being written and an
+  acknowledgement plays, one reading of the answer just given is asked for. A
+  decision model (Gemini Decision 2 through OpenRouter, `DECIDER=openrouter`)
+  returns only codes — a probability, a choice — and every sentence shown is
+  written in `packages/core/src/decide.ts`, so nothing can be invented and the
+  closed set of lines can be read and tested. Rules answer first and alone when
+  there is no key; the model is only used for what arithmetic cannot see, and a
+  failure or a slow answer costs the hint, never the turn. Practice only: a real
+  interview has no coach at the table. This is why it sits at the seam and not
+  live: at fifteen seconds there is no ending to judge, so a live check would
+  mostly report that the answer is unfinished.
 - **A decision record, not a decider** (considered 2026-12-16). An LLM layer that
   picks the next question or re-ranks the fixes was considered and not added: the
   question plan is deterministic and frozen by tests, and a paid call per turn

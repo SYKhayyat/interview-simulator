@@ -3,7 +3,7 @@
 // Interview mode has none of them, so it has nothing to choose.
 import type { InterviewMode } from '@isim/core';
 
-export type PracticeAid = 'warmup' | 'question' | 'skip' | 'pause' | 'timer' | 'transcript' | 'cues';
+export type PracticeAid = 'warmup' | 'question' | 'skip' | 'pause' | 'timer' | 'transcript' | 'cues' | 'hints';
 
 export const PRACTICE_AIDS: { id: PracticeAid; label: string }[] = [
   { id: 'warmup', label: '30-second warm-up before the first question' },
@@ -14,6 +14,7 @@ export const PRACTICE_AIDS: { id: PracticeAid; label: string }[] = [
   { id: 'transcript', label: 'Show my words as I speak' },
   // Off unless it is asked for: counting your own "um"s while you talk is a help to some and a distraction to others.
   { id: 'cues', label: 'Show a running count of filler words and length' },
+  { id: 'hints', label: 'A coaching line between answers' },
 ];
 
 /** Off until it is switched on: a live cue is one more thing to think about while speaking. */

@@ -465,6 +465,28 @@ describe('History trends (idea 14)', () => {
   });
 });
 
+describe('Between answers (the hint)', () => {
+  it('gives a practice answer a line about itself', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'practice' });
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: 'We did the work and we shipped it.', recordingMs: 60_000 });
+    expect(r.hint).toBeTruthy();
+    expect(r.hint!.source).toBe('rules');
+    expect(r.hint!.text.length).toBeGreaterThan(20);
+    // The readings travel with it, so the trace can say why this line was chosen.
+    expect(r.hint!.codes.own_part).toBe('team');
+  });
+
+  it('says nothing in a real interview, where nobody is coaching', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'interview' });
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: ANSWER, recordingMs: 60_000 });
+    expect(r.hint).toBeNull();
+  });
+});
+
 describe('Voice warm-up (the person\'s own baseline)', () => {
   /** A track of four rising phrases with a breath between them, like a read-aloud. */
   const warmupTrack = Array.from({ length: 400 }, (_, i) => (Math.floor(i / 50) % 2 === 0 ? 130 + (i % 50) * 2 : 0));

@@ -21,6 +21,38 @@ export interface Account {
 }
 
 /**
+ * One judgement about an answer: a probability, a choice, or a number on a
+ * scale. A decision model returns these and no prose, so nothing can be said
+ * to a candidate that the app did not write itself.
+ */
+export interface DecideResult {
+  /** The question's own id, e.g. "outcome". */
+  id: string;
+  kind: 'yes_no' | 'choice' | 'score';
+  /** yes/no: how sure, from 0.01 to 0.99. */
+  probability?: number;
+  /** choice: one of the options that were offered. */
+  choice?: string;
+  score?: number;
+}
+
+/**
+ * The line shown between two answers: what was noticed in the last one, in
+ * words written by this app, chosen from a closed set of hints.
+ */
+export interface Hint {
+  text: string;
+  /** Which reading chose it, for the trace: "outcome=false". */
+  why: string;
+  /** Every reading of the answer, for the trace and for the report later. */
+  codes: Record<string, boolean | string | number | null>;
+  /** The question it was about, short enough for a trace line. */
+  question: string;
+  /** Who decided: the rules, or a model by name. */
+  source: string;
+}
+
+/**
  * A short read-aloud, measured before an interview so a report can compare the
  * person with themselves instead of with a stranger's idea of a good voice.
  * Only the one number is kept: the warm-up recording itself is never stored.
@@ -471,7 +503,7 @@ export interface Grade {
 // ---- Logs and events -----------------------------------------------------
 
 /** 'eval' is admin reruns and judging: logged, but not counted in an interview's cost. 'reply' is a talk-back answer to one objection. */
-export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'extraction' | 'reply' | 'eval';
+export type AiStep = 'question' | 'follow_up' | 'transcription' | 'report' | 'speech' | 'vocabulary' | 'extraction' | 'reply' | 'eval' | 'decision';
 
 export interface AiCall {
   id: string;

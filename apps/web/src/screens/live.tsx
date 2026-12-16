@@ -37,6 +37,7 @@ export function Live(props: { id: string }) {
   const [showLive, setShowLive] = useAid('transcript');
   const [showTimer, setShowTimer] = useAid('timer');
   const [showCues, setShowCues] = useAid('cues');
+  const [hintsOn] = useAid('hints');
   // Chosen on the setup screen, and kept for the whole interview.
   const [canSkip] = useAid('skip');
   const [canPause] = useAid('pause');
@@ -217,6 +218,16 @@ export function Live(props: { id: string }) {
             {s.liveAvailable
               ? showLive && <p class="transcript">{s.live || <span class="muted">{s.paused ? 'Paused.' : 'Listening… take your time. Silences are fine.'}</span>}</p>
               : <p class="muted small">{s.liveFailed ? "This browser can't show a live transcript (Chrome or Edge can). " : ''}Recording. Your answer is transcribed when you press {closing ? 'Done asking' : 'Done answering'}. Pauses are fine.</p>}
+          </div>
+        )}
+
+        {/* The line about the last answer. It is about the answer that just ended, so
+            it sits under the question rather than where the next answer is given. */}
+        {practice && hintsOn && s.hint && (
+          <div class="hint-line" role="status">
+            <span class="hint-label">{s.reply ? 'On that one' : 'Last answer'}</span>
+            <span class="hint-text">{s.hint.text}</span>
+            <button class="btn-link small" onClick={() => ctl.dismissHint()}>Dismiss</button>
           </div>
         )}
 

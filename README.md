@@ -20,6 +20,7 @@ Built for MCON 368. [docs/DECISIONS.md](docs/DECISIONS.md) lists where the app d
 - **Hear your own moments.** Each filler word in the transcript is a button that jumps the recording to that second.
 - **Voice warm-up.** A fifteen-second read-aloud before you start (`/warmup`, or the link on the setup screen) is measured once and kept as your own baseline, so the report compares your voice variety with yours rather than with a stranger's.
 - **Live cues (Practice, off by default).** While you answer, an optional line counts filler words and shows the word count once an answer is running long.
+- **A line between answers (Practice).** In the gap while the next question is being written, the app looks back at the answer just given — was there an outcome, was it their own part, did it wander — and shows one sentence about it. The sentences are written in the app; a decision model only returns codes (`DECIDER`), and with no key the rules answer instead, so the feature works offline.
 - **Charts.** Voice variety, pace, filler words, answer length and time to start answer by answer within one interview, as trends across your last interviews in History, as then-and-now lines in a drill, and as one picture of the whole class on the team view. The shared report link carries the two-answer chart as plain SVG.
 - **History.** Replay your own recordings and reports, regenerate a report that failed, rate a report, and either hide an interview from your history or delete it permanently.
 - **Daily cap.** Each person gets a limited number of main questions per day (10 by default), counted in a fixed time zone. Follow-ups are free, ending early only costs the questions that were asked, and an unfinished interview holds its questions.
@@ -87,6 +88,8 @@ Set these in `apps/server/.dev.vars` locally, or as Cloudflare vars and secrets 
 | `EXTRACTOR` | `llm` | `llm` reads a pasted job posting for the skills it asks for (one short call, at most 20 a day per person); `off` |
 | `INTERVIEWER` | `llm` | `llm` or `scripted` |
 | `ANALYZER` | `hybrid` | `hybrid` (rules + LLM coaching) or `rules` (no LLM) |
+| `DECIDER` | `rules` | what reads an answer between two questions: `rules` (free, offline), `openrouter` (a decision model, see below) or `off` |
+| `DECIDER_MODEL` | `google/gemini-decision-2` | the decision model, with `OPENROUTER_API_KEY`; it answers a fixed list of yes/no and choice questions and writes no text, so every line the candidate reads is written in the app |
 | `DAILY_QUESTIONS` | `10` | main questions per person per day |
 | `DAILY_COST_USD` | `2` | rough cap on AI spend per person per day; team and dev sessions are exempt |
 | `LLM_FALLBACKS` | — | comma-separated providers to try when the primary is overloaded (429/5xx), e.g. `openrouter,gemini` |

@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, Checkpoint, CompetencyExtraction, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn, VoiceWarmup,
+  Account, AiCall, Checkpoint, CompetencyExtraction, DevSettings, Grade, Hint, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn, VoiceWarmup,
 } from '@isim/core';
 
 import type { DrillComparison } from '@isim/core/drill';
@@ -25,7 +25,8 @@ export interface ClientConfig { serverTts: boolean; sttKeepsFillers: boolean; ma
 export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
 export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null; feedback: Grade[] }
 export interface TalkBackResult { grade: Grade; reply: Grade | null; replyFailed: 'cap' | 'budget' | 'model' | null }
-export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
+export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null; hint?: Hint | null }
+export type { Hint } from '@isim/core';
 export interface StreamHandlers { onToken?: (t: string) => void; onPhase?: (p: string) => void }
 
 /** How long a request may take before the client gives up (AUDIT 3.6). */

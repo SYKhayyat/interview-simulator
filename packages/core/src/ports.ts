@@ -1,7 +1,7 @@
 // Ports: the only things the core needs from the outside world. Every one is
 // a strategy: swap the implementation and nothing in the core changes.
 import type {
-  Account, AiCall, AiStep, Answer, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, QuestionTheme, Report, ReportShare, Role, TraceEvent, Turn, Word,
+  Account, AiCall, AiStep, Answer, DecideResult, DevSettings, EvalJudgement, EvalRun, Grade, Interview, InterviewStatus, Packet, QuestionTheme, Report, ReportShare, Role, TraceEvent, Turn, Word,
 } from './types.ts';
 
 // ---- AI ------------------------------------------------------------------
@@ -188,6 +188,33 @@ export interface JudgeInput {
   packet: Packet;
   report: NonNullable<EvalRun['report']>;
   signal?: AbortSignal;
+}
+
+/** One of the fixed questions asked about an answer between two questions. */
+export interface DecideQuestion {
+  id: string;
+  kind: 'yes_no' | 'choice' | 'score';
+  text: string;
+  /** For a choice: the only answers allowed. */
+  options?: readonly string[];
+}
+
+export interface DecideInput {
+  /** The question that was asked and the answer just given. */
+  turn: Turn;
+  transcript: string;
+  /** The same list every time, from HINT_QUESTIONS. */
+  questions: readonly DecideQuestion[];
+  signal?: AbortSignal;
+}
+
+/**
+ * Reads one answer and returns codes, never text. Called between two questions,
+ * under a short timeout, with the rules as the fallback.
+ */
+export interface DeciderStrategy {
+  readonly id: string;
+  decide(input: DecideInput): Promise<DecideResult[]>;
 }
 
 /** Grades an analyzer's report and the interviewer's questions, for evals. */

@@ -12,6 +12,7 @@
 // the recording, so neither the wait nor the repeated question is in the answer.
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
 import { Fillers } from '../lib/fillers.ts';
+import type { Hint } from '@isim/core';
 import { liveCues, type LiveCues } from '../lib/cues.ts';
 import { duration } from '../lib/format.ts';
 import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
@@ -53,6 +54,8 @@ export interface InterviewState {
   checkingIn: boolean;
   /** Filler words and length heard so far, when the live cue aid is on. Null when it is off. */
   cues: LiveCues | null;
+  /** The line about the last answer, shown until the next one replaces it or it is dismissed. */
+  hint: Hint | null;
   /**
    * Whether it is the interviewer's turn to be heard: the question being asked (from
    * the moment its sound is requested), or the one being read again. The sound wave is this and nothing else — the mic
@@ -124,7 +127,7 @@ export class InterviewController {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
-      checkingIn: false, cues: null, voicePlaying: false,
+      checkingIn: false, cues: null, hint: null, voicePlaying: false,
     };
     this.live = new LiveTranscript(
       (text) => this.set({ live: text, ...(deps.cues ? { cues: liveCues(text) } : {}) }),
@@ -416,7 +419,8 @@ export class InterviewController {
         this.set({ phase: 'finished', interview: r.interview, answered, notice: null });
         return;
       }
-      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null });
+      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null, hint: r.hint ?? null });
+      if (r.hint) this.event('hint_given', { why: r.hint.why, source: r.hint.source });
       const asked = this.ask();
       sendNumbers();
       await asked;
@@ -537,6 +541,13 @@ export class InterviewController {
     } catch {
       return false;
     }
+  }
+
+  /** The line about the last answer was read, or is in the way. */
+  dismissHint(): void {
+    if (!this.state.hint) return;
+    this.set({ hint: null });
+    this.event('hint_dismissed');
   }
 
   askEnd(): void { this.set({ confirmingEnd: true }); }

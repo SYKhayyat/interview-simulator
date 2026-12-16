@@ -721,3 +721,13 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 
 /* ---- Cohort chart ---- */
 .cohort .series-grid { margin-top: .5rem; }
+
+/* ---- The line between two answers ---- */
+.hint-line {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .6rem;
+  margin: .5rem 0; padding: .55rem .8rem; border-radius: 12px;
+  background: #fffbeb; border: 1px solid #fde68a; color: #78350f;
+}
+.hint-line .hint-label { font-weight: 700; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+.hint-line .hint-text { flex: 1 1 16rem; }
+.hint-line .btn-link { color: #78350f; }
