@@ -41,6 +41,10 @@ export interface InterviewState {
   confirmingEnd: boolean;
   /** The answer is on hold (practice mode). */
   paused: boolean;
+  /** It was put on hold because the person left the page, on a phone. */
+  pausedAway: boolean;
+  /** The microphone went away mid-answer: what was recorded is kept, and nothing more is. */
+  micLost: boolean;
   /** The question is being read again (interview mode, once per question). */
   repeating: boolean;
   repeatUsed: boolean;
@@ -93,6 +97,8 @@ export interface ControllerDeps {
   questionText?: boolean;
   /** Tips between answers are on (practice mode); false asks the server not to write one. */
   hints?: boolean;
+  /** On phones: a page that is left or locked records silence or nothing, so practice pauses instead. */
+  pauseWhenAway?: boolean;
 }
 
 export class InterviewController {
@@ -124,12 +130,14 @@ export class InterviewController {
   private resumeAfterCheckIn = false;
   /** Which asking of a question is the current one. A check-in cancels the one under way: its voice must not open the mic. */
   private askNo = 0;
+  /** The page is hidden: another app is in front, or the phone is locked. */
+  private away = false;
 
   constructor(interview: Interview, turn: Turn, answered: number, private readonly deps: ControllerDeps) {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
-      paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
+      paused: false, pausedAway: false, micLost: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
       checkingIn: false, hint: null, voicePlaying: false,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
@@ -228,7 +236,7 @@ export class InterviewController {
     // An acknowledgement being said is left to finish: the question follows it.
     if (!this.fillers.over) stopSpeaking();
     this.audible = false;
-    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice && (this.oneWay || this.deps.questionText !== false), oneWay: null });
+    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, pausedAway: false, micLost: false, repeating: false, repeatUsed: false, showQuestion: this.practice && (this.oneWay || this.deps.questionText !== false), oneWay: null });
     this.event('question_shown');
     const { ok, startMs } = await this.sayLine(this.state.turn.prompt, current);
     // end() and a check-in both stop the voice, which resolves the wait above.
@@ -274,11 +282,32 @@ export class InterviewController {
 
   /** Put the answer on hold (practice mode). The one-way format has no pause: one take. */
   pause(): void {
-    if (!this.practice || this.oneWay || this.state.phase !== 'listening' || this.state.paused) return;
+    if (!this.practice || this.oneWay || this.state.phase !== 'listening' || this.state.paused || this.state.micLost) return;
     this.recorder.pause();
     this.live.stop();
     this.event('answer_paused', { ms: Math.round(this.recorder.elapsedMs) });
     this.set({ paused: true, elapsedMs: this.recorder.elapsedMs });
+    this.startPing();
+  }
+
+  /** The page was left, or is back. Coming back does not record again by itself: the person says when. */
+  setAway(away: boolean): void {
+    this.away = away;
+    if (away) this.pauseAway();
+  }
+
+  private pauseAway(): void {
+    if (!this.deps.pauseWhenAway || this.state.paused) return;
+    this.pause();
+    if (this.state.paused) this.set({ pausedAway: true });
+  }
+
+  /** The recording ended by itself. Saying so matters most: the screen must not go on showing "Recording". */
+  private micGone(): void {
+    if (this.state.phase !== 'listening' || this.ending || this.disposed) return;
+    this.live.stop();
+    this.event('mic_lost', { ms: Math.round(this.recorder.elapsedMs) });
+    this.set({ micLost: true, paused: false, pausedAway: false, elapsedMs: this.recorder.elapsedMs });
     this.startPing();
   }
 
@@ -303,13 +332,13 @@ export class InterviewController {
     this.recorder.resume();
     if (this.state.liveAvailable) this.live.start(true);
     this.event('answer_resumed');
-    this.set({ paused: false });
+    this.set({ paused: false, pausedAway: false });
   }
 
   /** "Could you repeat that?": reads the question once more (interview mode). */
   async repeat(): Promise<void> {
     const { turn, phase, repeatUsed } = this.state;
-    if (this.practice || phase !== 'listening' || repeatUsed) return;
+    if (this.practice || phase !== 'listening' || repeatUsed || this.state.micLost) return;
     this.hush();
     this.recorder.pause();
     this.set({ repeating: true, repeatUsed: true });
@@ -343,7 +372,7 @@ export class InterviewController {
     if (phase !== 'listening' && phase !== 'speaking') return;
     if (phase === 'speaking') this.askNo++;
     this.hush();
-    this.resumeAfterCheckIn = phase === 'listening' && !paused;
+    this.resumeAfterCheckIn = phase === 'listening' && !paused && !this.state.micLost;
     if (this.resumeAfterCheckIn) this.pause();
     else if (phase === 'speaking') this.startPing();
     this.set({ checkingIn: true });
@@ -375,21 +404,23 @@ export class InterviewController {
       return;
     }
     if (this.ending || this.disposed || this.askNo !== no) return;
-    this.recorder.start(s);
+    this.recorder.start(s, () => this.micGone());
     this.nextPingMs = PAUSE_PING_MS;
     const liveOn = this.practice && this.deps.liveTranscript && this.live.start();
     // Firefox has no speech recognition at all: say so, as when it has it and it fails.
     const liveFailed = this.practice && this.deps.liveTranscript && !liveOn;
     this.set({
-      phase: 'listening', liveAvailable: liveOn, liveFailed, live: '',
+      phase: 'listening', liveAvailable: liveOn, liveFailed, live: '', micLost: false, pausedAway: false,
       oneWay: this.oneWay ? { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: ONE_WAY.answerMs } : null,
     });
     this.event('recording_started');
     this.timer = setInterval(() => this.tick(), 200);
+    // The question finished playing while the page was away.
+    if (this.away) this.pauseAway();
   }
 
   private tick(): void {
-    if (this.state.paused || this.state.repeating) return;
+    if (this.state.paused || this.state.repeating || this.state.micLost) return;
     const ms = this.recorder.elapsedMs;
     const maxAnswerMs = this.answerLimitMs;
     // The one-way format puts its own clock on screen instead of the 10-minute warning.
@@ -423,7 +454,7 @@ export class InterviewController {
   async done(timedOut = false): Promise<void> {
     if (this.state.phase !== 'listening' || this.state.repeating) return;
     // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.
-    this.set({ phase: 'uploading', confirmingEnd: false, paused: false, oneWay: null,
+    this.set({ phase: 'uploading', confirmingEnd: false, paused: false, pausedAway: false, micLost: false, oneWay: null,
       notice: timedOut ? `Time is up for this answer (${duration(this.answerLimitMs)}). Sending it now.` : null });
     this.stopListening();
     const rec = await this.recorder.stop();

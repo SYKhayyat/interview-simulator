@@ -114,11 +114,18 @@ export class Recorder {
   private pausedAt: number | null = null;
   private pausedMs = 0;
 
-  start(s: MediaStream): void {
+  /** `onLost` is called when the recording ends by itself: a call took the microphone, or it was unplugged. */
+  start(s: MediaStream, onLost?: () => void): void {
     const mime = pickMime();
     this.chunks = [];
     this.rec = new MediaRecorder(s, mime ? { mimeType: mime, audioBitsPerSecond: 48_000 } : undefined);
     this.rec.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
+    // stop() and cancel() replace this, so it only runs when neither was called.
+    // What was recorded up to here is kept, and the clock stops with it.
+    this.rec.onstop = () => {
+      this.pausedAt ??= performance.now();
+      onLost?.();
+    };
     this.rec.start(1000);
     this.startedAt = performance.now();
     this.pausedAt = null;

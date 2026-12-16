@@ -7,6 +7,7 @@ import { OneWayPanel } from '../interview/one-way.tsx';
 import { LastAnswerTip } from '../interview/tip.tsx';
 import { formatLabel } from '@isim/core/formats';
 import { duration } from '../lib/format.ts';
+import { keepScreenOn } from '../lib/wake-lock.ts';
 import { aidOn, mobile, setAid, type PracticeAid } from '../lib/practice-aids.ts';
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
@@ -46,7 +47,7 @@ export function Live(props: { id: string }) {
       const oneWay = interview.format === 'one_way';
       const c = new InterviewController(interview, turn, answered, {
         config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
-        hints: aidOn('hints'),
+        hints: aidOn('hints'), pauseWhenAway: mobile(),
       });
       ctlRef.current = c;
       c.subscribe(setState);
@@ -74,10 +75,17 @@ export function Live(props: { id: string }) {
   }, [props.id]);
 
   useEffect(() => {
-    const vis = () => api.event(props.id, document.hidden ? 'page_hidden' : 'page_visible');
+    const vis = () => {
+      api.event(props.id, document.hidden ? 'page_hidden' : 'page_visible');
+      ctlRef.current?.setAway(document.hidden);
+    };
     document.addEventListener('visibilitychange', vis);
     return () => document.removeEventListener('visibilitychange', vis);
   }, [props.id]);
+
+  // Nobody touches the screen during an answer, so a phone would lock itself.
+  const running = !!state && !needsResume && state.phase !== 'finished' && state.phase !== 'failed';
+  useEffect(() => (running ? keepScreenOn() : undefined), [running]);
 
   useEffect(() => {
     if (state?.phase === 'finished') navigate(`/interviews/${props.id}`, { replace: true });
@@ -108,12 +116,14 @@ export function Live(props: { id: string }) {
   const canCheckIn = practice && !oneWay && s.answered > 0 && !s.reply && (s.phase === 'listening' || s.phase === 'speaking');
   // Until the voice can be heard, nobody is speaking yet.
   const asking = s.phase === 'speaking' || s.repeating;
-  const recording = s.phase === 'listening' && !s.paused && !s.repeating;
+  const recording = s.phase === 'listening' && !s.paused && !s.repeating && !s.micLost;
   // Sending a paused answer with next to nothing in it only comes back as "nothing heard".
   const nothingYet = s.paused && s.elapsedMs < 2000;
+  // Phones are never asked for a live transcript, so there is no box to explain there.
+  const hasLiveBox = s.liveAvailable || s.liveFailed;
   const speaker = asking ? (s.voicePlaying ? 'Interviewer is speaking' : 'One moment…')
     : s.phase === 'thinking' ? 'Your thinking time'
-      : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Recording. Ask your questions out loud' : 'Recording. Answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
+      : s.micLost ? 'Recording stopped' : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Recording. Ask your questions out loud' : 'Recording. Answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
 
   if (needsResume) {
     return (
@@ -160,13 +170,13 @@ export function Live(props: { id: string }) {
         )}
       </div>
 
-      <div class={`card live-card ${recording ? 'live-card-rec' : s.paused ? 'live-card-paused' : ''}`}>
-        <div class={`speaker speaker-${asking ? (s.voicePlaying ? 'speaking' : 'waiting') : s.paused ? 'paused' : s.phase}`} aria-live="polite">
+      <div class={`card live-card ${recording ? 'live-card-rec' : s.paused || s.micLost ? 'live-card-paused' : ''}`}>
+        <div class={`speaker speaker-${asking ? (s.voicePlaying ? 'speaking' : 'waiting') : s.paused || s.micLost ? 'paused' : s.phase}`} aria-live="polite">
           <span class="dot" aria-hidden="true" />
           {speaker}
         </div>
         {s.showQuestion && <p class="question">{s.reply ?? s.turn.prompt}</p>}
-        {oneWay && <OneWayPanel clock={s.oneWay} />}
+        {oneWay && !s.micLost && <OneWayPanel clock={s.oneWay} />}
         {practice && !s.showQuestion && !s.reply && (
           <button class="btn-link small" onClick={() => ctl.revealQuestion()}>Show the question</button>
         )}
@@ -195,10 +205,10 @@ export function Live(props: { id: string }) {
           </ErrorBox>
         )}
 
-        {s.phase === 'listening' && (!practice || oneWay) && (
+        {recording && (!practice || oneWay || !hasLiveBox) && (
           <p class="muted small center-text">Recording. Short silences are fine. Press {closing ? 'Done asking' : 'Done answering'} when you finish.{closing && ' No questions? Just say so.'}</p>
         )}
-        {s.phase === 'listening' && practice && !oneWay && (
+        {s.phase === 'listening' && practice && !oneWay && hasLiveBox && (!s.micLost || s.live) && (
           <div class="transcript-box">
             <div class="transcript-head">
               <span class="small muted">Live transcript {s.liveAvailable ? '(preview)' : ''}</span>
@@ -217,14 +227,15 @@ export function Live(props: { id: string }) {
 
         {practice && hintsOn && <LastAnswerTip hint={s.hint} turnId={s.turn.id} />}
 
-        {s.paused && <div class="alert alert-warn" role="status">Paused. Nothing you say is being recorded. Press Resume answer before you go on.</div>}
+        {s.micLost && <div class="alert alert-warn" role="alert">Your microphone stopped, so nothing more is being recorded. A phone call or another app may have taken it. Press {closing ? 'Done asking' : 'Done answering'} to send what you said up to here.</div>}
+        {s.paused && <div class="alert alert-warn" role="status">{s.pausedAway ? 'Paused, because you left this page.' : 'Paused.'} Nothing you say is being recorded. Press Resume answer before you go on.</div>}
 
         <div class="live-actions">
-          {s.phase === 'listening' && practice && canPause && !oneWay && (
+          {s.phase === 'listening' && practice && (canPause || s.paused) && !oneWay && !s.micLost && (
             <button class={`btn btn-lg ${s.paused ? 'btn-primary' : ''}`} onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
           )}
           {s.phase === 'listening' && !practice && (
-            <button class="btn btn-lg" disabled={s.repeatUsed} onClick={() => void ctl.repeat()}>
+            <button class="btn btn-lg" disabled={s.repeatUsed || s.micLost} onClick={() => void ctl.repeat()}>
               {s.repeating ? 'Repeating…' : s.repeatUsed ? 'Already repeated' : 'Could you repeat that?'}
             </button>
           )}

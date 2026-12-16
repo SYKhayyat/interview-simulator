@@ -168,6 +168,13 @@ The limit is enforced in the browser; the server enforces the upload size.
   would make an interview harder to reproduce. What the app decides is already
   recorded where it is judged (the trace and the grades); saying why in words
   belongs there if it is added at all.
+- **On a phone, leaving the page pauses a Practice answer** (2026-12-16). A
+  locked phone or another app in front can record silence. It stays paused on
+  return until the person presses Resume, so nothing is recorded unannounced.
+  Interview mode and the one-way format have no pause, so they carry on, as does
+  a computer, where switching windows is normal. The screen is kept on during
+  an interview, and a microphone that stops by itself is said on screen, in
+  every mode, with what was recorded kept.
 - **Built and then dropped** (2026-12-16):
   - *Half-time table* (the answers before and after a check-in, measure by
     measure): too few answers on each side, so it is mostly noise.

@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   recElapsed: 1000,
   /** What the recorder was told to do, in order. */
   recCalls: [] as string[],
+  /** The recording ends by itself, as when a call takes the microphone. */
+  loseMic: () => {},
 }));
 
 vi.mock('../src/api.ts', () => {
@@ -22,7 +24,7 @@ vi.mock('../src/lib/media.ts', () => ({
   LiveTranscript: class { start() { return false; } stop() {} },
   Recorder: class {
     get elapsedMs() { return h.recElapsed; }
-    start() { h.recCalls.push('start'); }
+    start(_s: unknown, onLost: () => void) { h.recCalls.push('start'); h.loseMic = onLost; }
     pause() { h.recCalls.push('pause'); }
     resume() { h.recCalls.push('resume'); }
     cancel() {}
@@ -198,6 +200,77 @@ describe('InterviewController', () => {
       c.checkIn();
       await vi.advanceTimersByTimeAsync(5 * 60_000 + 10);
       expect(h.event).toHaveBeenCalledWith('i', 'answer_paused', 't1', { still: true });
+      c.dispose();
+    });
+  });
+
+  describe('on a phone', () => {
+    const makePhone = (over: { mode?: string; pauseWhenAway?: boolean } = {}) =>
+      new InterviewController({ id: 'i', mode: over.mode ?? 'practice', status: 'in_progress' } as never, turn('t1'), 0, {
+        config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 }, liveTranscript: false,
+        pauseWhenAway: over.pauseWhenAway ?? true,
+      });
+
+    it('leaving the page pauses the answer, and coming back does not record until the person says so', async () => {
+      const c = makePhone();
+      await c.ask();
+      c.setAway(true);
+      expect(c.state).toMatchObject({ paused: true, pausedAway: true });
+      c.setAway(false);
+      expect(c.state).toMatchObject({ paused: true, pausedAway: true });
+      expect(h.recCalls).toEqual(['start', 'pause']);
+      c.resume();
+      expect(c.state).toMatchObject({ paused: false, pausedAway: false });
+      c.dispose();
+    });
+
+    it('pauses the answer at once when the page was left while the question was read out', async () => {
+      const v = voice();
+      const c = makePhone();
+      const asked = c.ask();
+      c.setAway(true);
+      v.end();
+      await asked;
+      expect(h.recCalls).toEqual(['start', 'pause']);
+      expect(c.state).toMatchObject({ phase: 'listening', paused: true, pausedAway: true });
+      c.dispose();
+    });
+
+    it('does not pause in interview mode, on a computer, or over a pause of their own', async () => {
+      for (const over of [{ mode: 'interview' }, { pauseWhenAway: false }]) {
+        const c = makePhone(over);
+        await c.ask();
+        c.setAway(true);
+        expect(c.state).toMatchObject({ paused: false, pausedAway: false });
+        c.dispose();
+      }
+      const c = makePhone();
+      await c.ask();
+      c.pause();
+      c.setAway(true);
+      expect(c.state).toMatchObject({ paused: true, pausedAway: false });
+      c.dispose();
+    });
+
+    it('says when the microphone is gone, holds the clock there, and still sends what was recorded', async () => {
+      h.answer.mockResolvedValue({ interview, next: turn('t2') });
+      const c = makePhone({ mode: 'interview' });
+      await c.ask();
+      h.recElapsed = 42_000;
+      h.loseMic();
+      expect(c.state).toMatchObject({ phase: 'listening', micLost: true, elapsedMs: 42_000 });
+      // Past the limit: a recording that has ended is not sent off as "time is up".
+      h.recElapsed = 999_000;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(c.state.elapsedMs).toBe(42_000);
+      expect(h.answer).not.toHaveBeenCalled();
+      void c.repeat();
+      expect(c.state.repeatUsed).toBe(false);
+      void c.done();
+      await flush();
+      expect(h.answer).toHaveBeenCalledTimes(1);
+      expect(c.state).toMatchObject({ micLost: false });
+      expect(c.state.turn.id).toBe('t2');
       c.dispose();
     });
   });

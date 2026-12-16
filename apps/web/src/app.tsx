@@ -74,10 +74,10 @@ function Shell(props: { me?: Me; onSignOut?: () => void; children: preact.Compon
   const cur = (p: string) => (path === p ? 'page' : undefined);
   return (
     <>
-      <header class="topbar">
+      <header class={`topbar ${me ? 'topbar-in' : ''}`}>
         <Link to="/" class="brand">
           <span class="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
-          Interview Simulator
+          <span class="brand-name">Interview Simulator</span>
         </Link>
         {me && (
           <nav class="nav" aria-label="Main">
@@ -86,7 +86,7 @@ function Shell(props: { me?: Me; onSignOut?: () => void; children: preact.Compon
             {ready && isAdmin(me.account) && <Link to="/eval" aria-current={cur('/eval')}>Evals</Link>}
             <Link to="/help" aria-current={cur('/help')}>Help</Link>
             {ready && me.account.dev && <Link to="/dev" aria-current={cur('/dev')}><span class="dev-badge">DEV</span></Link>}
-            {ready && path !== '/' && path !== '/setup' && <Link to="/" class="nav-cta">New interview</Link>}
+            {ready && path !== '/' && path !== '/setup' && <Link to="/" class="nav-cta">New<span class="nav-long"> interview</span></Link>}
             <span class="nav-user" title={me.account.email}>
               <span class="avatar" aria-hidden="true">{initials(me.account.name || me.account.email)}</span>
               {me.account.name}

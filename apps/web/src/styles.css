@@ -270,6 +270,7 @@ textarea { resize: vertical; margin-top: .75rem; }
 .live-actions .btn { min-width: 14rem; }
 .end-row { text-align: center; margin-top: .5rem; }
 .end-row > .btn-link { color: var(--ink-2); }
+.end-row > .btn-link + .btn-link { margin-left: 1.5rem; }
 .confirm { display: inline-flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: center; }
 
 /* ---- Report ---- */
@@ -687,3 +688,66 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 }
 .hint-line summary { cursor: pointer; font-weight: 600; }
 .hint-line p { margin: .4rem 0 0; }
+
+/* ---- 9. Phones -------------------------------------------------------------
+   Three rules: what you press next stays on screen, nothing scrolls sideways, and
+   everything you tap is 44px. A phone on its side is wide but only ~340px tall, so
+   height is asked about as well as width. Desktop windows match none of this. */
+@media (max-width: 640px), (max-height: 480px) {
+  /* The menu scrolls away with the page: the room is worth more. */
+  .topbar { position: static; gap: .5rem; padding-top: .25rem; padding-bottom: .25rem; flex-wrap: nowrap; }
+  .topbar:not(.topbar-in) { padding-top: .65rem; padding-bottom: .65rem; }
+  .topbar .nav { width: auto; gap: 0 .1rem; justify-content: flex-end; }
+  .topbar-in .brand-name, .nav-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  .start-bar { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; gap: .5rem; padding-top: .6rem; padding-bottom: calc(.6rem + env(safe-area-inset-bottom)); }
+  .start-buttons { flex-wrap: nowrap; }
+  .start-buttons .btn { min-height: 48px; padding: .5rem .75rem; font-size: 1rem; }
+
+  .live .steps { display: none; }
+  .timer, .timer-row .btn-link { white-space: nowrap; }
+  .topbar .nav-user { padding-right: .4rem; }
+  .live-card .wave { height: 48px; }
+  /* Stays at the bottom edge while the question and the hints scroll behind it. */
+  .live-actions {
+    position: sticky; bottom: 0; z-index: 5; gap: .5rem; margin: 1rem -1rem 0; padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom));
+    background: #fff; border-radius: 0 0 20px 20px;
+  }
+  .live-card { padding-bottom: .4rem; }
+  .live-actions .btn { flex: 1 1 auto; width: auto; min-width: 0; padding-left: 1rem; padding-right: 1rem; }
+}
+@media (max-width: 640px) {
+  .live-head { flex-wrap: wrap; gap: .25rem .75rem; }
+  .timer-row { margin-left: auto; }
+  .end-row { flex-wrap: wrap; justify-content: center; gap: 0 .5rem; }
+  .start-bar { margin-left: -.75rem; margin-right: -.75rem; padding-left: .75rem; padding-right: .75rem; }
+  .length-row { gap: .5rem; }
+  .length-row > * { min-width: 0; }
+  .length-row .choice { padding: .8rem .6rem; }
+  .actions .btn { white-space: normal; }
+}
+@media (max-width: 760px) {
+  .preview::before { inset: -12% 0; }
+  .preview-card, .preview-card + .preview-card { transform: none; }
+}
+/* On its side: the summary and the buttons share one row again. */
+@media (max-height: 480px) and (min-width: 560px) {
+  .start-bar { flex-direction: row; align-items: center; flex-wrap: nowrap; }
+  .start-buttons .btn { flex: none; min-height: 44px; }
+  .live-card { padding-top: 1rem; }
+}
+@media (pointer: coarse) {
+  .btn-link, .nav a, .jump a { min-height: 44px; display: inline-flex; align-items: center; }
+  .nav .btn-link { padding-left: .6rem; padding-right: .6rem; white-space: nowrap; }
+  .end-row .btn-link { padding-left: .75rem; padding-right: .75rem; }
+  .end-row > .btn-link + .btn-link { margin-left: 0; }
+  .fix-ref { display: inline-flex; align-items: center; min-height: 36px; padding: .05rem .75rem; }
+  summary { padding-top: .6rem; padding-bottom: .6rem; }
+}
+/* The smallest phones (320px). */
+@media (max-width: 374px) {
+  .topbar .nav { font-size: .9rem; }
+  .topbar .nav a { padding-left: .5rem; padding-right: .5rem; }
+  .topbar .nav .btn-link { padding-left: .4rem; padding-right: 0; }
+  .start-buttons .btn { padding: .4rem .5rem; font-size: .92rem; }
+}
