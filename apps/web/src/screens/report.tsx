@@ -14,6 +14,7 @@ import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from
 import { Generating, type GenerationProgress } from './report/generating.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
 import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
+import { AnswerSeries } from './report/series.tsx';
 import { SkillsCard } from './report/skills.tsx';
 import { Rating } from './report/rating.tsx';
 import { SharePanel } from './report/share-panel.tsx';
@@ -142,6 +143,7 @@ export function ReportScreen(props: { id: string }) {
           </nav>
 
           <AggregatePanel answers={report.answers} />
+          <AnswerSeries answers={report.answers} labels={labels} />
 
           {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
 

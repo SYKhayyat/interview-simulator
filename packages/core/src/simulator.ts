@@ -20,7 +20,7 @@ import {
 import { STOCK_REPLY } from './interviewers.ts';
 import { extraKinds, fitKinds, isThemedType, KINDS_FROM, nextTurnPlan, planInterview, roomForKinds, turnType } from './question-plan.ts';
 import type {
-  AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, IdGenerator, InterviewerStrategy, JudgeStrategy, Repository,
+  AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, IdGenerator, InterviewerStrategy, JudgeStrategy, ReportDraft, Repository,
   RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
@@ -28,7 +28,7 @@ import { verdictBand } from './verdict.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES, QUESTION_TYPES,
-  type Account, type AnswerFeedback, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode,
+  type Account, type AnswerFeedback, type Checkpoint, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode,
   type QuestionMix, type QuestionTheme, type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
@@ -46,6 +46,8 @@ export interface SimulatorConfig {
   maxAnswerMs: number;
   /** Analyzer runs (report generations) one account may start per cap day. */
   reportsPerDay: number;
+  /** Mid-interview check-ins one account may ask for per cap day; each is one analyzer run. */
+  checkpointsPerDay: number;
   /** Rough cap on AI spend one account may use per cap day, in USD (idea 25). */
   dailyCostUsd: number;
   /** Client timeline events stored per interview. */
@@ -62,6 +64,10 @@ export const DEFAULT_CONFIG: SimulatorConfig = {
     // cost and upload size. How long an answer should be is judged per question.
     maxAnswerMs: 10 * 60_000,
   reportsPerDay: 20,
+  // Each check-in is a whole analyzer run over the answers so far, so it is
+  // priced in the same currency as a report. Low on purpose: it is a look at
+  // progress, not a way to score every answer as you give it.
+  checkpointsPerDay: 10,
   dailyCostUsd: 2,
   eventsPerInterview: 1000,
 };
@@ -218,6 +224,7 @@ const isTalkBack = (g: Grade): boolean =>
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
   'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'filler_spoken', 'audio_lost', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
+  'checkpoint_opened', 'checkpoint_closed', 'checkpoint_failed',
 ]);
 
 export class Simulator {
@@ -721,8 +728,9 @@ export class Simulator {
     if (!internal && !EVENT_TYPES.has(e.type)) throw new DomainError('invalid', `Unknown event type "${e.type}".`);
     const data = e.data ?? {};
     if (JSON.stringify(data).length > 4000) throw new DomainError('invalid', 'Event data too large.');
-    // A long pause is not an abandoned interview.
-    if ((e.type === 'answer_paused' || e.type === 'answer_resumed' || e.type === 'answer_continuing') && i.ownerId === account.id) await this.repo.touchInterview(interviewId, this.now());
+    // A long pause, or a check-in that takes a while to write, is not an abandoned interview.
+    if ((e.type === 'answer_paused' || e.type === 'answer_resumed' || e.type === 'answer_continuing'
+      || e.type === 'checkpoint_opened' || e.type === 'checkpoint_closed') && i.ownerId === account.id) await this.repo.touchInterview(interviewId, this.now());
     // A stuck client cannot fill the table: a fixed allowance per interview (window '' never resets).
     if (!internal && !(await this.repo.hit(`events:${interviewId}`, this.config.eventsPerInterview, ''))) return;
     const ev: TraceEvent = { id: this.deps.ids.next(), interviewId, at: this.now(), type: e.type, turnId: e.turnId ?? null, data };
@@ -778,6 +786,7 @@ export class Simulator {
         answerLengthMs: agg?.medianAnswerLengthMs ?? null,
         wpm: agg?.medianWpm ?? null,
         timeToStartMs: agg?.medianTimeToStartMs ?? null,
+        pitchRangeST: agg?.pitchRangeST ?? null,
       };
     });
     const byTheme = new Map<QuestionTheme, ThemePoint[]>();
@@ -932,9 +941,61 @@ export class Simulator {
     });
   }
 
+  /**
+   * The report so far, asked for in the middle of a practice interview: the same
+   * analyzer, over the answers given up to now, under the same budget and a
+   * daily limit of its own. Nothing is written down — no report row, no grades —
+   * so the interview carries on and the final report is written afresh over
+   * every answer when it ends.
+   */
+  async checkpoint(account: Account, id: string, onToken?: (t: string) => void): Promise<Checkpoint> {
+    const interview = await this.ownInterview(account, id);
+    if (interview.status !== 'in_progress') throw new DomainError('conflict', 'This interview has already ended.');
+    // A check-in is a practice aid, and the one-way format is one take on its
+    // own clock: neither of them has a moment to stop in.
+    if (interview.mode !== 'practice' || interview.format === 'one_way') {
+      throw new DomainError('conflict', 'A check-in is offered in Practice only.');
+    }
+    const turns = (await this.repo.listTurns(id)).filter((t) => t.answer);
+    if (turns.length === 0) throw new DomainError('conflict', 'Answer a question first, then you can check how it is going.');
+    await this.checkBudget(account);
+    const key = `checkpoint:${account.id}`;
+    await this.limit(key, this.config.checkpointsPerDay, 'check-ins');
+    try {
+      const draft = await this.analyzeTurns(interview, this.deps.analyzer, turns, account, onToken, true);
+      const { band, confidence } = verdictBand(draft.answers);
+      const report: Report = {
+        // Not a stored report: the id names this answer set, not a row.
+        id: this.deps.ids.next(), interviewId: interview.id, createdAt: this.now(), status: 'ready', analyzer: this.deps.analyzer.id,
+        promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
+        verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence,
+        ...(draft.skills ? { skills: draft.skills } : {}), error: null,
+      };
+      return { report, answered: turns.length, total: interview.questions, turns };
+    } catch (e) {
+      // Nothing was given, so nothing is spent.
+      await this.repo.refund(key);
+      throw new DomainError('ai_unavailable', errorMessage(e));
+    }
+  }
+
   /** How long a report run may hold its claim: sized for every question having two follow-ups. */
   private reportStaleMs(i: Interview): number {
     return 2 * reportTimeout(this.config.reportTimeoutMs, i.questions * 3) + 10_000;
+  }
+
+  /** One analyzer run over these turns. Shared by the final report and a mid-interview check-in. */
+  private async analyzeTurns(interview: Interview, analyzer: AnalyzerStrategy, turns: Turn[], account?: Account, onToken?: (t: string) => void, partial = false): Promise<ReportDraft> {
+    const audio = analyzer.listens ? await this.recordings(turns) : undefined;
+    // Nobody is waiting mid-sentence for a report, so an overloaded model gets longer to recover.
+    return retry(
+      async () => {
+        simulateFailure(account, 'report');
+        return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio, onToken, partial }), (analyzer.listens ? 3 : 1) * reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
+      },
+      (e) => this.deps.onRetry?.('report', e),
+      [2000, 5000, 10_000],
+    );
   }
 
   private async produceReport(interview: Interview, analyzer: AnalyzerStrategy, account?: Account, onToken?: (t: string) => void): Promise<Report> {
@@ -944,16 +1005,7 @@ export class Simulator {
       throw new DomainError('conflict', 'No answers were recorded in this interview, so there is nothing to report on.');
     }
     try {
-      const audio = analyzer.listens ? await this.recordings(turns) : undefined;
-      // Nobody is waiting mid-sentence for a report, so an overloaded model gets longer to recover.
-      const draft = await retry(
-        async () => {
-          simulateFailure(account, 'report');
-          return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio, onToken }), (analyzer.listens ? 3 : 1) * reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
-        },
-        (e) => this.deps.onRetry?.('report', e),
-        [2000, 5000, 10_000],
-      );
+      const draft = await this.analyzeTurns(interview, analyzer, turns, account, onToken);
       const { band, confidence } = verdictBand(draft.answers);
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
         verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence,

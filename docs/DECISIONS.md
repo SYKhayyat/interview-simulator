@@ -108,3 +108,20 @@ The limit is enforced in the browser; the server enforces the upload size.
 - **No classes and no review list.** Cohorts with join codes and assignments, and a
   staff list of reports to check, were built in the instructor branch and taken
   out: running a course is a different product from practising an interview.
+- **A check-in shows the report so far, mid-interview** (decided 2026-12-16). In
+  Practice, once an answer is in, "How am I doing so far?" pauses the answer and
+  opens the report over it: the same analyzer, over the answers given up to now,
+  with its own score, verdict, fixes and charts. It says plainly that the score
+  is only up to here. Nothing is stored, so the final report is still written
+  afresh over every answer — and the two are counted apart, a check-in being one
+  analyzer run against a daily limit of its own (`checkpointsPerDay`, 10).
+  Interview mode keeps no pause of any kind, and the one-way format is one take,
+  so neither offers it. The analyzer is told it is part-way through, so it never
+  blames the candidate for questions it has not asked yet.
+- **Charts say which way a number went.** The report already showed what the
+  measures were (aggregate tiles); "Answer by answer" shows them as a line across
+  the answers of one interview (fillers, pace, voice variety, length, time to
+  start), and History's trends gained voice variety and typical answer length
+  beside the score, fillers, pace and time to start. Drawn as hand-written SVG
+  like the rest, with the arithmetic in `apps/web/src/lib/chart.ts` so it can be
+  checked without a browser.

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { interviewLabel, questionCount, themeLabel } from '@isim/core/labels';
+import { pitchWords } from '@isim/core/prosody';
 import { api, ApiError, type HistorySummary, type Interview, type ThemeTrend, type TrendPoint } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
 import { DrillTag, isDrill } from '../interview/drill.tsx';
@@ -136,6 +137,8 @@ function Trends(props: { points: TrendPoint[] }) {
         <Trend label="Score" values={pts.map((p) => p.score)} format={(v) => `${v}/5`} />
         <Trend label="Fillers / min" values={pts.map((p) => p.fillerPerMinute)} format={(v) => `${v}`} />
         <Trend label="Pace (wpm)" values={pts.map((p) => p.wpm)} format={(v) => `${v}`} />
+        <Trend label="Typical answer" values={pts.map((p) => p.answerLengthMs)} format={(v) => `${Math.round(v / 1000)} s`} />
+        <Trend label="Voice variety" values={pts.map((p) => p.pitchRangeST)} format={(v) => pitchWords(v)} />
         <Trend label="Time to start" values={pts.map((p) => p.timeToStartMs)} format={(v) => `${(v / 1000).toFixed(1)} s`} />
       </div>
     </div>

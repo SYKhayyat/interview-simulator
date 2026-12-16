@@ -157,6 +157,12 @@ export interface AnalyzerInput {
   signal?: AbortSignal;
   /** When set (and the LLM can stream), the analyzer streams its reply through this (idea 24). */
   onToken?: (text: string) => void;
+  /**
+   * A check-in: the interview is only partway through, and the feedback covers
+   * the answers given so far. The analyzer must not read the questions it has
+   * not seen yet as answers that are missing.
+   */
+  partial?: boolean;
 }
 
 export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'skills' | 'promptVersion' | 'model'> & {

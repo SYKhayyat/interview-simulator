@@ -48,6 +48,8 @@ export interface InterviewState {
   oneWay: OneWayClock | null;
   /** The interviewer's answer to the candidate's own questions, being read out before the interview ends. */
   reply: string | null;
+  /** The report so far is open, and the interview is paused behind it (practice mode). */
+  checkingIn: boolean;
   /**
    * Whether it is the interviewer's turn to be heard: the question being asked (from
    * the moment its sound is requested), or the one being read again. The sound wave is this and nothing else — the mic
@@ -109,13 +111,15 @@ export class InterviewController {
   private disposed = false;
   /** Set by end(): replies to an answer still in flight must not move the screen on. */
   private ending = false;
+  /** The answer was running when the check-in opened, so the recorder is left running again on return. */
+  private resumeAfterCheckIn = false;
 
   constructor(interview: Interview, turn: Turn, answered: number, private readonly deps: ControllerDeps) {
     this.state = {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
-      voicePlaying: false,
+      checkingIn: false, voicePlaying: false,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
@@ -274,6 +278,36 @@ export class InterviewController {
   /** Skip the spoken question (practice mode, where its text is on screen or one click away), or the closing reply (the report shows it). */
   skipSpeaking(): void {
     if (this.practice || this.state.reply) stopSpeaking();
+  }
+
+  /**
+   * "How am I doing so far?" (practice mode): the question is set aside and the
+   * answer in progress is paused, not thrown away. `pause()` also pings the
+   * server, so a check-in that takes a minute is not read as an abandoned
+   * interview. The screen opens the report itself; this only holds the interview still.
+   */
+  checkIn(): void {
+    const { phase, paused, checkingIn } = this.state;
+    if (!this.practice || this.oneWay || checkingIn) return;
+    // Nothing to ask or answer yet (uploading, finished, failed): there is no moment to stop in.
+    if (phase !== 'listening' && phase !== 'speaking') return;
+    this.hush();
+    this.resumeAfterCheckIn = phase === 'listening' && !paused;
+    if (this.resumeAfterCheckIn) this.pause();
+    this.set({ checkingIn: true });
+    this.event('checkpoint_opened', { answered: this.state.answered });
+  }
+
+  /** Back to the interview, where it stopped. */
+  backToInterview(): void {
+    if (!this.state.checkingIn) return;
+    this.set({ checkingIn: false });
+    this.event('checkpoint_closed');
+    // The question's reading was cut off by the check-in and nothing was recorded:
+    // read it again. Its text is on screen in practice mode, so nothing is lost.
+    if (this.state.phase === 'speaking') { void this.ask(); return; }
+    if (this.resumeAfterCheckIn && this.state.paused) this.resume();
+    this.resumeAfterCheckIn = false;
   }
 
   private async listen(): Promise<void> {

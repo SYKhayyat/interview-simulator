@@ -301,6 +301,8 @@ export interface TrendPoint {
   answerLengthMs: number | null;
   wpm: number | null;
   timeToStartMs: number | null;
+  /** Median phrase pitch range in semitones: how much the voice rose and fell. */
+  pitchRangeST: number | null;
 }
 
 /** One answer in a theme's trend: the result of one interview question on that theme. */
@@ -378,6 +380,22 @@ export interface Report {
   /** What came of each skill the job posting asked for; absent when no posting was given. */
   skills?: SkillResult[] | null;
   error: string | null;
+}
+
+/**
+ * The report so far, asked for in the middle of a practice interview. Built by
+ * the same analyzer as the final report, over the answers given up to now, and
+ * stored nowhere: the interview carries on and the final report runs afresh
+ * over every answer when it ends.
+ */
+export interface Checkpoint {
+  report: Report;
+  /** The answers this check-in read. */
+  answered: number;
+  /** Main questions the interview will ask in all. */
+  total: number;
+  /** The answered turns, in order: the report's cards need the questions and the words. */
+  turns: Turn[];
 }
 
 /**
@@ -478,6 +496,8 @@ export interface Packet {
   format?: InterviewFormat;
   questions?: number;
   length?: InterviewLength;
+  /** Only on a mid-interview check-in: the answers so far, and no final score yet. Never stored. */
+  partial?: true;
   /** Since packet-v4, and only with a job posting: each skill, and the answers to questions that aimed at it. */
   skills?: PacketSkill[];
   answers: PacketAnswer[];

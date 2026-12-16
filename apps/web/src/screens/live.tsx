@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError, type Interview, type Turn } from '../api.ts';
 import { ErrorBox, Link, Loading, Spinner, Steps, Wave } from '../components.tsx';
+import { CheckpointPanel } from '../interview/checkpoint.tsx';
 import { InterviewController, type InterviewState } from '../interview/controller.ts';
 import { OneWayPanel } from '../interview/one-way.tsx';
 import { formatLabel } from '@isim/core/formats';
@@ -99,6 +100,9 @@ export function Live(props: { id: string }) {
   // The real gap between the warning and the limit, which dev mode can shorten (AUDIT-REFRESH U6).
   const warnGapSec = Math.max(1, Math.round((me.config.maxAnswerMs - me.config.warnAtMs) / 1000));
   const closing = s.turn.kind === 'closing';
+  // A check-in is a practice aid, and only worth opening once an answer is in and
+  // the interview is in a moment that can be held still.
+  const canCheckIn = practice && !oneWay && s.answered > 0 && !s.reply && (s.phase === 'listening' || s.phase === 'speaking');
   const speaker = s.phase === 'speaking' || s.repeating ? 'Interviewer is speaking'
     : s.phase === 'thinking' ? 'Your thinking time'
       : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Your turn — ask your questions out loud' : 'Your turn — answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
@@ -225,6 +229,9 @@ export function Live(props: { id: string }) {
 
       {s.phase !== 'failed' && s.phase !== 'finished' && !s.reply && (
         <div class="end-row">
+          {canCheckIn && (
+            <button class="btn-link" onClick={() => ctl.checkIn()}>How am I doing so far?</button>
+          )}
           {s.confirmingEnd ? (
             <div class="confirm" role="alertdialog" aria-label="End interview?">
               <span>End the interview now? {s.phase === 'listening' ? 'The answer in progress is not saved. ' : ''}
@@ -237,6 +244,8 @@ export function Live(props: { id: string }) {
           )}
         </div>
       )}
+
+      {s.checkingIn && <CheckpointPanel interview={s.interview} onClose={() => ctl.backToInterview()} />}
     </div>
   );
 }

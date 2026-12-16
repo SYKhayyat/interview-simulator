@@ -353,6 +353,29 @@ export function createApp(d: AppDeps) {
     });
     return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
   });
+  // The report so far (practice mode only): the same phases and tokens as the report
+  // stream, and nothing written down — the interview is still going (see Simulator.checkpoint).
+  api.post('/interviews/:id/checkpoint/stream', async (c) => {
+    const account = me(c);
+    const id = c.req.param('id');
+    const enc = new TextEncoder();
+    const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: string, data: unknown) => { try { controller.enqueue(frame(event, data)); } catch { /* client left */ } };
+        try {
+          send('phase', { phase: 'reading' });
+          send('phase', { phase: 'analyzing' });
+          send('checkpoint', await d.sim.checkpoint(account, id, (t) => send('token', { t })));
+        } catch (e) {
+          send('error', { code: isDomainError(e) ? e.code : 'internal', message: isDomainError(e) ? e.message : 'The check-in could not be written.' });
+        } finally {
+          try { controller.close(); } catch { /* already closed */ }
+        }
+      },
+    });
+    return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+  });
   api.post('/interviews/:id/rating', async (c) => {
     const body = await jsonBody<{ score: number; comment?: string }>(c);
     return c.json({ grade: await d.sim.rate(me(c), c.req.param('id'), body) });

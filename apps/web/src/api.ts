@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, CompetencyExtraction, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, Checkpoint, CompetencyExtraction, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
 import type { DrillComparison } from '@isim/core/drill';
@@ -14,7 +14,7 @@ export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
-export type { Account, AiCall, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { Account, AiCall, Checkpoint, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
 export type { ShareListing };
 export type { QuestionTheme, QuestionType, ThemePoint, ThemeTrend } from '@isim/core';
 
@@ -25,6 +25,7 @@ export interface Me { account: Account; cap: CapStatus; config: ClientConfig }
 export interface InterviewView { interview: Interview; turns: Turn[]; report: Report | null; rating: Grade | null; feedback: Grade[] }
 export interface TalkBackResult { grade: Grade; reply: Grade | null; replyFailed: 'cap' | 'budget' | 'model' | null }
 export interface AnswerResult { interview: Interview; answered: Turn; next: Turn | null }
+export interface StreamHandlers { onToken?: (t: string) => void; onPhase?: (p: string) => void }
 
 /** How long a request may take before the client gives up (AUDIT 3.6). */
 const TIMEOUT_MS = { default: 30_000, upload: 120_000, report: 300_000, eval: 300_000 } as const;
@@ -62,6 +63,48 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
     throw new ApiError(res.status, e?.code ?? 'http', e?.message ?? `The server answered ${res.status}.`, e?.details ?? null);
   }
   return data as T;
+}
+
+/**
+ * A server-sent-events reply: `phase` and `token` events stream in, the last one
+ * (named by `done`) is the result, and an `error` event is thrown as it arrives.
+ * Shared by the report and the check-in, which answer in the same shape.
+ */
+async function streamed<T>(path: string, body: unknown, done: string, handlers: StreamHandlers, what: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST', credentials: 'same-origin', signal,
+    headers: { 'x-requested-with': 'isim', 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error?.code ?? 'http', data?.error?.message ?? `The server answered ${res.status}.`);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let result: T | null = null;
+  for (;;) {
+    const { done: end, value } = await reader.read();
+    if (end) break;
+    buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+      let event = 'message', data = '';
+      for (const line of chunk.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data += line.slice(5).trim();
+      }
+      if (!data) continue;
+      const parsed = JSON.parse(data) as { t?: string; phase?: string; code?: string; message?: string };
+      if (event === 'token') handlers.onToken?.(parsed.t ?? '');
+      else if (event === 'phase') handlers.onPhase?.(parsed.phase ?? '');
+      else if (event === done) result = parsed as T;
+      else if (event === 'error') throw new ApiError(0, parsed.code ?? 'http', parsed.message ?? `${what} could not be written.`);
+    }
+  }
+  if (result === null) throw new ApiError(0, 'network', `${what} stream ended without an answer.`);
+  return result;
 }
 
 export const api = {
@@ -108,44 +151,11 @@ export const api = {
   end: (id: string) => request<{ interview: Interview }>('POST', `/api/interviews/${encodeURIComponent(id)}/end`),
   report: (id: string, force = false) => request<{ report: Report }>('POST', `/api/interviews/${encodeURIComponent(id)}/report`, { force }, TIMEOUT_MS.report),
   /** Streamed report (idea 24): phases, live token counts, then the report. */
-  reportStream: async (
-    id: string, handlers: { onToken?: (t: string) => void; onPhase?: (p: string) => void } = {}, force = false, signal?: AbortSignal,
-  ): Promise<Report> => {
-    const res = await fetch(`/api/interviews/${encodeURIComponent(id)}/report/stream`, {
-      method: 'POST', credentials: 'same-origin', signal,
-      headers: { 'x-requested-with': 'isim', 'content-type': 'application/json' }, body: JSON.stringify({ force }),
-    });
-    if (!res.ok || !res.body) {
-      const data = await res.json().catch(() => null);
-      throw new ApiError(res.status, data?.error?.code ?? 'http', data?.error?.message ?? `The server answered ${res.status}.`);
-    }
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    let report: Report | null = null;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i: number;
-      while ((i = buf.indexOf('\n\n')) >= 0) {
-        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-        let event = 'message', data = '';
-        for (const line of chunk.split('\n')) {
-          if (line.startsWith('event:')) event = line.slice(6).trim();
-          else if (line.startsWith('data:')) data += line.slice(5).trim();
-        }
-        if (!data) continue;
-        const parsed = JSON.parse(data) as { t?: string; phase?: string; code?: string; message?: string } & Report;
-        if (event === 'token') handlers.onToken?.(parsed.t ?? '');
-        else if (event === 'phase') handlers.onPhase?.(parsed.phase ?? '');
-        else if (event === 'report') report = parsed as Report;
-        else if (event === 'error') throw new ApiError(0, parsed.code ?? 'http', parsed.message ?? 'The report could not be produced.');
-      }
-    }
-    if (!report) throw new ApiError(0, 'network', 'The report stream ended without a report.');
-    return report;
-  },
+  reportStream: (id: string, handlers: StreamHandlers = {}, force = false, signal?: AbortSignal): Promise<Report> =>
+    streamed<Report>(`/api/interviews/${encodeURIComponent(id)}/report/stream`, { force }, 'report', handlers, 'The report', signal),
+  /** The same stream for a mid-interview check-in: the report so far, and nothing stored. */
+  checkpointStream: (id: string, handlers: StreamHandlers = {}, signal?: AbortSignal): Promise<Checkpoint> =>
+    streamed<Checkpoint>(`/api/interviews/${encodeURIComponent(id)}/checkpoint/stream`, {}, 'checkpoint', handlers, 'The check-in', signal),
   rate: (id: string, score: number, comment: string) =>
     request<{ grade: Grade }>('POST', `/api/interviews/${encodeURIComponent(id)}/rating`, { score, comment }),
   /** The user's own 1–5 for one answer, asked before our scores are shown (talk-back). */

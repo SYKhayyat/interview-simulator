@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 20,
+  "next_id": 24,
   "tasks": [
     {
       "id": 1,
@@ -248,6 +248,62 @@
       "closed_by": "c4eb0008c5c43cf1c6d16941ba39e0b0ab91978c",
       "created": "2026-12-15T12:12:18.365758821Z",
       "updated": "2026-12-15T13:24:34.215975278Z"
+    },
+    {
+      "id": 20,
+      "title": "mid-interview check-in: pause and show the report so far (practice only, overlay)",
+      "state": "todo",
+      "branch": "checkpoint-and-charts",
+      "location": {
+        "file": "apps/web/src/interview/checkpoint.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-16T01:09:15.382958Z",
+      "updated": "2026-12-16T01:09:15.382958Z"
+    },
+    {
+      "id": 21,
+      "title": "checkpoint: analyze answered turns without storing a report (core + streamed route)",
+      "state": "todo",
+      "branch": "checkpoint-and-charts",
+      "location": {
+        "file": "packages/core/src/simulator.ts"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-16T01:09:15.398827017Z",
+      "updated": "2026-12-16T01:09:15.398827017Z"
+    },
+    {
+      "id": 22,
+      "title": "charts: answer-by-answer series in the report and checkpoint",
+      "state": "todo",
+      "branch": "checkpoint-and-charts",
+      "location": {
+        "file": "apps/web/src/screens/report/series.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-16T01:09:15.405471829Z",
+      "updated": "2026-12-16T01:09:15.405471829Z"
+    },
+    {
+      "id": 23,
+      "title": "charts: voice variety and answer length in the History trends",
+      "state": "todo",
+      "branch": "checkpoint-and-charts",
+      "location": {
+        "file": "apps/web/src/screens/history.tsx"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-16T01:09:15.411487690Z",
+      "updated": "2026-12-16T01:09:15.411487690Z"
     }
   ]
 }

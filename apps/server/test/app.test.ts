@@ -100,6 +100,42 @@ describe('HTTP API', () => {
     expect(audio.status).toBe(200);
   });
 
+  it('streams the report so far, stores nothing, and offers it in practice only', async () => {
+    const c = client(makeApp());
+    await c.signIn('s@example.edu');
+    await c.call('POST', '/api/notice');
+    const started = await c.call('POST', '/api/interviews', { targetRole: 'Data analyst', length: 'short' });
+    const id = started.body.interview.id;
+    const f = new FormData();
+    f.set('turnId', started.body.turn.id);
+    f.set('recordingMs', '45000');
+    f.set('audio', new Blob(['Um, I led the move to a new database and cut costs by 30 percent.'], { type: 'text/plain' }), 'a.txt');
+    await c.call('POST', `/api/interviews/${id}/answer`, undefined, f);
+
+    const stream = await c.call('POST', `/api/interviews/${id}/checkpoint/stream`, {});
+    expect(stream.status).toBe(200);
+    const text = String(stream.body);
+    const at = text.indexOf('event: checkpoint');
+    expect(at).toBeGreaterThan(-1);
+    const data = JSON.parse(text.slice(at).split('\n').find((l) => l.startsWith('data: '))!.slice(6));
+    expect(data.answered).toBe(1);
+    expect(data.report.status).toBe('ready');
+    expect(data.report.fixes).toHaveLength(3);
+    expect(data.turns).toHaveLength(1);
+
+    // Nothing was written down and the interview is still open: the final report
+    // is still produced at the end, over every answer.
+    const view = await c.call('GET', `/api/interviews/${id}`);
+    expect(view.body.interview.status).toBe('in_progress');
+    expect(view.body.report).toBeNull();
+
+    // Interview mode has no place to stop in, and the stream says so instead of failing silently.
+    const byEar = await c.call('POST', '/api/interviews', { targetRole: 'Data analyst', length: 'short', mode: 'interview' });
+    const refused = String((await c.call('POST', `/api/interviews/${byEar.body.interview.id}/checkpoint/stream`, {})).body);
+    expect(refused).toContain('event: error');
+    expect(refused).toContain('conflict');
+  });
+
   it('maps errors: 404 for others, 403 team for students, 429 over the cap', async () => {
     const app = makeApp();
     const a = client(app), b = client(app), ta = client(app);
