@@ -22,7 +22,7 @@ export * from './latest.ts';
 export * from './star.ts';
 export * from './delivery.ts';
 export * from './aggregate.ts';
-export * from './halftime.ts';
+export * from './goal.ts';
 export * from './decide.ts';
 export * from './drill.ts';
 export * from './verdict.ts';

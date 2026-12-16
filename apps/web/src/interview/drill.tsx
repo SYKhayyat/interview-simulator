@@ -5,7 +5,6 @@ import { useEffect, useState } from 'preact/hooks';
 import { directionWord, type DrillComparison, type DrillRow } from '@isim/core/drill';
 import { api, ApiError } from '../api.ts';
 import { Link } from '../components.tsx';
-import { plot } from '../lib/chart.ts';
 import { dateTime, duration } from '../lib/format.ts';
 import { navigate } from '../router.ts';
 import { markStartedHere } from '../screens/live.tsx';
@@ -96,22 +95,6 @@ export function DrillComparisonCard(props: { interviewId: string }) {
               ))}
             </tbody>
           </table>
-          {/* The same rows as two points each: a line is read faster than a column of arrows. */}
-          <div class="drill-chart">
-            {rows.filter((row) => row.previous !== null && row.latest !== null).map((row) => {
-              const p = plot([row.previous, row.latest], { width: 160, height: 44, padX: 8, padY: 6 });
-              return p ? (
-                <figure key={row.key}>
-                  <figcaption>{row.label}</figcaption>
-                  <svg viewBox="0 0 160 44" role="img" aria-label={`${row.label}: ${value(row, row.previous)} before, ${value(row, row.latest)} now`}>
-                    <path d={p.path} />
-                    {p.points.map((pt) => <circle key={pt.index} cx={pt.x} cy={pt.y} r={4} />)}
-                  </svg>
-                  <span class={`small drill-${row.direction ?? 'unmeasured'}`}>{value(row, row.previous)} → {value(row, row.latest)}</span>
-                </figure>
-              ) : null;
-            })}
-          </div>
         </>
       ) : (
         <p class="small muted">There is no earlier attempt to compare yet.</p>

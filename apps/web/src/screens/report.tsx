@@ -12,10 +12,9 @@ import { AnswerCard } from './report/answer-card.tsx';
 import { HearIt } from './report/hear-it.tsx';
 import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
-import { HalfTimeCard } from './report/halftime.tsx';
+import { GoalLine } from './report/goal-line.tsx';
 import { Grade, ScoreRing } from './report/parts.tsx';
 import { AnswerAgain, DrillComparisonCard } from '../interview/drill.tsx';
-import { AnswerSeries } from './report/series.tsx';
 import { SkillsCard } from './report/skills.tsx';
 import { Rating } from './report/rating.tsx';
 import { SharePanel } from './report/share-panel.tsx';
@@ -146,9 +145,8 @@ export function ReportScreen(props: { id: string }) {
             {owner && <a href="#next">Practice again</a>}
           </nav>
 
-          <AggregatePanel answers={report.answers} own={owner} />
-          {report.halftime && <HalfTimeCard h={report.halftime} keepsFillers={me.config.sttKeepsFillers} />}
-          <AnswerSeries answers={report.answers} labels={labels} keepsFillers={me.config.sttKeepsFillers} />
+          <AggregatePanel answers={report.answers} />
+          <GoalLine goal={report.goal} keepsFillers={me.config.sttKeepsFillers} />
 
           {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
 

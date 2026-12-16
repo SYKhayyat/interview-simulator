@@ -13,7 +13,6 @@
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
 import { Fillers } from '../lib/fillers.ts';
 import type { Hint } from '@isim/core';
-import { liveCues, type LiveCues } from '../lib/cues.ts';
 import { duration } from '../lib/format.ts';
 import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
 import { FILLER_TEXT, fillerFor, fillerForLongWait, type FillerKind } from '@isim/core';
@@ -52,9 +51,7 @@ export interface InterviewState {
   reply: string | null;
   /** The report so far is open, and the interview is paused behind it (practice mode). */
   checkingIn: boolean;
-  /** Filler words and length heard so far, when the live cue aid is on. Null when it is off. */
-  cues: LiveCues | null;
-  /** The line about the last answer, shown until the next one replaces it or it is dismissed. */
+  /** The tip on the last answer, kept until the next answer replaces it. */
   hint: Hint | null;
   /**
    * Whether it is the interviewer's turn to be heard: the question being asked (from
@@ -94,9 +91,7 @@ export interface ControllerDeps {
   resumed?: boolean;
   /** Practice mode writes each question on screen, unless this is false. */
   questionText?: boolean;
-  /** The live filler/length cue is on (practice mode; off by default). */
-  cues?: boolean;
-  /** The line of coaching between two answers is on (practice mode); false asks the server not to write one. */
+  /** Tips between answers are on (practice mode); false asks the server not to write one. */
   hints?: boolean;
 }
 
@@ -131,12 +126,9 @@ export class InterviewController {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
-      checkingIn: false, cues: null, hint: null, voicePlaying: false,
+      checkingIn: false, hint: null, voicePlaying: false,
     };
-    this.live = new LiveTranscript(
-      (text) => this.set({ live: text, ...(deps.cues ? { cues: liveCues(text) } : {}) }),
-      () => this.set({ liveAvailable: false, liveFailed: true }),
-    );
+    this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
     this.fillers.preload(deps.config.serverTts);
   }
 
@@ -354,7 +346,7 @@ export class InterviewController {
     // Firefox has no speech recognition at all: say so, as when it has it and it fails.
     const liveFailed = this.practice && this.deps.liveTranscript && !liveOn;
     this.set({
-      phase: 'listening', liveAvailable: liveOn, liveFailed, live: '', cues: null,
+      phase: 'listening', liveAvailable: liveOn, liveFailed, live: '',
       oneWay: this.oneWay ? { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: ONE_WAY.answerMs } : null,
     });
     this.event('recording_started');
@@ -557,13 +549,6 @@ export class InterviewController {
     } catch {
       return false;
     }
-  }
-
-  /** The line about the last answer was read, or is in the way. */
-  dismissHint(): void {
-    if (!this.state.hint) return;
-    this.set({ hint: null });
-    this.event('hint_dismissed');
   }
 
   askEnd(): void { this.set({ confirmingEnd: true }); }

@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, Checkpoint, CompetencyExtraction, DevSettings, Grade, Hint, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn, VoiceWarmup,
+  Account, AiCall, Checkpoint, CompetencyExtraction, DevSettings, Grade, Hint, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn,
 } from '@isim/core';
 
 import type { DrillComparison } from '@isim/core/drill';
@@ -15,7 +15,6 @@ export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
 export type { Account, AiCall, Checkpoint, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
-export type { VoiceWarmup } from '@isim/core';
 export type { ShareListing };
 export type { QuestionTheme, QuestionType, ThemePoint, ThemeTrend } from '@isim/core';
 
@@ -118,12 +117,6 @@ export const api = {
   acceptNotice: () => request<{ account: Account }>('POST', '/api/notice'),
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
-  /**
-   * Keeps a voice warm-up's single figure as this account's baseline. The pitch
-   * track is worked out in the browser from a short recording that is never
-   * uploaded: only the figure is sent, and only the figure is kept.
-   */
-  saveWarmup: (pitch: unknown) => request<{ warmup: VoiceWarmup | null }>('POST', '/api/warmup', { pitch }),
   /**
    * Starts an interview; when the role is the dev password, unlocks dev mode
    * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md),

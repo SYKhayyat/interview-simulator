@@ -507,55 +507,38 @@ describe('Between answers (the hint)', () => {
   });
 });
 
-describe('Voice warm-up (the person\'s own baseline)', () => {
-  /** A track of four rising phrases with a breath between them, like a read-aloud. */
-  const warmupTrack = Array.from({ length: 400 }, (_, i) => (Math.floor(i / 50) % 2 === 0 ? 130 + (i % 50) * 2 : 0));
-
-  it('keeps one figure with the account, and no recording', async () => {
-    const { sim, repo } = setup();
-    const a = await user(sim);
-    const w = await sim.saveWarmup(a, { pitch: { stepMs: 20, hz: warmupTrack } });
-    expect(w).toBeTruthy();
-    expect(w!.pitchRangeST).toBeGreaterThan(1);
-    expect(w!.at).toBeTruthy();
-    const stored = await repo.getAccount(a.id);
-    expect(stored!.warmup!.pitchRangeST).toBe(w!.pitchRangeST);
-  });
-
-  it('says nothing, and stores nothing, when there is no voice to measure', async () => {
-    const { sim, repo } = setup();
-    const a = await user(sim);
-    expect(await sim.saveWarmup(a, {})).toBeNull();
-    expect(await sim.saveWarmup(a, { pitch: { stepMs: 20, hz: [0, 0, 0] } })).toBeNull();
-    expect((await repo.getAccount(a.id))!.warmup).toBeUndefined();
-  });
-});
-
-describe('Half time (the answers either side of a check-in)', () => {
-  it('splits the report at the check-in and keeps the note', async () => {
+describe('The goal picked at a check-in', () => {
+  // Recorded answers, since a typed one has no word timings to measure.
+  const audio = { bytes: new Uint8Array([1, 2, 3]), mime: 'audio/webm;codecs=opus' };
+  const withCheckIn = async (goal: string | null, spoken = true) => {
+    const said = spoken ? { audio } : { text: ANSWER };
     const { sim } = setup();
     const a = await user(sim);
     const started = await sim.start(a, { targetRole: 'Software intern', length: 'short' });
-    await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: ANSWER, recordingMs: 60_000 });
+    let { next } = await sim.answer(a, started.interview.id, { turnId: started.turn.id, ...said, recordingMs: 60_000 });
     await sim.event(a, started.interview.id, { type: 'checkpoint_opened', data: { answered: 1 } });
-    await sim.event(a, started.interview.id, { type: 'checkpoint_note', data: { text: 'land the result' } });
-    await sim.event(a, started.interview.id, { type: 'checkpoint_goal', data: { goal: 'shorter' } });
-    await finish(sim, a, started.interview.id);
+    if (goal) await sim.event(a, started.interview.id, { type: 'checkpoint_goal', data: { goal } });
+    while (next) ({ next } = await sim.answer(a, started.interview.id, { turnId: next.id, ...said, recordingMs: 60_000 }));
+    return sim.report(a, started.interview.id);
+  };
 
-    const report = await sim.report(a, started.interview.id);
-    expect(report.halftime).toBeTruthy();
-    expect(report.halftime!.splitAt).toBe(1);
-    expect(report.halftime!.before.answers).toBe(1);
-    expect(report.halftime!.after.answers).toBeGreaterThan(0);
-    expect(report.halftime!.note).toBe('land the result');
-    expect(report.halftime!.goal!.id).toBe('shorter');
+  it('is in the final report with its number before and after', async () => {
+    const { goal } = await withCheckIn('shorter');
+    expect(goal).toMatchObject({ id: 'shorter', splitAt: 1 });
+    expect(goal!.before).toBeGreaterThan(0);
+    expect(goal!.after).toBeGreaterThan(0);
   });
 
-  it('has no half time without a check-in', async () => {
+  it('keeps the goal but gives no numbers when the answers could not be measured', async () => {
+    expect((await withCheckIn('shorter', false)).goal).toEqual({ id: 'shorter', splitAt: 1, before: null, after: null });
+  });
+
+  it('is absent when none was picked, or nobody checked in', async () => {
+    expect((await withCheckIn(null)).goal).toBeUndefined();
     const { sim } = setup();
     const a = await user(sim);
     const { interview } = await runInterview(sim, a);
-    expect((await sim.report(a, interview.id)).halftime).toBeUndefined();
+    expect((await sim.report(a, interview.id)).goal).toBeUndefined();
   });
 });
 

@@ -44,7 +44,6 @@ export interface SharedAnswer {
   say: string | null;
   quotes: string[];
   fillerCount: number;
-  fillerPerMinute: number | null;
   wordsPerMinute: number | null;
   wordCount: number | null;
   rambling: boolean;
@@ -104,7 +103,6 @@ export function buildSharedReport(input: { interview: Interview; turns: Turn[]; 
           // As in the app: words that are not in the transcript are never shown as the candidate's.
           quotes: a.quotes.filter((q) => quoteAppearsIn(q, turn?.answer?.transcript ?? '')),
           fillerCount: a.measures.fillerCount,
-          fillerPerMinute: a.measures.fillerPerMinute ?? null,
           wordsPerMinute: a.measures.wordsPerMinute ?? null,
           wordCount: a.measures.wordCount ?? null,
           rambling: a.measures.rambling.flagged,

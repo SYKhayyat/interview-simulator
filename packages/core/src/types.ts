@@ -12,8 +12,6 @@ export interface Account {
   subject: string;
   createdAt: string;
   noticeAcceptedAt: string | null;
-  /** The voice warm-up last recorded: the person's own baseline to measure against. */
-  warmup?: VoiceWarmup | null;
   /** Dev mode settings of the current session; never stored on the account. */
   dev?: DevSettings | null;
   /** Listed in ADMIN_EMAILS: may use the eval screen. Set per request; never stored. */
@@ -50,17 +48,6 @@ export interface Hint {
   question: string;
   /** Who decided: the rules, or a model by name. */
   source: string;
-}
-
-/**
- * A short read-aloud, measured before an interview so a report can compare the
- * person with themselves instead of with a stranger's idea of a good voice.
- * Only the one number is kept: the warm-up recording itself is never stored.
- */
-export interface VoiceWarmup {
-  /** The typical phrase's pitch movement, in semitones; under about 2 sounds flat. */
-  pitchRangeST: number;
-  at: string;
 }
 
 /** Dev mode: testing switches for the session that typed the dev password. */
@@ -424,38 +411,22 @@ export interface Report {
   confidence?: { level: 'low' | 'medium' | 'high'; reason: string } | null;
   /** What came of each skill the job posting asked for; absent when no posting was given. */
   skills?: SkillResult[] | null;
-  /** The answers either side of the check-in the candidate stopped at, when they stopped at one. */
-  halftime?: Halftime | null;
+  /** The goal picked at a check-in, before and after it; absent when none was picked. */
+  goal?: GoalResult | null;
   error: string | null;
 }
 
-/** What can be picked at a check-in: only habits the app measures, so the report can say whether it happened. */
+/** What can be picked at a check-in: only habits the app measures, so the report can give the numbers. */
 export type GoalId = 'fillers' | 'shorter' | 'silences' | 'start';
 
-/** The goal picked at the check-in and how it went. */
+/** The goal picked at a check-in, and its measure on each side of it. */
 export interface GoalResult {
   id: GoalId;
-  /** The goal's own measure either side of the check-in; null where it was not measured. */
-  before: number | null;
-  after: number | null;
-  /** Null when one side was not measured, so nothing can be said. */
-  met: boolean | null;
-}
-
-/**
- * The interview split at a mid-interview check-in: the habits before it and
- * after it, from the same measures. Absent when nobody checked in, or when the
- * check-in came at either end where one side would be empty.
- */
-export interface Halftime {
   /** How many answers had been given at the check-in. */
   splitAt: number;
-  before: InterviewAggregate;
-  after: InterviewAggregate;
-  /** What the candidate wrote they would work on, when they wrote anything. */
-  note: string | null;
-  /** The one goal they picked, when they picked one. */
-  goal?: GoalResult | null;
+  /** Null where it was not measured. */
+  before: number | null;
+  after: number | null;
 }
 
 /**

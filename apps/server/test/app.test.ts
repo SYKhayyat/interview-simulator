@@ -321,10 +321,6 @@ describe('Report links', () => {
     const html = await res.text();
     expect(html).toContain('sam'); // first name
     expect(html).toContain('Data analyst'); // role
-    // The figures as a picture, drawn server-side: the page still runs no scripts.
-    expect(html).toContain('Answer by answer');
-    expect(html).toContain('<svg');
-    expect(html).not.toContain('<script');
     expect(html).not.toContain('sam@example.edu'); // never the email
     expect(html).not.toContain(id); // no interview id
     expect(html).not.toContain('audio'); // no audio link

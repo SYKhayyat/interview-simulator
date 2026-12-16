@@ -9,18 +9,13 @@ const store = () => {
 describe('practice aids', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('are on until turned off, each on its own, and stay that way', () => {
+  it('are all on until turned off, each on its own, and stay that way', () => {
     vi.stubGlobal('localStorage', store());
-    // Every aid but the live cue starts on: an extra count while speaking is one
-    // more thing to think about, so it waits to be asked for.
-    expect(PRACTICE_AIDS.filter((a) => aidOn(a.id)).map((a) => a.id)).toEqual(PRACTICE_AIDS.map((a) => a.id).filter((id) => id !== 'cues'));
+    expect(PRACTICE_AIDS.every((a) => aidOn(a.id))).toBe(true);
     setAid('pause', false);
-    expect(PRACTICE_AIDS.filter((a) => !aidOn(a.id)).map((a) => a.id)).toEqual(['pause', 'cues']);
+    expect(PRACTICE_AIDS.filter((a) => !aidOn(a.id)).map((a) => a.id)).toEqual(['pause']);
     setAid('pause', true);
     expect(aidOn('pause')).toBe(true);
-    // Asking for the cue once is remembered, like every other choice.
-    setAid('cues', true);
-    expect(aidOn('cues')).toBe(true);
   });
 
   it('keep the choices people already made on the live screen', () => {

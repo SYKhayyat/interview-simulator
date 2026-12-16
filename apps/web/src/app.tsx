@@ -12,7 +12,6 @@ import { Setup } from './screens/setup.tsx';
 import { Live } from './screens/live.tsx';
 import { ReportWithSelfRating } from './screens/report/self-rating.tsx';
 import { History } from './screens/history.tsx';
-import { VoiceWarmUp } from './screens/voice-warmup.tsx';
 import { Watch } from './screens/watch.tsx';
 import { Team } from './screens/team.tsx';
 import { Help } from './screens/help.tsx';
@@ -55,7 +54,6 @@ export function App() {
   else if ((p = match('/interviews/:id/live', path))) screen = <Live id={p.id!} />;
   else if ((p = match('/interviews/:id/watch', path))) screen = <Watch id={p.id!} />;
   else if ((p = match('/interviews/:id', path))) screen = <ReportWithSelfRating id={p.id!} />;
-  else if (path === '/warmup') screen = <VoiceWarmUp />;
   else if (path === '/history') screen = <History />;
   else if (path === '/dev') screen = <Dev />;
   else if (path === '/eval') screen = isAdmin(load.me.account) ? <EvalScreen /> : <NotFound />;

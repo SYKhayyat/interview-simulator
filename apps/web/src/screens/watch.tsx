@@ -125,7 +125,7 @@ export function Watch(props: { id: string }) {
 
   const spoken = turn.answer!.words.filter((w) => w.endMs <= ms);
   const upcoming = turn.answer!.words.filter((w) => w.endMs > ms).slice(0, 8);
-  const split = view.report?.halftime?.splitAt ?? null;
+  const split = view.report?.goal?.splitAt ?? null;
 
   return (
     <div class="watch">

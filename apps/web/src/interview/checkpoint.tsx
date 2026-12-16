@@ -10,7 +10,6 @@ import { AggregatePanel } from '../screens/report/aggregate.tsx';
 import { AnswerCard } from '../screens/report/answer-card.tsx';
 import { Generating, type GenerationProgress } from '../screens/report/generating.tsx';
 import { Grade, ScoreRing } from '../screens/report/parts.tsx';
-import { AnswerSeries } from '../screens/report/series.tsx';
 import { useSession } from '../session.ts';
 
 type Load =
@@ -22,21 +21,10 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
   const { me } = useSession();
   const [load, setLoad] = useState<Load>({ kind: 'loading', since: Date.now(), progress: { phase: 'reading', chars: 0 } });
   const [attempt, setAttempt] = useState(0);
-  const [note, setNote] = useState('');
-  const [noteSaved, setNoteSaved] = useState(false);
   const [goal, setGoal] = useState<GoalId | null>(null);
   const [, tick] = useState(0);
 
-  // The note is the one thing the candidate can tell the report that the measures
-  // cannot: what they meant to fix. It is a timeline event, so it needs no schema.
-  const saveNote = () => {
-    const text = note.trim().slice(0, 240);
-    if (!text) return;
-    api.event(props.interview.id, 'checkpoint_note', null, { text });
-    setNoteSaved(true);
-  };
-
-  // A goal is a habit the app measures, so the report can open its half time with whether it happened.
+  // A goal is a habit the app measures, so the report can give its numbers before and after.
   const pickGoal = (id: GoalId) => {
     setGoal(id);
     api.event(props.interview.id, 'checkpoint_goal', null, { goal: id });
@@ -80,26 +68,7 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
           <button class="btn btn-primary" onClick={props.onClose}>Back to the interview</button>
         </header>
 
-        <div class="card checkpoint-note">
-          <fieldset class="checkpoint-goals">
-            <legend class="field-label">Pick one goal for the next answers (optional)</legend>
-            {GOALS.filter((g) => g.id !== 'fillers' || me.config.sttKeepsFillers).map((g) => (
-              <button key={g.id} type="button" class={`btn btn-sm ${goal === g.id ? 'btn-primary' : ''}`} aria-pressed={goal === g.id} onClick={() => pickGoal(g.id)}>{g.label}</button>
-            ))}
-          </fieldset>
-          {goal && <p class="small muted" role="status">Your report will say whether it happened.</p>}
-          <label class="field-label" for="checkpoint-note">Or a note to yourself (optional)</label>
-          {noteSaved
-            ? <p class="small muted">Saved. Your report will show it.</p>
-            : (
-              <>
-                <textarea id="checkpoint-note" rows={2} maxLength={240} value={note}
-                  placeholder="e.g. land the result before I stop"
-                  onInput={(e) => setNote((e.currentTarget as HTMLTextAreaElement).value)} />
-                <button class="btn btn-sm" disabled={!note.trim()} onClick={saveNote}>Save it for the report</button>
-              </>
-            )}
-        </div>
+        <GoalPicker goal={goal} keepsFillers={me.config.sttKeepsFillers} onPick={pickGoal} />
 
         {load.kind === 'loading' && <Generating since={load.since} progress={load.progress} />}
         {load.kind === 'error' && (
@@ -119,7 +88,21 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
   );
 }
 
-function SoFar(props: { data: Checkpoint; keepsFillers: boolean }) {
+export function GoalPicker(props: { goal: GoalId | null; keepsFillers: boolean; onPick: (id: GoalId) => void }) {
+  return (
+    <div class="card">
+      <fieldset class="checkpoint-goals">
+        <legend class="field-label">Pick one goal for the next answers (optional)</legend>
+        {GOALS.filter((g) => g.id !== 'fillers' || props.keepsFillers).map((g) => (
+          <button key={g.id} type="button" class={`btn btn-sm ${props.goal === g.id ? 'btn-primary' : ''}`} aria-pressed={props.goal === g.id} onClick={() => props.onPick(g.id)}>{g.label}</button>
+        ))}
+      </fieldset>
+      {props.goal && <p class="small muted" role="status">Your report will give the numbers before and after.</p>}
+    </div>
+  );
+}
+
+export function SoFar(props: { data: Checkpoint; keepsFillers: boolean }) {
   const { data } = props;
   const { report } = data;
   const overall = overallScore(report.answers);
@@ -152,8 +135,7 @@ function SoFar(props: { data: Checkpoint; keepsFillers: boolean }) {
         </section>
       )}
 
-      <AggregatePanel answers={report.answers} own />
-      <AnswerSeries answers={report.answers} labels={labels} keepsFillers={props.keepsFillers} />
+      <AggregatePanel answers={report.answers} />
 
       {report.fixes.length > 0 && (
         <section class="card fixes">

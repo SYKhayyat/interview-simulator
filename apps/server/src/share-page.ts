@@ -14,33 +14,6 @@ const para = (s: string | null): string => (s ? `<p>${esc(s)}</p>` : '');
 
 const SKILL_SAYS = { shown: 'Shown', asked: "Asked about, but it didn't come through", not_asked: 'It never came up' } as const;
 
-/**
- * The answers as a line, drawn as plain SVG so the page still needs no scripts:
- * one line per figure, left to right in the order the answers were given. It is
- * the same picture the app shows, at a size a narrow page can hold.
- */
-function series(answers: SharedAnswer[], keepsFillers: boolean): string {
-  const lines: { label: string; values: (number | null)[]; unit: string }[] = [
-    // A transcriber that removes fillers would chart a flat zero, which reads as praise.
-    ...(keepsFillers ? [{ label: 'Filler words a minute', values: answers.map((a) => a.fillerPerMinute), unit: 'a minute' }] : []),
-    { label: 'Words a minute', values: answers.map((a) => a.wordsPerMinute), unit: 'wpm' },
-  ].filter((l) => l.values.filter((v) => typeof v === 'number').length >= 2);
-  if (answers.length < 2 || lines.length === 0) return '';
-  const W = 460, H = 70, pad = 6;
-  const drawn = lines.map((l) => {
-    const present = l.values.filter((v): v is number => typeof v === 'number');
-    const min = Math.min(...present), max = Math.max(...present);
-    const x = (i: number) => pad + (i / Math.max(1, l.values.length - 1)) * (W - 2 * pad);
-    const y = (v: number) => (max === min ? H / 2 : H - pad - ((v - min) / (max - min)) * (H - 2 * pad));
-    const dots = l.values.map((v, i) => (v === null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3.5" />`)).join('');
-    const path = l.values.map((v, i) => (v === null ? '' : `${i && l.values[i - 1] !== null ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`)).join(' ');
-    const last = present[present.length - 1]!;
-    return `<figure><figcaption>${esc(l.label)}: ${esc(String(last))} ${esc(l.unit)}</figcaption>
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(l.label)} for each answer"><path d="${path}" />${dots}</svg></figure>`;
-  }).join('');
-  return `<h2>Answer by answer</h2><div class="series">${drawn}</div>`;
-}
-
 function answer(a: SharedAnswer, keepsFillers: boolean): string {
   const numbers = [
     a.wordCount != null ? `${a.wordCount} words` : '',
@@ -77,12 +50,6 @@ function page(title: string, body: string): string {
   blockquote { margin: .3rem 0; padding: .4rem .8rem; border-left: 3px solid #bbb; background: #f6f6f6; }
   article { border-top: 1px solid #ddd; padding: .8rem 0; }
   .score { float: right; font-weight: 700; margin-left: 1rem; }
-  .series { display: grid; gap: .8rem; }
-  .series figure { margin: 0; }
-  .series figcaption { font-size: .85rem; color: #555; }
-  .series svg { width: 100%; height: auto; }
-  .series path { fill: none; stroke: #2563eb; stroke-width: 2; vector-effect: non-scaling-stroke; }
-  .series circle { fill: #fff; stroke: #2563eb; stroke-width: 2; }
   footer { margin-top: 2rem; padding-top: .8rem; border-top: 1px solid #ddd; }
   @media print { body { padding: 0; } h2, h3 { break-after: avoid; } blockquote { break-inside: avoid; } }
 </style>
@@ -106,7 +73,6 @@ export function renderSharePage(shared: SharedReport, keepsFillers: boolean): st
       `<li><strong>${esc(s.name)}</strong>: ${SKILL_SAYS[s.status]}${s.label ? ` (${esc(s.label)})` : ''}${s.quote ? quote(s.quote) : ''}</li>`).join('')}</ul>` : ''}
     ${r.fixes.length ? `<h2>What to work on next</h2><ol>${r.fixes.map((f) => `<li><strong>${esc(f.label)}</strong> ${esc(f.text)}</li>`).join('')}</ol>` : ''}
     ${r.sample ? `<h2>Example of a strong answer to ${esc(r.sample.label)}</h2>${quote(r.sample.text)}` : ''}
-    ${series(r.answers, keepsFillers)}
     <h2>The answers</h2>
     ${r.answers.map((a) => answer(a, keepsFillers)).join('')}`;
   return page(title, `<header><h1>${esc(title)}</h1><p class="muted">${esc(about)}</p></header>

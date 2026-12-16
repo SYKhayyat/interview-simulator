@@ -12,7 +12,7 @@ import { attemptMeasures, compareAttempts, type DrillComparison } from './drill.
 import { INTERVIEW_FORMATS } from './formats.ts';
 import { timingFromWords } from './measures.ts';
 import { parseLostAudio } from './lost-audio.ts';
-import { parsePitchTrack, pitchRangeOfTrack, prosodyOf } from './prosody.ts';
+import { parsePitchTrack, prosodyOf } from './prosody.ts';
 import {
   cleanComment, DISAGREEMENT_METRIC, parseTalkBackKind, parseTalkBackTarget, REPLY_METRIC, REPLIES_PER_REPORT, selfScore,
   SELF_SCORE_METRIC, talkBackKey, type ReplyStrategy, type TalkBackTarget,
@@ -25,13 +25,13 @@ import type {
 } from './ports.ts';
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { verdictBand } from './verdict.ts';
-import { checkInMark, halftimeOf } from './halftime.ts';
+import { goalMark, goalResult } from './goal.ts';
 import { HINT_QUESTIONS, hintFor } from './decide.ts';
 import { dayBounds } from './time.ts';
 import {
   DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES, QUESTION_TYPES,
   type Account, type AnswerFeedback, type Checkpoint, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode,
-  type Hint, type QuestionMix, type QuestionTheme, type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type VoiceWarmup, type Word,
+  type Hint, type QuestionMix, type QuestionTheme, type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
 export type { TeamRow, TeamSummary } from './team.ts';
@@ -235,7 +235,7 @@ const isTalkBack = (g: Grade): boolean =>
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
   'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'filler_spoken', 'audio_lost', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
-  'checkpoint_opened', 'checkpoint_closed', 'checkpoint_failed', 'checkpoint_note', 'checkpoint_goal', 'cues_shown', 'cues_hidden', 'hint_given', 'hint_dismissed',
+  'checkpoint_opened', 'checkpoint_closed', 'checkpoint_failed', 'checkpoint_goal', 'hint_given',
 ]);
 
 export class Simulator {
@@ -323,19 +323,6 @@ export class Simulator {
     const updated = { ...account, noticeAcceptedAt: this.now() };
     await this.repo.upsertAccount(updated);
     return updated;
-  }
-
-  /**
-   * Keeps the voice warm-up's one number as the account's own baseline. The
-   * recording is not kept: a pitch track arrives, the figure is worked out from
-   * it here, and only the figure is written down.
-   */
-  async saveWarmup(account: Account, input: { pitch?: unknown }): Promise<VoiceWarmup | null> {
-    const pitchRangeST = pitchRangeOfTrack(parsePitchTrack(input.pitch));
-    if (pitchRangeST === null) return null;
-    const warmup: VoiceWarmup = { pitchRangeST, at: this.now() };
-    await this.repo.upsertAccount({ ...account, warmup });
-    return warmup;
   }
 
   async capStatus(account: Account): Promise<CapStatus> {
@@ -1059,13 +1046,11 @@ export class Simulator {
     try {
       const draft = await this.analyzeTurns(interview, analyzer, turns, account, onToken);
       const { band, confidence } = verdictBand(draft.answers);
-      // A check-in divides the interview in two, and the measures either side of it are the report's
-      // one before-and-after. It is read from the timeline, so a report produced again reads the same.
-      const mark = checkInMark(await this.repo.listEvents(interview.id));
-      const halftime = mark ? halftimeOf(draft.answers, mark.splitAt, mark.note, mark.goal) : null;
+      // Read from the timeline, so a report produced again reads the same.
+      const mark = goalMark(await this.repo.listEvents(interview.id));
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
         verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence,
-        ...(draft.skills ? { skills: draft.skills } : {}), ...(halftime ? { halftime } : {}), error: null };
+        ...(draft.skills ? { skills: draft.skills } : {}), ...(mark ? { goal: goalResult(mark.goal, draft.answers, mark.splitAt) } : {}), error: null };
       await this.repo.saveReport(report);
       await this.saveReportGrades(report, draft.quality ?? {}, analyzer.id);
       return report;

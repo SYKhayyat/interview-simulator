@@ -609,16 +609,6 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .share-link input { flex: 1; min-width: 12rem; }
 .share-list { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: .4rem; }
 
-/* ---- Answer by answer (the series chart) ---- */
-.series-grid { display: grid; gap: 1.1rem; margin-top: .75rem; }
-.series-line { display: grid; gap: .2rem; }
-.series-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
-.series-last { font-weight: 700; font-variant-numeric: tabular-nums; }
-.series-svg { width: 100%; height: 96px; display: block; }
-.series-svg path { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.series-svg circle { fill: #fff; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.series-foot { display: flex; justify-content: space-between; gap: .5rem; }
-
 /* ---- The mid-interview check-in ---- */
 .checkpoint {
   position: fixed; inset: 0; z-index: 40; overflow-y: auto; padding: 1.5rem 1rem 3rem;
@@ -651,17 +641,6 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .fixes li, .tip, blockquote { break-inside: avoid; }
 }
 
-/* ---- Half time (the check-in split) ---- */
-.halftime-table { width: 100%; border-collapse: collapse; font-size: .95rem; margin-top: .6rem; }
-.halftime-table th, .halftime-table td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
-.halftime-table thead th { font-size: .8rem; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; }
-.halftime-table tbody th { font-weight: 550; }
-.halftime-table tr:last-child th, .halftime-table tr:last-child td { border-bottom: 0; }
-.halftime-better { color: #166534; font-weight: 650; }
-.halftime-worse { color: var(--red); font-weight: 650; }
-.halftime-same { color: var(--ink-2); }
-.halftime-note { background: var(--blue-xl); border-left: 3px solid var(--blue); border-radius: 0 8px 8px 0; padding: .5rem .8rem; margin: .5rem 0; }
-
 /* ---- Hearing a moment in your own answer ---- */
 .filler-mark {
   font: inherit; background: #fef3c7; border: 1px dotted #d97706; border-radius: 4px;
@@ -671,27 +650,9 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .filler-hear { display: flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; grid-column: 1 / -1; }
 .filler-hear .btn-link { margin: 0; }
 
-/* ---- The live cue while answering ---- */
-.cue-line {
-  margin: .25rem 0 0; padding: .25rem .6rem; display: inline-block;
-  background: var(--blue-xl); color: var(--blue-d); border-radius: 999px; font-variant-numeric: tabular-nums;
-}
-
-/* ---- Check-in note ---- */
-.checkpoint-note textarea { width: 100%; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
-.checkpoint-note label { font-weight: 650; }
-.checkpoint-note .btn { margin-top: .5rem; }
+/* ---- The goal picked at a check-in ---- */
 .checkpoint-goals { border: 0; padding: 0; margin: 0 0 .8rem; display: flex; flex-wrap: wrap; gap: 0 .5rem; }
 .checkpoint-goals legend { font-weight: 650; padding: 0; }
-.halftime-goal { font-size: 1.05rem; margin: .3rem 0 .5rem; }
-
-/* ---- Voice warm-up ---- */
-.warmup-passage {
-  font-size: 1.15rem; line-height: 1.6; padding: .9rem 1.1rem;
-  background: var(--blue-xl); border-radius: 12px; border-left: 3px solid var(--blue);
-}
-.warmup-clock { margin: .5rem 0; }
-.warmup-left { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ---- Watch it back ---- */
 .watch-stage { display: grid; gap: .75rem; }
@@ -712,22 +673,10 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .watch-score { font-size: 1.05rem; }
 .watch-halfway { background: var(--blue-xl); border-color: #bfdbfe; }
 
-/* ---- Drill chart: the same rows as two points ---- */
-.drill-chart { display: flex; flex-wrap: wrap; gap: 1.2rem; margin: .8rem 0; }
-.drill-chart figure { margin: 0; display: grid; gap: .1rem; min-width: 160px; }
-.drill-chart figcaption { font-size: .8rem; color: var(--ink-2); }
-.drill-chart svg { width: 160px; height: 44px; }
-.drill-chart path { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.drill-chart circle { fill: #fff; stroke: var(--blue); stroke-width: 2; }
-.drill-better { color: #166534; }
-.drill-worse { color: var(--red); }
-
-/* ---- The line between two answers ---- */
+/* ---- The tip on the last answer ---- */
 .hint-line {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .6rem;
   margin: .5rem 0; padding: .55rem .8rem; border-radius: 12px;
   background: #fffbeb; border: 1px solid #fde68a; color: #78350f;
 }
-.hint-line .hint-label { font-weight: 700; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
-.hint-line .hint-text { flex: 1 1 16rem; }
-.hint-line .btn-link { color: #78350f; }
+.hint-line summary { cursor: pointer; font-weight: 600; }
+.hint-line p { margin: .4rem 0 0; }

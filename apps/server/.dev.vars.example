@@ -11,7 +11,7 @@ AUTH_DEV=1
 # OPENAI_API_KEY=
 # DEEPSEEK_API_KEY=
 
-# The line between two answers: rules (free, offline) or a decision model, which
+# The tip on the last answer: rules (free, offline) or a decision model, which
 # answers a fixed list of yes/no questions and writes no text of its own.
 # DECIDER=rules          # rules | openrouter | off
 # DECIDER_MODEL=google/gemini-decision-2

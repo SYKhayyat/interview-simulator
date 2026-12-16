@@ -38,7 +38,6 @@ const stringList = (v: unknown): string[] => {
 const toAccount = (r: Row): Account => ({
   id: String(r.id), subject: String(r.subject), email: String(r.email), name: String(r.name),
   role: r.role as Account['role'], createdAt: String(r.created_at), noticeAcceptedAt: s(r.notice_accepted_at),
-  ...(s(r.warmup) ? { warmup: json<Account['warmup']>(r.warmup) } : {}),
 });
 
 const toInterview = (r: Row): Interview => ({
@@ -124,9 +123,9 @@ export class SqlRepository implements Repository {
   }
   async upsertAccount(a: Account) {
     await this.db.run(
-      `INSERT INTO accounts (id, subject, email, name, role, created_at, notice_accepted_at, warmup) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET email = excluded.email, name = excluded.name, role = excluded.role, notice_accepted_at = excluded.notice_accepted_at, warmup = excluded.warmup`,
-      [a.id, a.subject, a.email, a.name, a.role, a.createdAt, a.noticeAcceptedAt, a.warmup ? JSON.stringify(a.warmup) : null],
+      `INSERT INTO accounts (id, subject, email, name, role, created_at, notice_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET email = excluded.email, name = excluded.name, role = excluded.role, notice_accepted_at = excluded.notice_accepted_at`,
+      [a.id, a.subject, a.email, a.name, a.role, a.createdAt, a.noticeAcceptedAt],
     );
   }
   async listAccounts() {
