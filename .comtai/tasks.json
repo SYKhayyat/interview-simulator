@@ -312,7 +312,7 @@
     {
       "id": 24,
       "title": "half time: compare the answers either side of a check-in, note optional",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "packages/core/src/halftime.ts"
@@ -320,13 +320,14 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837",
       "created": "2026-12-16T02:15:51.396429576Z",
-      "updated": "2026-12-16T02:15:51.396429576Z"
+      "updated": "2026-12-16T02:16:18.391414202Z"
     },
     {
       "id": 25,
       "title": "seek to the moment: filler words in a transcript jump the recording",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "apps/web/src/screens/report/measures.tsx"
@@ -334,13 +335,14 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837",
       "created": "2026-12-16T02:15:51.413994323Z",
-      "updated": "2026-12-16T02:15:51.413994323Z"
+      "updated": "2026-12-16T02:16:18.391414202Z"
     },
     {
       "id": 26,
       "title": "voice warm-up: keep one figure as the account's own baseline",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "apps/web/src/screens/voice-warmup.tsx"
@@ -348,13 +350,14 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837",
       "created": "2026-12-16T02:15:51.434782416Z",
-      "updated": "2026-12-16T02:15:51.434782416Z"
+      "updated": "2026-12-16T02:16:18.391414202Z"
     },
     {
       "id": 27,
       "title": "watch it back: play the interview with its markers and coaching",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "apps/web/src/screens/watch.tsx"
@@ -362,13 +365,14 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837",
       "created": "2026-12-16T02:15:51.454738842Z",
-      "updated": "2026-12-16T02:15:51.454738842Z"
+      "updated": "2026-12-16T02:16:18.391414202Z"
     },
     {
       "id": 28,
       "title": "live cues: optional filler and length count while answering",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "apps/web/src/lib/cues.ts"
@@ -376,13 +380,14 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837",
       "created": "2026-12-16T02:15:51.472668449Z",
-      "updated": "2026-12-16T02:15:51.472668449Z"
+      "updated": "2026-12-16T02:16:18.391414202Z"
     },
     {
       "id": 29,
       "title": "charts everywhere: drill then-and-now, cohort, shared report",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "apps/web/src/screens/team-cohort.tsx"
@@ -390,9 +395,10 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837",
       "created": "2026-12-16T02:15:51.511249936Z",
-      "updated": "2026-12-16T02:15:51.511249936Z"
+      "updated": "2026-12-16T02:16:18.391414202Z"
     }
   ],
-  "last_commit": "3185d6b71c41229400232197f72a1cab1decee2d"
+  "last_commit": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837"
 }
