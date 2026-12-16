@@ -68,8 +68,8 @@ describe('buildDecider', () => {
 });
 
 describe('RuleDecider', () => {
-  it('never touches the network and answers every question', async () => {
+  it('never touches the network and answers only what it can count', async () => {
     const got = await new RuleDecider().decide(input);
-    expect(got.map((r) => r.id).sort()).toEqual(HINT_QUESTIONS.map((q) => q.id).sort());
+    expect(got.map((r) => r.id).sort()).toEqual(['length', 'ramble']);
   });
 });

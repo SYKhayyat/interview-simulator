@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AnswerFeedback } from '@isim/core';
 import { lostMs } from '@isim/core/lost-audio';
 import { api, type TalkBackResult, type Turn } from '../../api.ts';
-import { Spinner } from '../../components.tsx';
+import { Link, Spinner } from '../../components.tsx';
 import { AnswerAgain } from '../../interview/drill.tsx';
 import { playable } from '../../lib/media.ts';
+import { momentOf, watchPath } from '../../lib/playback.ts';
 import { PitchAndSpeed } from '../prosody.tsx';
 import { Evidence } from './evidence.tsx';
 import { Flags, highlight, MeasureTiles } from './measures.tsx';
@@ -71,7 +72,11 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
           turnId={turn.id} feedback={props.talkBack.feedback} onSaved={props.talkBack.onSaved} />
       )}
       {props.talkBack && <Replies feedback={props.talkBack.feedback} turnId={turn.id} />}
-      {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers} />}
+      {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers}
+        after={(q) => {
+          const ms = props.again && a.audioKey ? momentOf(q, a.words) : null;
+          return ms !== null && <Link to={watchPath(props.interviewId, turn.id, ms)} class="small">Hear this moment</Link>;
+        }} />}
       {props.again && turn.kind !== 'closing' && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
       {m && <Flags m={m} />}
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}

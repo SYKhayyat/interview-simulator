@@ -4,9 +4,10 @@
 // answer (yes/no, a choice, a score) and writes nothing; every word the candidate
 // reads is written here, so nothing can be invented at 3 a.m. on a bad day.
 //
-// Rules are asked first, because a count is a count: the model is only used for
-// the things arithmetic cannot see — did this answer the question, was there an
-// outcome, was it their own part.
+// Two readers can fill those codes. The rules (the default) only say what can be
+// counted: how long it was, "we" against "I", sentences that start the same way.
+// Whether it answered the question, had an ending or gave an example is a matter
+// of meaning, so only the model may say it; without the model nothing is said.
 import type { DecideResult, Hint, Turn } from './types.ts';
 
 /** What is asked about every answer. Fixed, so the hints stay a closed set. */
@@ -24,12 +25,6 @@ export type HintQuestionId = (typeof HINT_QUESTIONS)[number]['id'];
 /** A yes/no is read as settled past this; below it the answer is "we cannot say". */
 const SURE = 0.7;
 
-/**
- * Which reading of one answer wins, worst first. Only one hint is shown: the
- * seam lasts two or three seconds, and a list there is noise.
- */
-const PRIORITY: HintQuestionId[] = ['answered', 'outcome', 'specific', 'ramble', 'own_part', 'length'];
-
 const yes = (d: DecideResult | undefined): boolean | null => {
   if (!d || typeof d.probability !== 'number') return null;
   return d.probability >= SURE ? true : d.probability <= 1 - SURE ? false : null;
@@ -38,6 +33,7 @@ const pick = (d: DecideResult | undefined, want: string): boolean => d?.choice =
 
 /**
  * The line shown between answers, or null when there is nothing worth saying.
+ * Only one, the worst first: the gap lasts two or three seconds, and a list there is noise.
  * Every sentence is written here: the model never supplies text, only a code.
  */
 export function hintFor(results: DecideResult[], turn: Turn, source = 'rules'): Hint | null {
@@ -60,7 +56,10 @@ export function hintFor(results: DecideResult[], turn: Turn, source = 'rules'): 
     return says('That stayed general. Next answer: one real time, with the people and the numbers in it.', 'specific=false');
   }
   if (codes.ramble === true) {
-    return says('That one wandered. Two points and a result is enough: say them, then stop.', 'ramble=true');
+    // The rules counted openings; only the model read the answer for wandering.
+    return says(source === 'rules'
+      ? 'Several sentences started the same way. Make each point once, then move on.'
+      : 'That one wandered. Two points and a result is enough: say them, then stop.', 'ramble=true');
   }
   if (pick(by.get('own_part'), 'team')) {
     return says('Mostly "we" in that one. Say what you did, so the listener can hear your part.', 'own_part=team');
@@ -77,30 +76,30 @@ export function hintFor(results: DecideResult[], turn: Turn, source = 'rules'): 
   return null;
 }
 
-const NUMBER_WORDS = /\b\d[\d,.]*\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|fifty|hundred|thousand|percent)\b/i;
-const OUTCOME = /\b(result|results|outcome|shipped|launched|delivered|fixed|reduced|improved|increased|cut|saved|won|grew|met|learned|so we|in the end|eventually|as a result)\b/i;
+/** This many sentences opening with the same three words is a habit the listener hears. */
+const SAME_OPENING = 3;
 
 /**
- * The offline reading: what the words themselves say. It is deliberately
- * narrow — it never claims to know whether the question was really answered —
- * so the app behaves the same with no key at all, and the tests stay fixed.
+ * The offline reading: only what the words can be counted for. A question it
+ * has no count for is left out, which hintFor reads as "we cannot say": a word
+ * list cannot tell "nothing much came of it" from a result.
  */
-export function rulesDecide(turn: Turn, transcript: string): DecideResult[] {
+export function rulesDecide(transcript: string): DecideResult[] {
   const words = transcript.trim().split(/\s+/).filter(Boolean);
-  const sentences = transcript.split(/(?<=[.!?])\s+/).filter(Boolean);
   const we = (transcript.match(/\bwe\b/gi) ?? []).length;
   const i = (transcript.match(/\bI\b/g) ?? []).length;
-  const length: 'short' | 'right' | 'long' = words.length < 40 ? 'short' : words.length > 420 ? 'long' : 'right';
-  // A repeated opening phrase is the cheapest sign of a point being restated.
-  const openers = new Set(sentences.map((s) => s.toLowerCase().split(/\s+/).slice(0, 3).join(' ')));
-  const repeated = sentences.length >= 4 && openers.size < sentences.length - 1;
-  const yesNo = (on: boolean): DecideResult => ({ id: '', kind: 'yes_no', probability: on ? 0.9 : 0.1 });
-  return [
-    { ...yesNo(true), id: 'answered' }, // a rule cannot tell: it stays out of the way
-    { ...yesNo(NUMBER_WORDS.test(transcript) || OUTCOME.test(transcript)), id: 'outcome' },
-    { ...yesNo(NUMBER_WORDS.test(transcript)), id: 'specific' },
-    { id: 'own_part', kind: 'choice', choice: i === 0 ? 'team' : we === 0 ? 'own' : we > i * 2 ? 'team' : 'mixed' },
-    { ...yesNo(repeated), id: 'ramble' },
-    { id: 'length', kind: 'choice', choice: length },
+  const openings = new Map<string, number>();
+  for (const s of transcript.split(/(?<=[.!?])\s+/)) {
+    const first = s.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 3);
+    if (first.length === 3) openings.set(first.join(' '), (openings.get(first.join(' ')) ?? 0) + 1);
+  }
+  const repeated = Math.max(0, ...openings.values()) >= SAME_OPENING;
+  const out: DecideResult[] = [
+    { id: 'ramble', kind: 'yes_no', probability: repeated ? 0.9 : 0.1 },
+    { id: 'length', kind: 'choice', choice: words.length < 40 ? 'short' : words.length > 420 ? 'long' : 'right' },
   ];
+  // One "we" in passing says nothing about whose work it was.
+  if (we >= 2 && we > i * 2) out.push({ id: 'own_part', kind: 'choice', choice: 'team' });
+  else if (i > 0) out.push({ id: 'own_part', kind: 'choice', choice: we === 0 ? 'own' : 'mixed' });
+  return out;
 }

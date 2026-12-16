@@ -118,6 +118,80 @@ describe('InterviewController', () => {
     c.dispose();
   });
 
+  // A check-in has to pause for real: nothing may be recorded behind the panel.
+  describe('check-in', () => {
+    const practice = { id: 'i', mode: 'practice', status: 'in_progress' } as never;
+    const makePractice = () => new InterviewController(practice, turn('t1'), 1, {
+      config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 }, liveTranscript: false,
+    });
+    const events = () => h.event.mock.calls.map((c) => c[1]);
+
+    it('opened while the question is read out, it never starts the recorder, and the question is asked once more on return', async () => {
+      const done: ((r: { ok: boolean }) => void)[] = [];
+      h.speak.mockImplementation(() => new Promise((r) => { done.push(r); }));
+      const c = makePractice();
+      void c.ask();
+      c.checkIn();
+      done[0]!({ ok: false }); // the voice was cut off
+      await flush();
+      expect(h.recCalls).toEqual([]);
+      expect(events()).not.toContain('tts_error');
+      expect(c.state).toMatchObject({ phase: 'speaking', checkingIn: true, notice: null });
+      c.backToInterview();
+      expect(done).toHaveLength(2);
+      done[1]!({ ok: true });
+      await flush();
+      expect(h.recCalls).toEqual(['start']);
+      expect(c.state).toMatchObject({ phase: 'listening', checkingIn: false, paused: false });
+      c.dispose();
+    });
+
+    it('come back before the old voice has settled, and there is still only one recording', async () => {
+      const done: ((r: { ok: boolean }) => void)[] = [];
+      h.speak.mockImplementation(() => new Promise((r) => { done.push(r); }));
+      const c = makePractice();
+      void c.ask();
+      c.checkIn();
+      c.backToInterview();
+      for (const d of done) d({ ok: true });
+      await flush();
+      expect(h.recCalls).toEqual(['start']);
+      c.dispose();
+    });
+
+    it('opened mid-answer, it pauses the answer and carries on with it', async () => {
+      const c = makePractice();
+      await c.ask();
+      c.checkIn();
+      expect(c.state).toMatchObject({ paused: true, checkingIn: true });
+      c.backToInterview();
+      expect(c.state).toMatchObject({ paused: false, checkingIn: false });
+      expect(h.recCalls).toEqual(['start', 'pause', 'resume']);
+      c.dispose();
+    });
+
+    it('leaves an answer the person had paused themselves on hold', async () => {
+      const c = makePractice();
+      await c.ask();
+      c.pause();
+      c.checkIn();
+      c.backToInterview();
+      expect(c.state.paused).toBe(true);
+      expect(h.recCalls).toEqual(['start', 'pause']);
+      c.dispose();
+    });
+
+    it('tells the server the person is still here, also when the question was cut off', async () => {
+      h.speak.mockReturnValueOnce(new Promise(() => {}));
+      const c = makePractice();
+      void c.ask();
+      c.checkIn();
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 10);
+      expect(h.event).toHaveBeenCalledWith('i', 'answer_paused', 't1', { still: true });
+      c.dispose();
+    });
+  });
+
   // The sound wave is the interviewer's voice and nothing else. While the answer is being
   // recorded there is no voice, and no wave: waiting for someone to speak is not a sound.
   it('has the voice playing while the question is being asked, not while it listens', async () => {

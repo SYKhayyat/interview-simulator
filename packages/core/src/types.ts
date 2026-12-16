@@ -429,6 +429,19 @@ export interface Report {
   error: string | null;
 }
 
+/** What can be picked at a check-in: only habits the app measures, so the report can say whether it happened. */
+export type GoalId = 'fillers' | 'shorter' | 'silences' | 'start';
+
+/** The goal picked at the check-in and how it went. */
+export interface GoalResult {
+  id: GoalId;
+  /** The goal's own measure either side of the check-in; null where it was not measured. */
+  before: number | null;
+  after: number | null;
+  /** Null when one side was not measured, so nothing can be said. */
+  met: boolean | null;
+}
+
 /**
  * The interview split at a mid-interview check-in: the habits before it and
  * after it, from the same measures. Absent when nobody checked in, or when the
@@ -441,6 +454,8 @@ export interface Halftime {
   after: InterviewAggregate;
   /** What the candidate wrote they would work on, when they wrote anything. */
   note: string | null;
+  /** The one goal they picked, when they picked one. */
+  goal?: GoalResult | null;
 }
 
 /**

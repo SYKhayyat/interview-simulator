@@ -21,7 +21,7 @@ const PASSAGE = 'Good morning. I have been working on a small data project for a
 type Phase = 'idle' | 'recording' | 'measuring' | 'done' | 'error';
 
 export function VoiceWarmUp() {
-  const { me } = useSession();
+  const { me, refresh } = useSession();
   const [phase, setPhase] = useState<Phase>('idle');
   const [left, setLeft] = useState(SECONDS);
   const [measured, setMeasured] = useState<number | null>(null);
@@ -52,6 +52,8 @@ export function VoiceWarmUp() {
       const { warmup } = await api.saveWarmup(pitchOf(audio));
       setMeasured(warmup?.pitchRangeST ?? local);
       setPhase('done');
+      // The reports read the baseline from the session.
+      void refresh();
     } catch (e) {
       // The number is still worth showing: it just was not kept.
       setMeasured(local);

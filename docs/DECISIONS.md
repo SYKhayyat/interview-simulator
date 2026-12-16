@@ -108,13 +108,15 @@ The limit is enforced in the browser; the server enforces the upload size.
 - **No classes and no review list.** Cohorts with join codes and assignments, and a
   staff list of reports to check, were built in the instructor branch and taken
   out: running a course is a different product from practising an interview.
-- **A check-in shows the report so far, mid-interview** (decided 2026-12-16). In
+- **A check-in shows the report so far, mid-interview** (decided 2026-12-15). In
   Practice, once an answer is in, "How am I doing so far?" pauses the answer and
   opens the report over it: the same analyzer, over the answers given up to now,
   with its own score, verdict, fixes and charts. It says plainly that the score
   is only up to here. Nothing is stored, so the final report is still written
   afresh over every answer — and the two are counted apart, a check-in being one
   analyzer run against a daily limit of its own (`checkpointsPerDay`, 10).
+  Opening it really stops the interview: the microphone records nothing behind
+  the panel, even when it is opened while the interviewer is still speaking.
   Interview mode keeps no pause of any kind, and the one-way format is one take,
   so neither offers it. The analyzer is told it is part-way through, so it never
   blames the candidate for questions it has not asked yet.
@@ -125,33 +127,42 @@ The limit is enforced in the browser; the server enforces the upload size.
   beside the score, fillers, pace and time to start. Drawn as hand-written SVG
   like the rest, with the arithmetic in `apps/web/src/lib/chart.ts` so it can be
   checked without a browser.
-- **The check-in is the divider for a before-and-after** (decided 2026-12-16).
-  The final report compares the answers either side of the first check-in, from
+- **The check-in is the divider for a before-and-after** (decided 2026-12-15).
+  The final report compares the answers either side of the first check-in
+  where a goal was picked or a note written (or the first one, if none), from
   the same measures, and it does so whether or not the candidate wrote anything
   at the check-in: the stop itself is the divider, and asking for a note as well
   would make the comparison depend on remembering to type. A note, when written,
-  is shown beside the numbers. Both the split and the note come from the
+  is shown beside the numbers, and so is a goal picked there, with whether it was
+  met. Fillers and silences are compared as rates, since the two sides rarely
+  hold the same number of answers. The split, the note and the goal come from the
   interview's own timeline events, so nothing new is stored or migrated, and
   regenerating a report reads the same split.
-- **The voice warm-up is a baseline, not a target** (decided 2026-12-16). A
+- **The voice warm-up is a baseline, not a target** (decided 2026-12-15). A
   fifteen-second read-aloud is measured for pitch movement and that one figure is
   kept on the account; the recording is decoded in the page and never uploaded.
   Reports then compare voice variety with the person's own warm-up. Only the
   figure is stored (migration `0011`), because a baseline to measure against is
   the whole use of it, and a recording would need retention rules of its own.
-- **The decision model reads an answer, it never writes one** (decided 2026-12-16).
+- **The decision model reads an answer, it never writes one** (decided 2026-12-15).
   Between two answers, while the next question is being written and an
   acknowledgement plays, one reading of the answer just given is asked for. A
   decision model (Gemini Decision 2 through OpenRouter, `DECIDER=openrouter`)
   returns only codes — a probability, a choice — and every sentence shown is
   written in `packages/core/src/decide.ts`, so nothing can be invented and the
   closed set of lines can be read and tested. Rules answer first and alone when
-  there is no key; the model is only used for what arithmetic cannot see, and a
-  failure or a slow answer costs the hint, never the turn. Practice only: a real
+  there is no key, and they only say what they can count: length, the same opening
+  over and over, "we" far more than "I". Whether a result or an example is missing
+  takes reading, so only the model may say it. A failure or a slow answer costs the hint, never the turn. Practice only: a real
   interview has no coach at the table. This is why it sits at the seam and not
   live: at fifteen seconds there is no ending to judge, so a live check would
   mostly report that the answer is unfinished.
-- **A decision record, not a decider** (considered 2026-12-16). An LLM layer that
+- **Filler words are counted only where the transcriber keeps them.** Deepgram is
+  asked for them on every request. Whisper-style services drop them and have no
+  setting for it, so with one of those the filler numbers are hidden rather than
+  shown too low. The browser's live preview drops some too, so the live count
+  says "at least".
+- **A decision record, not a decider** (considered 2026-12-15). An LLM layer that
   picks the next question or re-ranks the fixes was considered and not added: the
   question plan is deterministic and frozen by tests, and a paid call per turn
   would make an interview harder to reproduce. What the app decides is already

@@ -19,10 +19,15 @@ export function liveCues(transcript: string): LiveCues | null {
   return { fillers: findFillers(text).length, words };
 }
 
-/** What one cue line says, in plain words. Empty when there is nothing worth saying. */
+/**
+ * What one cue line says, in plain words. The browser's own preview drops some
+ * "um"s and cannot be told not to, so the count is a floor and says so; the
+ * report counts from the server's transcript, which keeps them. Empty when
+ * there is nothing worth saying.
+ */
 export function cueText(cues: LiveCues | null, warnAfter: number): string {
   if (!cues) return '';
-  const fillers = cues.fillers > 0 ? `${cues.fillers} filler word${cues.fillers === 1 ? '' : 's'}` : '';
+  const fillers = cues.fillers > 0 ? `at least ${cues.fillers} filler word${cues.fillers === 1 ? '' : 's'}` : '';
   const long = cues.words >= warnAfter ? `${cues.words} words` : '';
   return [fillers, long].filter(Boolean).join(' · ');
 }

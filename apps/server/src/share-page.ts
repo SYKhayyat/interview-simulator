@@ -22,7 +22,7 @@ const SKILL_SAYS = { shown: 'Shown', asked: "Asked about, but it didn't come thr
 function series(answers: SharedAnswer[], keepsFillers: boolean): string {
   const lines: { label: string; values: (number | null)[]; unit: string }[] = [
     // A transcriber that removes fillers would chart a flat zero, which reads as praise.
-    ...(keepsFillers ? [{ label: 'Filler words a minute', values: answers.map((a) => a.fillerCount), unit: 'a minute' }] : []),
+    ...(keepsFillers ? [{ label: 'Filler words a minute', values: answers.map((a) => a.fillerPerMinute), unit: 'a minute' }] : []),
     { label: 'Words a minute', values: answers.map((a) => a.wordsPerMinute), unit: 'wpm' },
   ].filter((l) => l.values.filter((v) => typeof v === 'number').length >= 2);
   if (answers.length < 2 || lines.length === 0) return '';

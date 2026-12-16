@@ -119,16 +119,16 @@ export const api = {
   erase: (confirm: string) => request<{ ok: true }>('POST', '/api/me/erase', { confirm }),
 
   /**
-   * Starts an interview; when the role is the dev password, unlocks dev mode
-   * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md),
-   * and `format` picks the one-way format (docs/plan/8-formats.md).
-   */
-  /**
    * Keeps a voice warm-up's single figure as this account's baseline. The pitch
    * track is worked out in the browser from a short recording that is never
    * uploaded: only the figure is sent, and only the figure is kept.
    */
   saveWarmup: (pitch: unknown) => request<{ warmup: VoiceWarmup | null }>('POST', '/api/warmup', { pitch }),
+  /**
+   * Starts an interview; when the role is the dev password, unlocks dev mode
+   * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md),
+   * and `format` picks the one-way format (docs/plan/8-formats.md).
+   */
   start: (opts: { targetRole: string; mode: InterviewMode; questions: number; drillOf?: { interviewId: string; turnId: string }; format?: InterviewFormat; mix?: QuestionType[]; competencies?: string[]; roleTitle?: string | null }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   /** The skills and job title in a pasted posting; an empty list when it could not be read. */
@@ -148,11 +148,12 @@ export const api = {
   revokeShare: (shareId: string) => request<{ ok: true }>('DELETE', `/api/shares/${encodeURIComponent(shareId)}`),
 
   /** The recording and the answer itself; what the browser works out from it follows in `answerNumbers`. */
-  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean }) => {
+  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean; hints: boolean }) => {
     const f = new FormData();
     f.set('turnId', a.turnId);
     f.set('recordingMs', String(Math.round(a.recordingMs)));
     f.set('timedOut', String(a.timedOut));
+    if (!a.hints) f.set('hints', 'false');
     f.set('audio', a.audio, `answer.${a.audio.type.includes('mp4') ? 'mp4' : a.audio.type.includes('ogg') ? 'ogg' : 'webm'}`);
     return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f, TIMEOUT_MS.upload);
   },

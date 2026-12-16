@@ -4,6 +4,7 @@
 import type { AnswerFeedback } from '@isim/core';
 import { pitchWords } from '@isim/core';
 import { plot } from '../../lib/chart.ts';
+import { seconds } from '../../lib/format.ts';
 
 interface Line {
   key: string;
@@ -11,20 +12,20 @@ interface Line {
   /** One value per answer, in the order they were given; null where it was not measured. */
   values: (number | null)[];
   format: (v: number) => string;
-  /** A word for the low end (a flat voice), so the dot's value reads on its own. */
-  note?: (v: number) => string | null;
+  /** How far it moved, where that is not read the way a value is. */
+  change?: (by: number) => string;
 }
 
 /** Two answers make a direction; one makes a fact, which the aggregate panel already gives. */
 const MIN_ANSWERS = 2;
 
-const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
+const wholeSeconds = (ms: number) => `${Math.round(ms / 1000)} s`;
 
 const linesOf = (answers: AnswerFeedback[]): Line[] => [
   { key: 'fillers', label: 'Filler words per minute', values: answers.map((a) => a.measures.fillerPerMinute), format: (v) => `${v}/min` },
   { key: 'wpm', label: 'Pace', values: answers.map((a) => a.measures.wordsPerMinute ?? null), format: (v) => `${v} wpm` },
-  { key: 'pitch', label: 'Voice variety', values: answers.map((a) => a.pitchRangeST ?? null), format: (v) => pitchWords(v), note: (v) => (v < 2 ? 'flat' : null) },
-  { key: 'length', label: 'Answer length', values: answers.map((a) => a.measures.answerLengthMs), format: seconds },
+  { key: 'pitch', label: 'Voice variety', values: answers.map((a) => a.pitchRangeST ?? null), format: (v) => pitchWords(v), change: (by) => `${by} semitone${by === 1 ? '' : 's'}` },
+  { key: 'length', label: 'Answer length', values: answers.map((a) => a.measures.answerLengthMs), format: wholeSeconds },
   { key: 'start', label: 'Time to start', values: answers.map((a) => a.measures.timeToStartMs ?? null), format: seconds },
 ];
 
@@ -32,9 +33,9 @@ const linesOf = (answers: AnswerFeedback[]): Line[] => [
  * Answer by answer. Drawn only with two answers and two measured points on a
  * line: one answer is a fact, not a direction.
  */
-export function AnswerSeries(props: { answers: AnswerFeedback[]; labels: Map<string, string> }) {
+export function AnswerSeries(props: { answers: AnswerFeedback[]; labels: Map<string, string>; keepsFillers: boolean }) {
   const turnIds = props.answers.map((a) => a.turnId);
-  const lines = linesOf(props.answers).filter((l) => l.values.filter((v) => typeof v === 'number').length >= MIN_ANSWERS);
+  const lines = linesOf(props.answers).filter((l) => (l.key !== 'fillers' || props.keepsFillers) && l.values.filter((v) => typeof v === 'number').length >= MIN_ANSWERS);
   if (props.answers.length < MIN_ANSWERS || lines.length === 0) return null;
   return (
     <section class="card series">
@@ -58,7 +59,7 @@ function SeriesLine(props: { line: Line; labels: Map<string, string>; turnIds: s
     <div class="series-line">
       <div class="series-head">
         <span class="small muted">{line.label}</span>
-        <span class="series-last">{line.format(p.last)}{line.note?.(p.last) ? ` (${line.note(p.last)})` : ''}</span>
+        <span class="series-last">{line.format(p.last)}</span>
       </div>
       <svg viewBox={`0 0 ${size.width} ${size.height}`} class="series-svg" preserveAspectRatio="none" role="img"
         aria-label={`${line.label} for each answer: ${p.points.map((pt) => line.format(pt.value)).join(', ')}`}>
@@ -71,7 +72,7 @@ function SeriesLine(props: { line: Line; labels: Map<string, string>; turnIds: s
       </svg>
       <div class="series-foot small muted">
         <span>{name(first.index)}</span>
-        {p.change !== null && <span>{p.change === 0 ? 'no change' : `${p.change > 0 ? '↑' : '↓'} ${line.format(Math.abs(p.change))}`}</span>}
+        {p.change !== null && <span>{p.change === 0 ? 'no change' : `${p.change > 0 ? '↑' : '↓'} ${(line.change ?? line.format)(Math.abs(p.change))}`}</span>}
         <span>{name(p.points[p.points.length - 1]!.index)}</span>
       </div>
     </div>

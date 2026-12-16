@@ -1,5 +1,6 @@
 // The proof behind a claim: the words the candidate really said, and the
 // numbers the app measured from the recording.
+import type { ComponentChildren } from 'preact';
 import type { Measures } from '@isim/core';
 import { quoteAppearsIn } from '@isim/core';
 import { duration, seconds } from '../../lib/format.ts';
@@ -49,14 +50,16 @@ export function verifiedQuotes(quotes: string[], transcript: string): string[] {
  * the numbers stand alone; no empty box stands in for a missing one, and a
  * report from before a number was measured has one fewer number.
  */
-export function Evidence(props: { m?: Measures; quotes: string[]; transcript: string; keepsFillers: boolean }) {
+export function Evidence(props: { m?: Measures; quotes: string[]; transcript: string; keepsFillers: boolean;
+  /** What follows a quote: the link that plays it, when its moment is known. */
+  after?: (quote: string) => ComponentChildren }) {
   const numbers = props.m ? evidenceNumbers(props.m, props.keepsFillers) : [];
   const quotes = verifiedQuotes(props.quotes, props.transcript);
   if (quotes.length === 0 && numbers.length === 0) return null;
   return (
     <div class="evidence">
       {quotes.map((q, n) => (
-        <blockquote class="evidence-quote" key={n}>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}”</blockquote>
+        <blockquote class="evidence-quote" key={n}>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}” {props.after?.(q)}</blockquote>
       ))}
       {numbers.length > 0 && (
         <ul class="evidence-numbers" aria-label="Measured from your recording">

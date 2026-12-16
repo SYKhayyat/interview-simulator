@@ -2,7 +2,7 @@
 // behind it. Same sections as the final report, from the same analyzer, and a
 // line saying plainly that the score is only up to here.
 import { useEffect, useState } from 'preact/hooks';
-import { rewriteDelta } from '@isim/core';
+import { GOALS, rewriteDelta, type GoalId } from '@isim/core';
 import { interviewLabel, overallScore, turnLabels } from '@isim/core/labels';
 import { api, ApiError, type Checkpoint, type Interview } from '../api.ts';
 import { ErrorBox } from '../components.tsx';
@@ -24,6 +24,7 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
   const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
+  const [goal, setGoal] = useState<GoalId | null>(null);
   const [, tick] = useState(0);
 
   // The note is the one thing the candidate can tell the report that the measures
@@ -33,6 +34,12 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
     if (!text) return;
     api.event(props.interview.id, 'checkpoint_note', null, { text });
     setNoteSaved(true);
+  };
+
+  // A goal is a habit the app measures, so the report can open its half time with whether it happened.
+  const pickGoal = (id: GoalId) => {
+    setGoal(id);
+    api.event(props.interview.id, 'checkpoint_goal', null, { goal: id });
   };
 
   useEffect(() => {
@@ -74,9 +81,16 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
         </header>
 
         <div class="card checkpoint-note">
-          <label class="field-label" for="checkpoint-note">One thing to work on in the next answers (optional)</label>
+          <fieldset class="checkpoint-goals">
+            <legend class="field-label">Pick one goal for the next answers (optional)</legend>
+            {GOALS.filter((g) => g.id !== 'fillers' || me.config.sttKeepsFillers).map((g) => (
+              <button key={g.id} type="button" class={`btn btn-sm ${goal === g.id ? 'btn-primary' : ''}`} aria-pressed={goal === g.id} onClick={() => pickGoal(g.id)}>{g.label}</button>
+            ))}
+          </fieldset>
+          {goal && <p class="small muted" role="status">Your report will say whether it happened.</p>}
+          <label class="field-label" for="checkpoint-note">Or a note to yourself (optional)</label>
           {noteSaved
-            ? <p class="small muted">Saved. Your report will set it beside the measures from before this check-in.</p>
+            ? <p class="small muted">Saved. Your report will show it.</p>
             : (
               <>
                 <textarea id="checkpoint-note" rows={2} maxLength={240} value={note}
@@ -138,8 +152,8 @@ function SoFar(props: { data: Checkpoint; keepsFillers: boolean }) {
         </section>
       )}
 
-      <AggregatePanel answers={report.answers} />
-      <AnswerSeries answers={report.answers} labels={labels} />
+      <AggregatePanel answers={report.answers} own />
+      <AnswerSeries answers={report.answers} labels={labels} keepsFillers={props.keepsFillers} />
 
       {report.fixes.length > 0 && (
         <section class="card fixes">

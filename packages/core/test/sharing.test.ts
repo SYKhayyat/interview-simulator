@@ -101,7 +101,7 @@ describe('buildSharedReport', () => {
           label: 'Q1', question: 'Tell me about a project.', note: 'A clear note.', score: 4, good: 'Specific.',
           improve: 'Reach a result.', say: 'I said…',
           quotes: ['a quote'], // the one that is not in the transcript is dropped
-          fillerCount: 2, wordsPerMinute: 140, wordCount: 120, rambling: false,
+          fillerCount: 2, fillerPerMinute: 3.5, wordsPerMinute: 140, wordCount: 120, rambling: false,
         }],
       },
     });

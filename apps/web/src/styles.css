@@ -681,6 +681,9 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .checkpoint-note textarea { width: 100%; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
 .checkpoint-note label { font-weight: 650; }
 .checkpoint-note .btn { margin-top: .5rem; }
+.checkpoint-goals { border: 0; padding: 0; margin: 0 0 .8rem; display: flex; flex-wrap: wrap; gap: 0 .5rem; }
+.checkpoint-goals legend { font-weight: 650; padding: 0; }
+.halftime-goal { font-size: 1.05rem; margin: .3rem 0 .5rem; }
 
 /* ---- Voice warm-up ---- */
 .warmup-passage {
@@ -718,9 +721,6 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .drill-chart circle { fill: #fff; stroke: var(--blue); stroke-width: 2; }
 .drill-better { color: #166534; }
 .drill-worse { color: var(--red); }
-
-/* ---- Cohort chart ---- */
-.cohort .series-grid { margin-top: .5rem; }
 
 /* ---- The line between two answers ---- */
 .hint-line {

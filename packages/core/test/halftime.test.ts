@@ -2,7 +2,7 @@
 // The divider is the stop itself, so the comparison works whether or not the
 // candidate wrote anything down at it.
 import { describe, expect, it } from 'vitest';
-import { checkInMark, halftimeOf } from '../src/index.ts';
+import { checkInMark, halftimeOf, pausesPerAnswer } from '../src/index.ts';
 import type { AnswerFeedback, Measures, TraceEvent } from '../src/types.ts';
 
 const measures = (o: Partial<Measures> = {}): Measures => ({
@@ -39,6 +39,26 @@ describe('halftimeOf', () => {
     expect(h.note).toBe('land the result');
   });
 
+  it('counts silences per answer, so halves of different sizes compare', () => {
+    const pause = { afterWordIndex: 1, ms: 2500 } as never;
+    const h = halftimeOf([answer('a1', { pauses: [pause] }), answer('a2', { pauses: [pause] }), answer('a3', { pauses: [pause] }), answer('a4', { pauses: [pause] }), answer('a5', { pauses: [pause] })], 2)!;
+    expect(h.after.pauses).toBeGreaterThan(h.before.pauses);
+    expect(pausesPerAnswer(h.after)).toBe(pausesPerAnswer(h.before));
+  });
+
+  it('says whether the goal was met, against its own measure', () => {
+    const long = { answerLengthMs: 120_000 };
+    const met = halftimeOf([answer('a1', long), answer('a2')], 1, null, 'shorter')!;
+    expect(met.goal).toEqual({ id: 'shorter', before: 120_000, after: 60_000, met: true });
+    // Within a tenth is noise, not progress.
+    expect(halftimeOf([answer('a1', { answerLengthMs: 62_000 }), answer('a2')], 1, null, 'shorter')!.goal!.met).toBe(false);
+    // None before and none after is still none.
+    expect(halftimeOf([answer('a1'), answer('a2')], 1, null, 'silences')!.goal!.met).toBe(true);
+    // Not measured: nothing is claimed.
+    expect(halftimeOf([answer('a1', { timeToStartMs: null }), answer('a2')], 1, null, 'start')!.goal!.met).toBeNull();
+    expect(halftimeOf([answer('a1'), answer('a2')], 1)!.goal).toBeUndefined();
+  });
+
   it('says nothing when a side would be empty', () => {
     const answers = [answer('a1'), answer('a2')];
     expect(halftimeOf(answers, 0)).toBeNull();
@@ -65,6 +85,17 @@ describe('checkInMark', () => {
     expect(checkInMark([])).toBeNull();
     expect(checkInMark([event('checkpoint_opened', '2026-12-16T10:05:00.000Z', { answered: 0 })])).toBeNull();
     expect(checkInMark([event('checkpoint_opened', '2026-12-16T10:05:00.000Z', { answered: 'x' })])).toBeNull();
+  });
+
+  it('splits at the check-in where a goal was picked, and keeps the last pick', () => {
+    const at = (m: number) => `2026-12-15T10:0${m}:00.000Z`;
+    expect(checkInMark([
+      event('checkpoint_opened', at(1), { answered: 1 }),
+      event('checkpoint_opened', at(3), { answered: 3 }),
+      event('checkpoint_goal', at(4), { goal: 'fillers' }),
+      event('checkpoint_goal', at(5), { goal: 'shorter' }),
+    ])).toEqual({ splitAt: 3, note: null, goal: 'shorter' });
+    expect(checkInMark([event('checkpoint_opened', at(1), { answered: 1 }), event('checkpoint_goal', at(2), { goal: 'made-up' })])!.goal).toBeNull();
   });
 
   it('ignores a note written before the check-in', () => {

@@ -19,9 +19,9 @@ it('says nothing yet when there is nothing to say', () => {
 });
 
 it('names the fillers once there are some, and the length only past the mark', () => {
-  expect(cueText({ fillers: 1, words: 20 }, 250)).toBe('1 filler word');
-  expect(cueText({ fillers: 4, words: 40 }, 250)).toBe('4 filler words');
+  expect(cueText({ fillers: 1, words: 20 }, 250)).toBe('at least 1 filler word');
+  expect(cueText({ fillers: 4, words: 40 }, 250)).toBe('at least 4 filler words');
   expect(cueText({ fillers: 0, words: 300 }, 250)).toBe('300 words');
-  expect(cueText({ fillers: 2, words: 300 }, 250)).toBe('2 filler words · 300 words');
+  expect(cueText({ fillers: 2, words: 300 }, 250)).toBe('at least 2 filler words · 300 words');
   expect(cueText({ fillers: 0, words: 30 }, 250)).toBe('');
 });

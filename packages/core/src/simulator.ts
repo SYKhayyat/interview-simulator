@@ -23,7 +23,7 @@ import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, DeciderStrategy, IdGenerator, InterviewerStrategy, JudgeStrategy, ReportDraft, Repository,
   RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
-import { summarizeTeam, teamMetrics, type TeamRow, type TeamSummary } from './team.ts';
+import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
 import { verdictBand } from './verdict.ts';
 import { checkInMark, halftimeOf } from './halftime.ts';
 import { HINT_QUESTIONS, hintFor } from './decide.ts';
@@ -167,6 +167,8 @@ export interface AnswerInput {
   recordingMs?: number | null;
   /** True when a time limit ended the turn. */
   timedOut?: boolean;
+  /** False when the person turned off the line of coaching between answers: none is worked out. */
+  hints?: boolean;
   /** The recording's pitch track (checked here), when the client could work it out before sending. */
   pitch?: unknown;
   /** Where the microphone sent nothing (checked here), when the client could tell. */
@@ -233,7 +235,7 @@ const isTalkBack = (g: Grade): boolean =>
 const EVENT_TYPES = new Set([
   'question_shown', 'question_spoken', 'recording_started', 'speech_detected', 'warning_shown', 'answer_done',
   'answer_timeout', 'answer_paused', 'answer_resumed', 'answer_continuing', 'question_repeated', 'timer_hidden', 'timer_shown', 'transcript_hidden', 'transcript_shown', 'filler_spoken', 'audio_lost', 'mic_error', 'tts_error', 'upload_error', 'page_hidden', 'page_visible', 'client_error',
-  'checkpoint_opened', 'checkpoint_closed', 'checkpoint_failed', 'checkpoint_note', 'cues_shown', 'cues_hidden', 'hint_given', 'hint_dismissed',
+  'checkpoint_opened', 'checkpoint_closed', 'checkpoint_failed', 'checkpoint_note', 'checkpoint_goal', 'cues_shown', 'cues_hidden', 'hint_given', 'hint_dismissed',
 ]);
 
 export class Simulator {
@@ -595,6 +597,8 @@ export class Simulator {
     }
     await this.repo.touchInterview(interviewId, this.now());
     const all = [...turns.slice(0, -1), answered];
+    // Read while the next question is being written, so it adds no wait of its own.
+    const reading = input.hints === false ? null : this.betweenAnswers(interview, answered);
     const next = await this.askNext(interview, all, account);
     if (turn.kind === 'closing') {
       // The interview is already stored as completed, so nothing here can fail it.
@@ -602,16 +606,15 @@ export class Simulator {
       await this.repo.setReply(turn.id, answered.reply)
         .catch((e) => console.error(`[interviewer] interview ${interviewId}: the closing reply was not saved: ${errorMessage(e)}`));
     }
-    // The hint is read in the gap while the next question is written and an
-    // acknowledgement plays, so a short wait here is invisible. It is never
-    // allowed to fail the answer: a hint is a courtesy, the turn is the record.
-    const hint = await this.betweenAnswers(interview, answered);
+    // A hint is a courtesy: one that is not ready by now is dropped, because the
+    // next question is, and the candidate is waiting for it.
+    const hint = reading ? await Promise.race([reading, sleep(0).then(() => null)]) : null;
     return { interview: (await this.repo.getInterview(interviewId))!, answered, next, hint };
   }
 
   /**
-   * One look back at the answer just given: rules first, the decision model for
-   * what rules cannot see. Practice only — a real interview has no coach at the
+   * One look back at the answer just given. It never rejects: a hint may not
+   * fail the answer, which is the record. Practice only — a real interview has no coach at the
    * table — and never on the closing turn, which is the candidate asking.
    */
   private async betweenAnswers(interview: Interview, turn: Turn): Promise<Hint | null> {
@@ -621,7 +624,7 @@ export class Simulator {
     try {
       const results = await withTimeout(
         (signal) => decider.decide({ turn, transcript: turn.answer!.transcript, questions: HINT_QUESTIONS, signal }),
-        // Short on purpose: past this the question is already being spoken.
+        // Short on purpose: past this the next question is on its way.
         2500, 'The between-answer reading',
       );
       return hintFor(results, turn, decider.id);
@@ -1059,7 +1062,7 @@ export class Simulator {
       // A check-in divides the interview in two, and the measures either side of it are the report's
       // one before-and-after. It is read from the timeline, so a report produced again reads the same.
       const mark = checkInMark(await this.repo.listEvents(interview.id));
-      const halftime = mark ? halftimeOf(draft.answers, mark.splitAt, mark.note) : null;
+      const halftime = mark ? halftimeOf(draft.answers, mark.splitAt, mark.note, mark.goal) : null;
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
         verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence,
         ...(draft.skills ? { skills: draft.skills } : {}), ...(halftime ? { halftime } : {}), error: null };
@@ -1279,16 +1282,13 @@ export class Simulator {
 
   async teamList(account: Account): Promise<TeamRow[]> {
     this.requireStaff(account);
-    // Five queries whatever the number of interviews (AUDIT 2.1).
+    // Four queries whatever the number of interviews (AUDIT 2.1).
     const [interviews, accounts, costs, ratings] = await Promise.all([
       this.allInterviews(true), this.repo.listAccounts(), this.repo.aiCostByInterview(), this.repo.latestRatings(),
     ]);
-    // The measures behind the cohort charts come with the interviews, not one report call each.
-    const parts = await this.repo.turnsAndReports(interviews.map((i) => i.id));
     const owners = new Map(accounts.map((a) => [a.id, a]));
     return interviews.map((i) => ({
       interview: this.settle(i), owner: ownerOf(owners, i.ownerId), rating: ratings.get(i.id) ?? null, costUsd: costs.get(i.id) ?? null,
-      metrics: teamMetrics(parts.get(i.id)?.reports ?? []),
     }));
   }
 

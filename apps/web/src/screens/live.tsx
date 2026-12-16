@@ -37,6 +37,8 @@ export function Live(props: { id: string }) {
   const [showLive, setShowLive] = useAid('transcript');
   const [showTimer, setShowTimer] = useAid('timer');
   const [showCues, setShowCues] = useAid('cues');
+  // Asked for at the setup: the button to bring the count back must outlive hiding it.
+  const [cuesOffered] = useState(showCues);
   const [hintsOn] = useAid('hints');
   // Chosen on the setup screen, and kept for the whole interview.
   const [canSkip] = useAid('skip');
@@ -50,7 +52,7 @@ export function Live(props: { id: string }) {
       const oneWay = interview.format === 'one_way';
       const c = new InterviewController(interview, turn, answered, {
         config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
-        cues: aidOn('cues'),
+        cues: aidOn('cues'), hints: aidOn('hints'),
       });
       ctlRef.current = c;
       c.subscribe(setState);
@@ -202,7 +204,7 @@ export function Live(props: { id: string }) {
           <div class="transcript-box">
             <div class="transcript-head">
               <span class="small muted">Live transcript {s.liveAvailable ? '(preview)' : ''}</span>
-              {s.liveAvailable && aidOn('cues') && (
+              {s.liveAvailable && cuesOffered && (
                 <button class="btn-link small" onClick={() => {
                   setShowCues(!showCues);
                   api.event(s.interview.id, showCues ? 'cues_hidden' : 'cues_shown', s.turn.id);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanTerms, type AudioInput } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
-import { buildStrategies, DeepgramStt, DeepgramTts, MockStt } from '../src/index.ts';
+import { buildStrategies, DeepgramStt, DeepgramTts, MockStt, WhisperStt } from '../src/index.ts';
 
 const audio: AudioInput = { bytes: new Uint8Array([1]), mime: 'audio/webm', keyterms: ['rebbetzin', 'bris milah'] };
 const heard = () => new Response(JSON.stringify({ metadata: { duration: 60 }, results: { channels: [{ alternatives: [{ transcript: 'hello', words: [] }] }] } }));
@@ -93,6 +93,20 @@ describe('Deepgram', () => {
     const stt = new DeepgramStt({ apiKey: 'k', fetch: async (u) => { urls.push(String(u)); return urls.length === 1 ? new Response('bad', { status: 400 }) : heard(); } });
     expect((await stt.transcribe(audio)).transcript).toBe('hello');
     expect(urls[1]).not.toContain('keyterm');
+  });
+
+  it('asks for filler words on every request, the retry included', async () => {
+    const urls: string[] = [];
+    const stt = new DeepgramStt({ apiKey: 'k', fetch: async (u) => { urls.push(String(u)); return urls.length === 1 ? new Response('bad', { status: 400 }) : heard(); } });
+    await stt.transcribe(audio);
+    expect(urls).toHaveLength(2);
+    for (const u of urls) expect(new URL(u).searchParams.get('filler_words')).toBe('true');
+    expect(stt.keepsFillers).toBe(true);
+  });
+
+  it('claims to keep fillers only where the model can', () => {
+    expect(new DeepgramStt({ apiKey: 'k', model: 'whisper-large' }).keepsFillers).toBe(false);
+    expect(new WhisperStt({ apiKey: 'k' }).keepsFillers).toBe(false);
   });
 
   it('picks the voice through the model name', async () => {

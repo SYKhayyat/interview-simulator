@@ -53,21 +53,51 @@ describe('hintFor', () => {
 });
 
 describe('rulesDecide (offline)', () => {
-  it('reads a result from a number or an outcome word, and never claims to know the question was answered', () => {
-    const codes = new Map(rulesDecide(turn, 'I cut the build time by 40 percent, so the team shipped on time.').map((r) => [r.id, r]));
-    expect(codes.get('outcome')!.probability).toBeGreaterThan(0.7);
-    expect(codes.get('specific')!.probability).toBeGreaterThan(0.7);
-    expect(codes.get('answered')!.probability).toBeGreaterThan(0.7);
+  const line = (text: string) => hintFor(rulesDecide(text), turn);
+  const codes = (text: string) => new Map(rulesDecide(text).map((r) => [r.id, r]));
+
+  it('never claims to know whether the question was answered, how it ended, or whether it had an example', () => {
+    const got = codes('I cut the build time by 40 percent, so the team shipped on time.');
+    for (const id of ['answered', 'outcome', 'specific']) expect(got.has(id)).toBe(false);
   });
 
-  it('calls a "we" answer a team answer and a short one short', () => {
-    const codes = new Map(rulesDecide(turn, 'We did the work and we sent it over and we waited.').map((r) => [r.id, r]));
-    expect(codes.get('own_part')!.choice).toBe('team');
-    expect(codes.get('length')!.choice).toBe('short');
+  // Each of these once got a line that was not true of it.
+  it('says nothing about a good answer to "why this role?"', () => {
+    expect(line('I have spent the last few years on the support side of a payments company, and the part I kept coming back to was working out why something broke. '
+      + 'This role is that work all day. Your team also writes up what it learns in public, and I would like to be somewhere that does that.')).toBeNull();
   });
 
-  it('answers every question it was given', () => {
-    const ids = rulesDecide(turn, 'Anything at all.').map((r) => r.id);
-    expect(new Set(ids)).toEqual(new Set(HINT_QUESTIONS.map((q) => q.id)));
+  it('does not say a story with an ending had none', () => {
+    expect(line('A client was about to leave us because every invoice was late. I sat with their accounts person for an afternoon and went through the whole chain with them. '
+      + 'It turned out our approvals were waiting on somebody who had left. I moved the approvals to their manager and told the client the same day. They renewed the contract that spring.')).toBeNull();
+  });
+
+  it('does not praise an ending that was not there', () => {
+    expect(line('No one on the project really agreed about what to build, and I tried to get everyone into a room to talk about it. '
+      + 'I wrote a few notes and sent them around for comments. After that people went back to their own work, and honestly nothing much came of it.')).toBeNull();
+  });
+
+  it('calls a "we" answer a team answer, but not one "we" in passing', () => {
+    expect(codes('We did the work and we sent it over and we waited.').get('own_part')!.choice).toBe('team');
+    expect(codes('The plan was late and we knew it.').has('own_part')).toBe(false);
+    expect(codes('I rang them and we agreed a date.').get('own_part')!.choice).toBe('mixed');
+  });
+
+  it('notices sentences that keep starting the same way, and says only that', () => {
+    const text = 'I think that planning matters. I think that people matter more. The rest is detail and it can wait until the team has met. '
+      + 'I think that covers it, though there is always more to say about how a team gets on with its work.';
+    expect(line(text)!.text).toContain('started the same way');
+    expect(line(text.replace('I think that covers it', 'That covers it'))).toBeNull();
+    // The model read the answer, so it may say more.
+    expect(hintFor([yes('ramble', 0.9)], turn, 'some-model')!.text).toContain('wandered');
+  });
+
+  it('calls a short answer short', () => {
+    expect(line('I fixed it and told them.')!.why).toBe('length=short');
+  });
+
+  it('only answers questions that were asked', () => {
+    const known = new Set<string>(HINT_QUESTIONS.map((q) => q.id));
+    for (const r of rulesDecide('I did it. We did it.')) expect(known.has(r.id)).toBe(true);
   });
 });

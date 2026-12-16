@@ -478,6 +478,26 @@ describe('Between answers (the hint)', () => {
     expect(r.hint!.codes.own_part).toBe('team');
   });
 
+  it('works nothing out when the person turned the line off', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'practice' });
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: 'We did the work and we shipped it.', recordingMs: 60_000, hints: false });
+    expect(r.hint).toBeNull();
+  });
+
+  it('drops a line that is not ready rather than keep the next question waiting', async () => {
+    const { sim } = setup();
+    (sim as unknown as { deps: { decider: unknown } }).deps.decider = { id: 'slow', decide: () => new Promise(() => {}) };
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short', mode: 'practice' });
+    const from = Date.now();
+    const r = await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: 'We did the work and we shipped it.', recordingMs: 60_000 });
+    expect(r.hint).toBeNull();
+    expect(r.next).toBeTruthy();
+    expect(Date.now() - from).toBeLessThan(1000);
+  });
+
   it('says nothing in a real interview, where nobody is coaching', async () => {
     const { sim } = setup();
     const a = await user(sim);
@@ -519,6 +539,7 @@ describe('Half time (the answers either side of a check-in)', () => {
     await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: ANSWER, recordingMs: 60_000 });
     await sim.event(a, started.interview.id, { type: 'checkpoint_opened', data: { answered: 1 } });
     await sim.event(a, started.interview.id, { type: 'checkpoint_note', data: { text: 'land the result' } });
+    await sim.event(a, started.interview.id, { type: 'checkpoint_goal', data: { goal: 'shorter' } });
     await finish(sim, a, started.interview.id);
 
     const report = await sim.report(a, started.interview.id);
@@ -527,6 +548,7 @@ describe('Half time (the answers either side of a check-in)', () => {
     expect(report.halftime!.before.answers).toBe(1);
     expect(report.halftime!.after.answers).toBeGreaterThan(0);
     expect(report.halftime!.note).toBe('land the result');
+    expect(report.halftime!.goal!.id).toBe('shorter');
   });
 
   it('has no half time without a check-in', async () => {

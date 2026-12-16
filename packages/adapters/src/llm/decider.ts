@@ -11,8 +11,8 @@ import type { FetchLike } from './http.ts';
 /** Answers from the words alone. Always available, and what the tests run on. */
 export class RuleDecider implements DeciderStrategy {
   readonly id = 'rules';
-  async decide({ turn, transcript }: DecideInput): Promise<DecideResult[]> {
-    return rulesDecide(turn, transcript);
+  async decide({ transcript }: DecideInput): Promise<DecideResult[]> {
+    return rulesDecide(transcript);
   }
 }
 

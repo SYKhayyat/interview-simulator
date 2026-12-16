@@ -313,6 +313,7 @@ export function createApp(d: AppDeps) {
       turnId: String(form.get('turnId') ?? ''), audio, text: typeof text === 'string' ? text : undefined,
       recordingMs: Number.isFinite(recordingMs) && recordingMs > 0 ? recordingMs : null,
       timedOut: form.get('timedOut') === 'true',
+      hints: form.get('hints') !== 'false',
       pitch: typeof pitch === 'string' && pitch ? parseJson(pitch) : undefined,
       lostAudio: typeof lostAudio === 'string' && lostAudio ? parseJson(lostAudio) : undefined,
     });

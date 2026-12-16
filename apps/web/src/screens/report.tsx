@@ -146,9 +146,9 @@ export function ReportScreen(props: { id: string }) {
             {owner && <a href="#next">Practice again</a>}
           </nav>
 
-          <AggregatePanel answers={report.answers} />
-          {report.halftime && <HalfTimeCard h={report.halftime} />}
-          <AnswerSeries answers={report.answers} labels={labels} />
+          <AggregatePanel answers={report.answers} own={owner} />
+          {report.halftime && <HalfTimeCard h={report.halftime} keepsFillers={me.config.sttKeepsFillers} />}
+          <AnswerSeries answers={report.answers} labels={labels} keepsFillers={me.config.sttKeepsFillers} />
 
           {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
 
