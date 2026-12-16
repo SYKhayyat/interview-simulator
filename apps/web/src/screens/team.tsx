@@ -5,6 +5,7 @@ import { api, ApiError, summarizeTeam, type TeamRow } from '../api.ts';
 import { ErrorBox, Link, Loading, Tile } from '../components.tsx';
 import { dateTime, STATUS_LABEL, usd } from '../lib/format.ts';
 import { byInterview, FeedbackCell, useUserFeedback } from './talk-back-feedback.tsx';
+import { CohortChart } from './team-cohort.tsx';
 
 type Filter = 'all' | InterviewStatus | 'deleted';
 
@@ -47,6 +48,8 @@ export function Team() {
         <Tile label="Avg. AI cost / interview" value={usd(sum.averageCostUsd)}
           sub={sum.costed ? `over ${sum.costed} interview${sum.costed === 1 ? '' : 's'}` : undefined} />
       </div>
+
+      <CohortChart rows={rows} />
 
       <div class="filters">
         <input type="search" placeholder="Search name, email, role" value={q} aria-label="Search"

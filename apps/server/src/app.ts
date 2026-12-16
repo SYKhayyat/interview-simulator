@@ -319,6 +319,13 @@ export function createApp(d: AppDeps) {
     return c.json(r);
   });
   api.post('/interviews/:id/end', async (c) => c.json({ interview: await d.sim.end(me(c), c.req.param('id')) }));
+  // The voice warm-up: a pitch track in, the one figure that becomes the person's
+  // baseline out. Nothing else is stored, and the recording is never uploaded.
+  api.post('/warmup', async (c) => {
+    const body = await jsonBody<{ pitch?: unknown }>(c);
+    const warmup = await d.sim.saveWarmup(me(c), body);
+    return c.json({ warmup });
+  });
   api.post('/interviews/:id/events', async (c) => {
     const body = await jsonBody<{ type: string; turnId?: string; data?: Record<string, unknown> }>(c);
     await d.sim.event(me(c), c.req.param('id'), body);

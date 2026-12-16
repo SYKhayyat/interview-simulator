@@ -12,6 +12,7 @@
 // the recording, so neither the wait nor the repeated question is in the answer.
 import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
 import { Fillers } from '../lib/fillers.ts';
+import { liveCues, type LiveCues } from '../lib/cues.ts';
 import { duration } from '../lib/format.ts';
 import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
 import { FILLER_TEXT, fillerFor, fillerForLongWait, type FillerKind } from '@isim/core';
@@ -50,6 +51,8 @@ export interface InterviewState {
   reply: string | null;
   /** The report so far is open, and the interview is paused behind it (practice mode). */
   checkingIn: boolean;
+  /** Filler words and length heard so far, when the live cue aid is on. Null when it is off. */
+  cues: LiveCues | null;
   /**
    * Whether it is the interviewer's turn to be heard: the question being asked (from
    * the moment its sound is requested), or the one being read again. The sound wave is this and nothing else — the mic
@@ -88,6 +91,8 @@ export interface ControllerDeps {
   resumed?: boolean;
   /** Practice mode writes each question on screen, unless this is false. */
   questionText?: boolean;
+  /** The live filler/length cue is on (practice mode; off by default). */
+  cues?: boolean;
 }
 
 export class InterviewController {
@@ -119,9 +124,12 @@ export class InterviewController {
       phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
       paused: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
-      checkingIn: false, voicePlaying: false,
+      checkingIn: false, cues: null, voicePlaying: false,
     };
-    this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
+    this.live = new LiveTranscript(
+      (text) => this.set({ live: text, ...(deps.cues ? { cues: liveCues(text) } : {}) }),
+      () => this.set({ liveAvailable: false, liveFailed: true }),
+    );
     this.fillers.preload(deps.config.serverTts);
   }
 
@@ -327,7 +335,7 @@ export class InterviewController {
     // Firefox has no speech recognition at all: say so, as when it has it and it fails.
     const liveFailed = this.practice && this.deps.liveTranscript && !liveOn;
     this.set({
-      phase: 'listening', liveAvailable: liveOn, liveFailed, live: '',
+      phase: 'listening', liveAvailable: liveOn, liveFailed, live: '', cues: null,
       oneWay: this.oneWay ? { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: ONE_WAY.answerMs } : null,
     });
     this.event('recording_started');

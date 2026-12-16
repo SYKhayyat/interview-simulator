@@ -465,6 +465,56 @@ describe('History trends (idea 14)', () => {
   });
 });
 
+describe('Voice warm-up (the person\'s own baseline)', () => {
+  /** A track of four rising phrases with a breath between them, like a read-aloud. */
+  const warmupTrack = Array.from({ length: 400 }, (_, i) => (Math.floor(i / 50) % 2 === 0 ? 130 + (i % 50) * 2 : 0));
+
+  it('keeps one figure with the account, and no recording', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const w = await sim.saveWarmup(a, { pitch: { stepMs: 20, hz: warmupTrack } });
+    expect(w).toBeTruthy();
+    expect(w!.pitchRangeST).toBeGreaterThan(1);
+    expect(w!.at).toBeTruthy();
+    const stored = await repo.getAccount(a.id);
+    expect(stored!.warmup!.pitchRangeST).toBe(w!.pitchRangeST);
+  });
+
+  it('says nothing, and stores nothing, when there is no voice to measure', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    expect(await sim.saveWarmup(a, {})).toBeNull();
+    expect(await sim.saveWarmup(a, { pitch: { stepMs: 20, hz: [0, 0, 0] } })).toBeNull();
+    expect((await repo.getAccount(a.id))!.warmup).toBeUndefined();
+  });
+});
+
+describe('Half time (the answers either side of a check-in)', () => {
+  it('splits the report at the check-in and keeps the note', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const started = await sim.start(a, { targetRole: 'Software intern', length: 'short' });
+    await sim.answer(a, started.interview.id, { turnId: started.turn.id, text: ANSWER, recordingMs: 60_000 });
+    await sim.event(a, started.interview.id, { type: 'checkpoint_opened', data: { answered: 1 } });
+    await sim.event(a, started.interview.id, { type: 'checkpoint_note', data: { text: 'land the result' } });
+    await finish(sim, a, started.interview.id);
+
+    const report = await sim.report(a, started.interview.id);
+    expect(report.halftime).toBeTruthy();
+    expect(report.halftime!.splitAt).toBe(1);
+    expect(report.halftime!.before.answers).toBe(1);
+    expect(report.halftime!.after.answers).toBeGreaterThan(0);
+    expect(report.halftime!.note).toBe('land the result');
+  });
+
+  it('has no half time without a check-in', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const { interview } = await runInterview(sim, a);
+    expect((await sim.report(a, interview.id)).halftime).toBeUndefined();
+  });
+});
+
 describe('Check-in (the report so far, mid-interview)', () => {
   /** A practice interview with one answer in it: the state a check-in is offered in. */
   async function oneAnswer(sim: ReturnType<typeof setup>['sim'], a: Account, mode: 'practice' | 'interview' = 'practice') {

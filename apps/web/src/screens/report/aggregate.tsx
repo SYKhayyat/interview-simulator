@@ -3,10 +3,14 @@ import type { AnswerFeedback } from '@isim/core';
 import { aggregate, pitchWords } from '@isim/core';
 import { Tile } from '../../components.tsx';
 import { duration, seconds } from '../../lib/format.ts';
+import { useSession } from '../../session.ts';
 import { Signal, StarRow } from './parts.tsx';
 
 export function AggregatePanel(props: { answers: AnswerFeedback[] }) {
   const a = aggregate(props.answers);
+  // The person's own warm-up, when they recorded one: a fairer line to measure a
+  // voice against than a stranger's. Never a target to beat.
+  const warmup = useSession().me.account.warmup ?? null;
   if (a.answers === 0) return null;
   const flag = (k: string) => (a.flagged[k] ?? 0) > 0;
   return (
@@ -18,7 +22,10 @@ export function AggregatePanel(props: { answers: AnswerFeedback[] }) {
         {a.medianWpm != null && <Tile label="Pace" flagged={flag('tooFast') || flag('tooSlow')} value={`${a.medianWpm} wpm`} sub={a.wpmRange ? `${a.wpmRange[0]}–${a.wpmRange[1]} across answers` : undefined} />}
         {a.medianTimeToStartMs != null && <Tile label="Time to start" flagged={flag('slowStart')} value={seconds(a.medianTimeToStartMs)} sub="before your first word" />}
         <Tile label="Pauses" flagged={flag('longPause')} value={a.pauses} sub={a.longestPauseMs ? `longest ${Math.round(a.longestPauseMs / 1000)} s` : 'none over 2 s'} />
-        {a.pitchRangeST != null && <Tile label="Voice variety" flagged={a.pitchRangeST < 2} value={pitchWords(a.pitchRangeST)} sub="how much your voice rose and fell" />}
+        {a.pitchRangeST != null && (
+          <Tile label="Voice variety" flagged={a.pitchRangeST < 2} value={pitchWords(a.pitchRangeST)}
+            sub={warmup ? `your warm-up was ${warmup.pitchRangeST} semitones` : 'how much your voice rose and fell'} />
+        )}
       </div>
       {a.star && <StarRow star={a.star} label="Answer structure across the interview" />}
       {a.delivery.length > 0 && (

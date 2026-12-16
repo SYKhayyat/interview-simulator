@@ -3,7 +3,7 @@
 // Interview mode has none of them, so it has nothing to choose.
 import type { InterviewMode } from '@isim/core';
 
-export type PracticeAid = 'warmup' | 'question' | 'skip' | 'pause' | 'timer' | 'transcript';
+export type PracticeAid = 'warmup' | 'question' | 'skip' | 'pause' | 'timer' | 'transcript' | 'cues';
 
 export const PRACTICE_AIDS: { id: PracticeAid; label: string }[] = [
   { id: 'warmup', label: '30-second warm-up before the first question' },
@@ -12,13 +12,23 @@ export const PRACTICE_AIDS: { id: PracticeAid; label: string }[] = [
   { id: 'pause', label: 'Let me pause my answer' },
   { id: 'timer', label: 'Show a timer' },
   { id: 'transcript', label: 'Show my words as I speak' },
+  // Off unless it is asked for: counting your own "um"s while you talk is a help to some and a distraction to others.
+  { id: 'cues', label: 'Show a running count of filler words and length' },
 ];
 
-const key = (aid: PracticeAid) => `isim.${aid}`;
+/** Off until it is switched on: a live cue is one more thing to think about while speaking. */
+export const AID_OFF_BY_DEFAULT: readonly PracticeAid[] = ['cues'];
 
-/** On unless it was turned off in this browser. */
+const key = (aid: PracticeAid) => `isim.${aid}`;
+const offByDefault = (aid: PracticeAid): boolean => AID_OFF_BY_DEFAULT.includes(aid);
+
+/** On unless it was turned off in this browser, and off for the ones that start off. */
 export function aidOn(aid: PracticeAid): boolean {
-  try { return localStorage.getItem(key(aid)) !== 'off'; } catch { return true; }
+  try {
+    const stored = localStorage.getItem(key(aid));
+    if (stored !== null) return stored === 'on';
+  } catch { /* a private window forgets, so the default stands */ }
+  return !offByDefault(aid);
 }
 
 export function setAid(aid: PracticeAid, on: boolean): void {

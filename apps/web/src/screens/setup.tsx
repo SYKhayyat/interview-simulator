@@ -334,6 +334,12 @@ export function Setup() {
               <>
                 <button class="btn" onClick={checkMic} disabled={!sup.record}>Test my microphone</button>
                 <span class="muted small">Takes 5 seconds. Your browser will ask for permission.</span>
+                <Link to="/warmup" class="btn-link small">Warm up my voice</Link>
+                <span class="muted small">
+                  {me.account.warmup
+                    ? `Your baseline is ${me.account.warmup.pitchRangeST} semitones, measured at your last warm-up.`
+                    : 'Fifteen seconds of reading, measured once: reports then compare you with yourself.'}
+                </span>
               </>
             )}
             {mic.kind === 'asking' && <span><Spinner /> Waiting for permission… allow the microphone in your browser's prompt.</span>}

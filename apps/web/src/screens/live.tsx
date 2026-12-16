@@ -6,9 +6,13 @@ import { InterviewController, type InterviewState } from '../interview/controlle
 import { OneWayPanel } from '../interview/one-way.tsx';
 import { formatLabel } from '@isim/core/formats';
 import { duration } from '../lib/format.ts';
+import { cueText } from '../lib/cues.ts';
 import { aidOn, mobile, setAid, type PracticeAid } from '../lib/practice-aids.ts';
 import { navigate } from '../router.ts';
 import { useSession } from '../session.ts';
+
+/** Past this many words the live cue adds a count, so a long answer is visible while it happens. */
+const CUE_WORDS = 250;
 
 // Browsers only allow speech after a click on the page. An interview started
 // by the Start button has that; one reopened by address shows a Resume button.
@@ -32,6 +36,7 @@ export function Live(props: { id: string }) {
   const [needsResume, setNeedsResume] = useState(false);
   const [showLive, setShowLive] = useAid('transcript');
   const [showTimer, setShowTimer] = useAid('timer');
+  const [showCues, setShowCues] = useAid('cues');
   // Chosen on the setup screen, and kept for the whole interview.
   const [canSkip] = useAid('skip');
   const [canPause] = useAid('pause');
@@ -44,6 +49,7 @@ export function Live(props: { id: string }) {
       const oneWay = interview.format === 'one_way';
       const c = new InterviewController(interview, turn, answered, {
         config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
+        cues: aidOn('cues'),
       });
       ctlRef.current = c;
       c.subscribe(setState);
@@ -103,6 +109,7 @@ export function Live(props: { id: string }) {
   // A check-in is a practice aid, and only worth opening once an answer is in and
   // the interview is in a moment that can be held still.
   const canCheckIn = practice && !oneWay && s.answered > 0 && !s.reply && (s.phase === 'listening' || s.phase === 'speaking');
+  const cue = cueText(s.cues, CUE_WORDS);
   const speaker = s.phase === 'speaking' || s.repeating ? 'Interviewer is speaking'
     : s.phase === 'thinking' ? 'Your thinking time'
       : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Your turn — ask your questions out loud' : 'Your turn — answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
@@ -194,6 +201,12 @@ export function Live(props: { id: string }) {
           <div class="transcript-box">
             <div class="transcript-head">
               <span class="small muted">Live transcript {s.liveAvailable ? '(preview)' : ''}</span>
+              {s.liveAvailable && aidOn('cues') && (
+                <button class="btn-link small" onClick={() => {
+                  setShowCues(!showCues);
+                  api.event(s.interview.id, showCues ? 'cues_hidden' : 'cues_shown', s.turn.id);
+                }}>{showCues ? 'Hide cues' : 'Show cues'}</button>
+              )}
               {s.liveAvailable && (
                 <button class="btn-link small" onClick={() => {
                   setShowLive(!showLive);
@@ -205,6 +218,11 @@ export function Live(props: { id: string }) {
               ? showLive && <p class="transcript">{s.live || <span class="muted">{s.paused ? 'Paused.' : 'Listening… take your time. Silences are fine.'}</span>}</p>
               : <p class="muted small">{s.liveFailed ? "This browser can't show a live transcript (Chrome or Edge can). " : ''}Recording. Your answer is transcribed when you press {closing ? 'Done asking' : 'Done answering'}. Pauses are fine.</p>}
           </div>
+        )}
+
+        {/* A count of what the words already say. Off unless it was asked for, and never a score. */}
+        {cue && showCues && s.phase === 'listening' && !s.paused && (
+          <p class="cue-line small" role="status" aria-live="off">{cue}</p>
         )}
 
         {s.paused && <div class="alert" role="status">Paused. Nothing is being recorded and the clock has stopped. Press Resume answer when you're ready.</div>}

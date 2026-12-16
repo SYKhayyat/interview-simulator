@@ -12,10 +12,23 @@ export interface Account {
   subject: string;
   createdAt: string;
   noticeAcceptedAt: string | null;
+  /** The voice warm-up last recorded: the person's own baseline to measure against. */
+  warmup?: VoiceWarmup | null;
   /** Dev mode settings of the current session; never stored on the account. */
   dev?: DevSettings | null;
   /** Listed in ADMIN_EMAILS: may use the eval screen. Set per request; never stored. */
   admin?: boolean;
+}
+
+/**
+ * A short read-aloud, measured before an interview so a report can compare the
+ * person with themselves instead of with a stranger's idea of a good voice.
+ * Only the one number is kept: the warm-up recording itself is never stored.
+ */
+export interface VoiceWarmup {
+  /** The typical phrase's pitch movement, in semitones; under about 2 sounds flat. */
+  pitchRangeST: number;
+  at: string;
 }
 
 /** Dev mode: testing switches for the session that typed the dev password. */
@@ -379,7 +392,23 @@ export interface Report {
   confidence?: { level: 'low' | 'medium' | 'high'; reason: string } | null;
   /** What came of each skill the job posting asked for; absent when no posting was given. */
   skills?: SkillResult[] | null;
+  /** The answers either side of the check-in the candidate stopped at, when they stopped at one. */
+  halftime?: Halftime | null;
   error: string | null;
+}
+
+/**
+ * The interview split at a mid-interview check-in: the habits before it and
+ * after it, from the same measures. Absent when nobody checked in, or when the
+ * check-in came at either end where one side would be empty.
+ */
+export interface Halftime {
+  /** How many answers had been given at the check-in. */
+  splitAt: number;
+  before: InterviewAggregate;
+  after: InterviewAggregate;
+  /** What the candidate wrote they would work on, when they wrote anything. */
+  note: string | null;
 }
 
 /**

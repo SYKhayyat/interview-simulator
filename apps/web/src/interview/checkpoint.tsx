@@ -22,7 +22,18 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
   const { me } = useSession();
   const [load, setLoad] = useState<Load>({ kind: 'loading', since: Date.now(), progress: { phase: 'reading', chars: 0 } });
   const [attempt, setAttempt] = useState(0);
+  const [note, setNote] = useState('');
+  const [noteSaved, setNoteSaved] = useState(false);
   const [, tick] = useState(0);
+
+  // The note is the one thing the candidate can tell the report that the measures
+  // cannot: what they meant to fix. It is a timeline event, so it needs no schema.
+  const saveNote = () => {
+    const text = note.trim().slice(0, 240);
+    if (!text) return;
+    api.event(props.interview.id, 'checkpoint_note', null, { text });
+    setNoteSaved(true);
+  };
 
   useEffect(() => {
     let gone = false;
@@ -61,6 +72,20 @@ export function CheckpointPanel(props: { interview: Interview; onClose: () => vo
           </div>
           <button class="btn btn-primary" onClick={props.onClose}>Back to the interview</button>
         </header>
+
+        <div class="card checkpoint-note">
+          <label class="field-label" for="checkpoint-note">One thing to work on in the next answers (optional)</label>
+          {noteSaved
+            ? <p class="small muted">Saved. Your report will set it beside the measures from before this check-in.</p>
+            : (
+              <>
+                <textarea id="checkpoint-note" rows={2} maxLength={240} value={note}
+                  placeholder="e.g. land the result before I stop"
+                  onInput={(e) => setNote((e.currentTarget as HTMLTextAreaElement).value)} />
+                <button class="btn btn-sm" disabled={!note.trim()} onClick={saveNote}>Save it for the report</button>
+              </>
+            )}
+        </div>
 
         {load.kind === 'loading' && <Generating since={load.since} progress={load.progress} />}
         {load.kind === 'error' && (

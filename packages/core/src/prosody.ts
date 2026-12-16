@@ -173,6 +173,36 @@ export function unpackPitch(p: PitchTrack): PitchFrame[] {
   return p.hz.map((hz, i) => ({ ms: i * p.stepMs, hz: hz > 0 ? hz : null }));
 }
 
+/**
+ * The typical phrase's pitch movement from a pitch track alone, with no
+ * transcript: runs of voiced sound, split where the voice stops for a moment.
+ * The voice warm-up is recorded but never transcribed, and this is what it can
+ * still say about the voice — the same middle-80% figure an answer gets.
+ */
+export function pitchRangeOfTrack(pitch: PitchTrack | null | undefined): number | null {
+  if (!pitch?.hz.length) return null;
+  const frames = unpackPitch(pitch);
+  const voiced = frames.filter((f): f is PitchFrame & { hz: number } => f.hz !== null);
+  if (voiced.length < 50) return null;
+  const medianHz = median(voiced.map((f) => f.hz));
+  // A phrase ends at a gap in the voice long enough to be a breath.
+  const runs: (PitchFrame & { hz: number })[][] = [];
+  let run: (PitchFrame & { hz: number })[] = [];
+  let lastMs = -Infinity;
+  for (const f of voiced) {
+    if (run.length && f.ms - lastMs > 300) { runs.push(run); run = []; }
+    run.push(f);
+    lastMs = f.ms;
+  }
+  if (run.length) runs.push(run);
+  const ranges = runs.flatMap((r) => {
+    const st = r.map((f) => 12 * Math.log2(f.hz / medianHz)).filter((v) => Math.abs(v) <= 12).sort((a, b) => a - b);
+    // Fewer frames than this is one held sound, not a phrase.
+    return st.length >= 20 ? [percentile(st, 0.9) - percentile(st, 0.1)] : [];
+  });
+  return ranges.length ? Math.round(median(ranges) * 10) / 10 : null;
+}
+
 /** The prosody summary of one answer, or null without a pitch track or words. */
 export function prosodyOf(pitch: PitchTrack | null | undefined, words: Word[]): ProsodySummary | null {
   if (!pitch?.hz.length || words.length === 0) return null;

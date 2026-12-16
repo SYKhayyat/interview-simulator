@@ -1,7 +1,7 @@
 // Model layer: the only place that talks to the server. Every screen goes
 // through these functions, so the HTTP shape lives in one file.
 import type {
-  Account, AiCall, Checkpoint, CompetencyExtraction, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn,
+  Account, AiCall, Checkpoint, CompetencyExtraction, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, InterviewMode, QuestionType, Report, Trace, TraceEvent, TrendPoint, Turn, VoiceWarmup,
 } from '@isim/core';
 
 import type { DrillComparison } from '@isim/core/drill';
@@ -15,6 +15,7 @@ export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
 export type { Account, AiCall, Checkpoint, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
+export type { VoiceWarmup } from '@isim/core';
 export type { ShareListing };
 export type { QuestionTheme, QuestionType, ThemePoint, ThemeTrend } from '@isim/core';
 
@@ -121,6 +122,12 @@ export const api = {
    * instead. `drillOf` asks one earlier question again (docs/plan/3-drill.md),
    * and `format` picks the one-way format (docs/plan/8-formats.md).
    */
+  /**
+   * Keeps a voice warm-up's single figure as this account's baseline. The pitch
+   * track is worked out in the browser from a short recording that is never
+   * uploaded: only the figure is sent, and only the figure is kept.
+   */
+  saveWarmup: (pitch: unknown) => request<{ warmup: VoiceWarmup | null }>('POST', '/api/warmup', { pitch }),
   start: (opts: { targetRole: string; mode: InterviewMode; questions: number; drillOf?: { interviewId: string; turnId: string }; format?: InterviewFormat; mix?: QuestionType[]; competencies?: string[]; roleTitle?: string | null }) =>
     request<{ interview: Interview; turn: Turn; cap: CapStatus } | { dev: DevSettings }>('POST', '/api/interviews', opts),
   /** The skills and job title in a pasted posting; an empty list when it could not be read. */

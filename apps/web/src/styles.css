@@ -650,3 +650,74 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .card { box-shadow: none; border: 1px solid #bbb; }
   .fixes li, .tip, blockquote { break-inside: avoid; }
 }
+
+/* ---- Half time (the check-in split) ---- */
+.halftime-table { width: 100%; border-collapse: collapse; font-size: .95rem; margin-top: .6rem; }
+.halftime-table th, .halftime-table td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
+.halftime-table thead th { font-size: .8rem; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; }
+.halftime-table tbody th { font-weight: 550; }
+.halftime-table tr:last-child th, .halftime-table tr:last-child td { border-bottom: 0; }
+.halftime-better { color: #166534; font-weight: 650; }
+.halftime-worse { color: var(--red); font-weight: 650; }
+.halftime-same { color: var(--ink-2); }
+.halftime-note { background: var(--blue-xl); border-left: 3px solid var(--blue); border-radius: 0 8px 8px 0; padding: .5rem .8rem; margin: .5rem 0; }
+
+/* ---- Hearing a moment in your own answer ---- */
+.filler-mark {
+  font: inherit; background: #fef3c7; border: 1px dotted #d97706; border-radius: 4px;
+  padding: 0 .15rem; cursor: pointer; color: inherit;
+}
+.filler-mark:hover { background: #fde68a; }
+.filler-hear { display: flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; grid-column: 1 / -1; }
+.filler-hear .btn-link { margin: 0; }
+
+/* ---- The live cue while answering ---- */
+.cue-line {
+  margin: .25rem 0 0; padding: .25rem .6rem; display: inline-block;
+  background: var(--blue-xl); color: var(--blue-d); border-radius: 999px; font-variant-numeric: tabular-nums;
+}
+
+/* ---- Check-in note ---- */
+.checkpoint-note textarea { width: 100%; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.checkpoint-note label { font-weight: 650; }
+.checkpoint-note .btn { margin-top: .5rem; }
+
+/* ---- Voice warm-up ---- */
+.warmup-passage {
+  font-size: 1.15rem; line-height: 1.6; padding: .9rem 1.1rem;
+  background: var(--blue-xl); border-radius: 12px; border-left: 3px solid var(--blue);
+}
+.warmup-clock { margin: .5rem 0; }
+.warmup-left { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---- Watch it back ---- */
+.watch-stage { display: grid; gap: .75rem; }
+.watch-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.watch-transcript { font-size: 1.1rem; line-height: 1.65; min-height: 4.5rem; margin: 0; }
+.watch-word { transition: opacity .2s; }
+.watch-next { color: var(--ink-2); opacity: .35; }
+.watch-markers { display: flex; flex-wrap: wrap; gap: .3rem; min-height: 1.6rem; }
+.watch-chip { animation: chip-in .18s ease-out; }
+.watch-silence { background: #e2e8f0; color: var(--ink-2); border-color: #cbd5e1; }
+@keyframes chip-in { from { transform: translateY(3px); opacity: 0; } to { transform: none; opacity: 1; } }
+.watch-controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.watch-scrub { display: grid; gap: .1rem; flex: 1 1 12rem; }
+.watch-scrub input { width: 100%; }
+.inline-check { display: inline-flex; gap: .35rem; align-items: center; }
+.watch-feedback { background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; display: grid; gap: .4rem; justify-items: start; }
+.watch-feedback p { margin: 0; }
+.watch-score { font-size: 1.05rem; }
+.watch-halfway { background: var(--blue-xl); border-color: #bfdbfe; }
+
+/* ---- Drill chart: the same rows as two points ---- */
+.drill-chart { display: flex; flex-wrap: wrap; gap: 1.2rem; margin: .8rem 0; }
+.drill-chart figure { margin: 0; display: grid; gap: .1rem; min-width: 160px; }
+.drill-chart figcaption { font-size: .8rem; color: var(--ink-2); }
+.drill-chart svg { width: 160px; height: 44px; }
+.drill-chart path { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.drill-chart circle { fill: #fff; stroke: var(--blue); stroke-width: 2; }
+.drill-better { color: #166534; }
+.drill-worse { color: var(--red); }
+
+/* ---- Cohort chart ---- */
+.cohort .series-grid { margin-top: .5rem; }

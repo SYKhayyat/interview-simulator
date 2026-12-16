@@ -125,3 +125,23 @@ The limit is enforced in the browser; the server enforces the upload size.
   beside the score, fillers, pace and time to start. Drawn as hand-written SVG
   like the rest, with the arithmetic in `apps/web/src/lib/chart.ts` so it can be
   checked without a browser.
+- **The check-in is the divider for a before-and-after** (decided 2026-12-16).
+  The final report compares the answers either side of the first check-in, from
+  the same measures, and it does so whether or not the candidate wrote anything
+  at the check-in: the stop itself is the divider, and asking for a note as well
+  would make the comparison depend on remembering to type. A note, when written,
+  is shown beside the numbers. Both the split and the note come from the
+  interview's own timeline events, so nothing new is stored or migrated, and
+  regenerating a report reads the same split.
+- **The voice warm-up is a baseline, not a target** (decided 2026-12-16). A
+  fifteen-second read-aloud is measured for pitch movement and that one figure is
+  kept on the account; the recording is decoded in the page and never uploaded.
+  Reports then compare voice variety with the person's own warm-up. Only the
+  figure is stored (migration `0011`), because a baseline to measure against is
+  the whole use of it, and a recording would need retention rules of its own.
+- **A decision record, not a decider** (considered 2026-12-16). An LLM layer that
+  picks the next question or re-ranks the fixes was considered and not added: the
+  question plan is deterministic and frozen by tests, and a paid call per turn
+  would make an interview harder to reproduce. What the app decides is already
+  recorded where it is judged (the trace and the grades); saying why in words
+  belongs there if it is added at all.

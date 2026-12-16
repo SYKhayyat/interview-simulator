@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeProsody, trackPitch } from '../src/index.ts';
+import { analyzeProsody, pitchRangeOfTrack, trackPitch } from '../src/index.ts';
 
 const RATE = 8000;
 /** A tone whose pitch can change over time. */
@@ -37,5 +37,23 @@ describe('pitch', () => {
 
   it('says nothing without word timings', () => {
     expect(analyzeProsody(trackPitch(tone(2, () => 120), RATE), [])).toBeNull();
+  });
+});
+
+describe('pitch range without a transcript (the voice warm-up)', () => {
+  const track = (hz: (i: number) => number, frames = 200) => ({ stepMs: 20, hz: Array.from({ length: frames }, (_, i) => Math.round(hz(i))) });
+
+  it('reads a flat voice as flat and a moving one as moving', () => {
+    const flat = pitchRangeOfTrack(track(() => 150))!;
+    expect(flat).toBeLessThan(1.5);
+    // Four phrases of a rising and falling tone, with a breath between them.
+    const moving = pitchRangeOfTrack(track((i) => (Math.floor(i / 40) % 2 === 0 ? 120 + (i % 40) * 2 : 0)))!;
+    expect(moving).toBeGreaterThan(flat);
+  });
+
+  it('says nothing without enough voice', () => {
+    expect(pitchRangeOfTrack(track(() => 0))).toBeNull();
+    expect(pitchRangeOfTrack({ stepMs: 20, hz: [150, 0, 0, 160] })).toBeNull();
+    expect(pitchRangeOfTrack(null)).toBeNull();
   });
 });
