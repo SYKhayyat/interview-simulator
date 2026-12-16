@@ -48,7 +48,7 @@ export function oneWayClock(anchorMs: number, nowMs: number): OneWayClock {
   return { phase: 'over', thinkingLeftMs: 0, recordingLeftMs: 0 };
 }
 
-export const formatLabel = (f: InterviewFormat) => (f === 'one_way' ? 'One-way video style' : 'Standard');
+export const formatLabel = (f: InterviewFormat) => (f === 'one_way' ? 'One-way interview' : 'Standard');
 
 /**
  * What to know before talking to a camera. Shown on the setup screen when the

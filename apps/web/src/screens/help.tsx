@@ -24,7 +24,7 @@ export function Help() {
       </table>
 
       <h2>The scores</h2>
-      <p>Each answer gets a score out of 5: <strong>Strong</strong> is 4 or more, <strong>Almost there</strong> is 2.5 up to 4, and <strong>Needs work</strong> is below that. The overall score is the average of your answers.</p>
+      <p>Each answer gets a score out of 5: <strong>Strong</strong> is 4 or more, <strong>Almost there</strong> is 3.5 up to 4, <strong>Fair</strong> is 2.5 up to 3.5, and <strong>Needs work</strong> is below that. The overall score is the average of your answers.</p>
 
       <h2>The four main measures</h2>
       <table class="table">

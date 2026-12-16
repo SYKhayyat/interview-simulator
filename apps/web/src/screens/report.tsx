@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { rewriteDelta } from '@isim/core';
 import { interviewLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
+import { verdictBand } from '@isim/core/verdict';
 import { api, ApiError, isStaff, type InterviewView, type TalkBackResult } from '../api.ts';
 import { ErrorBox, Link, Loading, Steps } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
@@ -127,10 +128,9 @@ export function ReportScreen(props: { id: string }) {
               {overall !== null && <ScoreRing score={overall} />}
               <div>
                 <h2>How you did</h2>
-                {report.band && (
-                  <p class="band"><strong>{report.band.label}.</strong> <span class="muted">{report.band.reason}</span></p>
-                )}
+                {/* One word for the score, worked out here: a stored band may carry an older scale's word. */}
                 {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
+                <p class="band muted">{verdictBand(report.answers).band.reason}</p>
                 {report.verdict && <p class="verdict-text">{report.verdict}</p>}
                 {report.confidence && <p class="small muted">Confidence: {report.confidence.level}. {report.confidence.reason}</p>}
               </div>

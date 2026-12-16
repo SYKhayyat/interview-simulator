@@ -106,9 +106,14 @@ export function Live(props: { id: string }) {
   // A check-in is a practice aid, and only worth opening once an answer is in and
   // the interview is in a moment that can be held still.
   const canCheckIn = practice && !oneWay && s.answered > 0 && !s.reply && (s.phase === 'listening' || s.phase === 'speaking');
-  const speaker = s.phase === 'speaking' || s.repeating ? 'Interviewer is speaking'
+  // Until the voice can be heard, nobody is speaking yet.
+  const asking = s.phase === 'speaking' || s.repeating;
+  const recording = s.phase === 'listening' && !s.paused && !s.repeating;
+  // Sending a paused answer with next to nothing in it only comes back as "nothing heard".
+  const nothingYet = s.paused && s.elapsedMs < 2000;
+  const speaker = asking ? (s.voicePlaying ? 'Interviewer is speaking' : 'One moment…')
     : s.phase === 'thinking' ? 'Your thinking time'
-      : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Your turn — ask your questions out loud' : 'Your turn — answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
+      : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Recording. Ask your questions out loud' : 'Recording. Answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
 
   if (needsResume) {
     return (
@@ -155,8 +160,8 @@ export function Live(props: { id: string }) {
         )}
       </div>
 
-      <div class="card live-card">
-        <div class={`speaker speaker-${s.repeating ? 'speaking' : s.paused ? 'paused' : s.phase}`} aria-live="polite">
+      <div class={`card live-card ${recording ? 'live-card-rec' : s.paused ? 'live-card-paused' : ''}`}>
+        <div class={`speaker speaker-${asking ? (s.voicePlaying ? 'speaking' : 'waiting') : s.paused ? 'paused' : s.phase}`} aria-live="polite">
           <span class="dot" aria-hidden="true" />
           {speaker}
         </div>
@@ -212,18 +217,18 @@ export function Live(props: { id: string }) {
 
         {practice && hintsOn && <LastAnswerTip hint={s.hint} turnId={s.turn.id} />}
 
-        {s.paused && <div class="alert" role="status">Paused. Nothing is being recorded and the clock has stopped. Press Resume answer when you're ready.</div>}
+        {s.paused && <div class="alert alert-warn" role="status">Paused. Nothing you say is being recorded. Press Resume answer before you go on.</div>}
 
         <div class="live-actions">
           {s.phase === 'listening' && practice && canPause && !oneWay && (
-            <button class="btn btn-lg" onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
+            <button class={`btn btn-lg ${s.paused ? 'btn-primary' : ''}`} onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
           )}
           {s.phase === 'listening' && !practice && (
             <button class="btn btn-lg" disabled={s.repeatUsed} onClick={() => void ctl.repeat()}>
               {s.repeating ? 'Repeating…' : s.repeatUsed ? 'Already repeated' : 'Could you repeat that?'}
             </button>
           )}
-          {s.phase === 'listening' && <button class="btn btn-primary btn-lg" disabled={s.repeating} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>}
+          {s.phase === 'listening' && <button class={`btn btn-lg ${s.paused ? '' : 'btn-primary'}`} disabled={s.repeating || nothingYet} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>}
           {s.phase === 'uploading' && <button class="btn btn-primary btn-lg" disabled><Spinner /> Saving your answer…</button>}
           {s.phase === 'thinking' && <button class="btn btn-primary btn-lg" onClick={() => ctl.startTake()}>I'm ready, start recording</button>}
           {s.phase === 'speaking' && (s.reply

@@ -146,6 +146,8 @@ textarea { resize: vertical; margin-top: .75rem; }
 .option-value { margin-left: auto; text-align: right; color: var(--ink-2); font-size: .92rem; }
 .option-body { padding: 0 1.1rem 1rem; }
 .stepper { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+/* Under the Custom choice, the third of the three columns above it. */
+.length-row > .stepper { grid-column: 3; justify-content: center; flex-wrap: nowrap; gap: .5rem; }
 .stepper .btn { width: 44px; padding: 0; font-size: 1.25rem; }
 .stepper output { min-width: 2ch; text-align: center; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
@@ -251,7 +253,11 @@ textarea { resize: vertical; margin-top: .75rem; }
 .speaker-paused { background: var(--amber-l); color: var(--amber); }
 .speaker .dot { width: 10px; height: 10px; border-radius: 50%; background: #cbd5e1; }
 .speaker-speaking .dot { background: var(--blue); animation: pulse 1s infinite; }
-.speaker-listening { color: #b91c1c; } .speaker-listening .dot { background: #ef4444; animation: pulse 1.4s infinite; }
+.speaker-listening { color: #b91c1c; } .speaker-listening .dot { width: 16px; height: 16px; background: #dc2626; animation: rec-pulse 1.4s ease-out infinite; }
+/* Recording is the one state nobody may miss: the whole card says it, not only the dot. */
+.live-card-rec { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, .15); }
+.live-card-paused { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .25); }
+@keyframes rec-pulse { 0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, .6); } 70%, 100% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0); } }
 .speaker-paused .dot { background: #f59e0b; }
 .timer-row { display: inline-flex; align-items: center; gap: .75rem; }
 .center-text { text-align: center; }
@@ -279,6 +285,7 @@ textarea { resize: vertical; margin-top: .75rem; }
 .grade-score { font-weight: 500; font-size: .85em; }
 .grade-strong { background: #dcfce7; color: #166534; border-color: #86efac; }
 .grade-almost { background: var(--amber-l); color: var(--amber); border-color: #fde68a; }
+.grade-fair { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
 .grade-work { background: var(--red-l); color: var(--red); border-color: #fecaca; }
 .tip { border-left: 4px solid; border-radius: 0 8px 8px 0; padding: .6rem .9rem; margin: .75rem 0; }
 .tip h3 { font-size: .9rem; margin: 0 0 .2rem; }
@@ -457,7 +464,7 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .ring circle { fill: none; stroke-width: 10; }
 .ring .ring-track { stroke: #eef2f7; }
 .ring .ring-val { stroke-linecap: round; transition: stroke-dashoffset .8s ease; }
-.ring-strong .ring-val { stroke: #22c55e; } .ring-almost .ring-val { stroke: #f59e0b; } .ring-work .ring-val { stroke: #ef4444; }
+.ring-strong .ring-val { stroke: #22c55e; } .ring-almost .ring-val { stroke: #f59e0b; } .ring-fair .ring-val { stroke: #f97316; } .ring-work .ring-val { stroke: #ef4444; }
 .ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
 .ring-text b { font-size: 2rem; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .ring-text span { font-size: .78rem; color: var(--ink-2); font-weight: 600; }

@@ -56,15 +56,27 @@ The limit is enforced in the browser; the server enforces the upload size.
   a question is being spoken or read again, and never while the answer records.
   The page does not meter the microphone, so a wave during listening would be an
   animation about nothing — and it would contradict the line telling people that
-  silences are fine. The wait for the next question is filled by the recorded
-  "Hmm"/"Mm-hmm" clips instead, which are the interviewer's voice too.
+  silences are fine. It starts when the voice can be heard, not when it is asked for.
+- **"Hmm, okay" is only for long waits** (changed 2026-12-16). It used to play after
+  most answers, to cover the wait. The next question is now usually ready within 2 s
+  and its voice starts at once, so a clip would delay it by about a second. It plays
+  only when the wait passes 2.5 s, and the question then follows it directly.
+- **The streamed voice is uncompressed** (2026-12-16). Browsers hold back a fixed
+  number of bytes before playing, and at MP3's 6 KB per second of speech that was most
+  of a question. Measured locally with a stream arriving at three times real time,
+  first sound: Firefox 3.0 s as MP3 and 0.2 s as 48 kHz WAV; Chrome 2.2 s and 0.8 s.
+  The cost is about 100 KB per second of speech.
+- **One word per score** (2026-12-16): 4+ Strong, 3.5+ Almost there, 2.5+ Fair, below
+  that Needs work. The report used to add a second word ("Promising") next to it, and
+  2.7 out of 5 was called both promising and almost there.
 - **Lost audio is caught, not blamed.** The browser marks stretches where the
   microphone sent no sound (most samples exactly zero for 0.4 s or more) and
   sends them with the answer. The candidate is told right away; measures skip
   slow starts and pauses there; the analyzer is told the transcript has gaps.
 - **Length is judged in words, per question.** The analyzer sets the expected
   length for each question in words (clamped to sane bounds), because people
-  speak at different speeds. Under 15 s is always short. Pace is flagged only at
+  speak at different speeds. Under 15 s counts as short
+  only when no such length was set. Pace is flagged only at
   the extremes (over 230 or under 90 words a minute), and the separate "Rushed"
   delivery signal is gone, so one fast answer is not flagged twice.
 - **The interviewer does not cut in on a long answer** (decided 2026-12-15; it was
@@ -75,7 +87,7 @@ The limit is enforced in the browser; the server enforces the upload size.
   nothing is filmed and nobody watches live. The app says so on the setup screen
   rather than leaving it to be discovered.
 - **Setup asks one question about the kind of interview** (decided 2026-12-15):
-  Practice, Interview or One-way video style, instead of a mode and a format,
+  Practice, Interview or One-way interview, instead of a mode and a format,
   because one-way has only one way to run. After that comes the length. The kinds
   of questions and the practice help are closed rows that say what is set now, so
   nobody has to open them, and Start works without touching anything.

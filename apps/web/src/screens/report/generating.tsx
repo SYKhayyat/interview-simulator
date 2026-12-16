@@ -7,7 +7,6 @@ export type GenerationProgress = { phase: string; chars: number };
 const PHASE_LABEL: Record<string, string> = { reading: 'Reading your answers…', analyzing: 'Writing the feedback…', saving: 'Saving…' };
 const phaseLabel = (p?: string) => PHASE_LABEL[p ?? ''] ?? 'Writing your report…';
 
-/** "Almost there · 3 / 5". The words carry the meaning, so color is only an extra. */
 const GEN_STEPS = [['reading', 'Reading answers'], ['analyzing', 'Writing feedback'], ['saving', 'Saving']] as const;
 
 export function Generating(props: { since: number; progress: GenerationProgress | null }) {

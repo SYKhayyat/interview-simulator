@@ -14,8 +14,9 @@ import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../
 import { Fillers } from '../lib/fillers.ts';
 import type { Hint } from '@isim/core';
 import { duration } from '../lib/format.ts';
-import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, Recorder, speak, stopSpeaking } from '../lib/media.ts';
-import { FILLER_TEXT, fillerFor, fillerForLongWait, type FillerKind } from '@isim/core';
+import { decodeRecording, LiveTranscript, lostAudioOf, microphone, MicError, pitchOf, prepareVoice, Recorder, speak, stopSpeaking } from '../lib/media.ts';
+import type { PreparedVoice } from '../lib/media.ts';
+import { FILLER_TEXT, fillerFor, type FillerKind } from '@isim/core';
 import { ONE_WAY, oneWayClock, type OneWayClock } from '@isim/core/formats';
 import { lostMs, type Span } from '@isim/core/lost-audio';
 
@@ -54,9 +55,9 @@ export interface InterviewState {
   /** The tip on the last answer, kept until the next answer replaces it. */
   hint: Hint | null;
   /**
-   * Whether it is the interviewer's turn to be heard: the question being asked (from
-   * the moment its sound is requested), or the one being read again. The sound wave is this and nothing else — the mic
-   * is not heard by the page, and waiting for an answer is not a sound.
+   * Whether a question (or the closing reply) can be heard right now: from its first
+   * sound, not from when that sound was asked for. The sound wave is this and nothing
+   * else: the mic is not heard by the page, and waiting for an answer is not a sound.
    */
   voicePlaying: boolean;
 }
@@ -73,9 +74,8 @@ function lostNotice(lost: Span[] | null): string | null {
 const PAUSE_PING_MS = 5 * 60_000;
 const PAUSE_PINGS = 12;
 /**
- * How long the next question may take before the interviewer makes a longer
- * sound of thinking. Past this the wait is long enough to want filling; before
- * it, a second sound would only talk over the question.
+ * How long after Done the interviewer breaks the silence. The next question is
+ * usually ready within 2 s, and a clip would only hold that one up.
  */
 const LONG_WAIT_MS = 2500;
 /** How long the end of the interview waits for the last answer's lost audio to be stored. */
@@ -102,8 +102,12 @@ export class InterviewController {
   private readonly fillers = new Fillers();
   /** Set while the wait for the next question is still running. */
   private longWait: ReturnType<typeof setTimeout> | null = null;
-  /** The voice did not play for the current turn: the wave stays quiet with it. */
-  private voiceFailed = false;
+  /** A question or the closing reply can be heard. */
+  private audible = false;
+  /** Which spoken line is the current one, so an older one ending does not quiet the wave of a newer. */
+  private lineNo = 0;
+  /** The person skipped the current line, perhaps before it had begun. */
+  private skipped = false;
   private live: LiveTranscript;
   private timer: ReturnType<typeof setInterval> | null = null;
   private pausePing: ReturnType<typeof setInterval> | null = null;
@@ -143,7 +147,7 @@ export class InterviewController {
     // Derived on every change, so no state has to be told about the voice twice.
     // Read again only counts while listening: ending the interview mid-repeat stops the voice.
     const { phase, repeating } = this.state;
-    this.state.voicePlaying = !this.voiceFailed && (phase === 'speaking' || (phase === 'listening' && repeating));
+    this.state.voicePlaying = this.audible && (phase === 'speaking' || (phase === 'listening' && repeating));
     for (const l of this.listeners) l(this.state);
   }
 
@@ -180,23 +184,56 @@ export class InterviewController {
     return anchor;
   }
 
-  private speakQuestion(): Promise<{ ok: boolean }> {
-    const { prompt } = this.state.turn;
-    return speak(prompt, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(prompt) } : {});
+  /**
+   * Says one line in the interviewer's voice. An acknowledgement still being said is
+   * left to finish and the line follows it directly: its sound is fetched meanwhile, so
+   * "Hmm, okay." is not followed by a silence. `current` says whether the line is
+   * still wanted once that is over. `startMs` is the time until it was heard.
+   */
+  private async sayLine(text: string, current: () => boolean): Promise<{ ok: boolean; startMs?: number }> {
+    const asked = Date.now();
+    const line = ++this.lineNo;
+    this.skipped = false;
+    this.audible = false;
+    const serverUrl = this.deps.config.serverTts ? api.ttsUrl(text) : undefined;
+    let prepared: PreparedVoice | undefined;
+    if (serverUrl && this.fillers.over) {
+      prepared = prepareVoice(serverUrl);
+      await this.fillers.over;
+      if (!current() || this.skipped) {
+        prepared.discard();
+        return { ok: true };
+      }
+    }
+    let startMs: number | undefined;
+    const onStart = () => {
+      if (line !== this.lineNo) return;
+      startMs = Date.now() - asked;
+      this.audible = true;
+      this.set({});
+    };
+    const { ok } = await speak(text, { ...(serverUrl ? { serverUrl } : {}), ...(prepared ? { prepared } : {}), onStart });
+    if (line === this.lineNo) {
+      this.audible = false;
+      this.set({});
+    }
+    return { ok, startMs };
   }
 
   /** Ask the current turn: show it (practice mode), speak it, then listen. */
   async ask(): Promise<void> {
     const no = ++this.askNo;
     const current = () => !this.disposed && !this.ending && this.askNo === no;
-    this.hush();
-    this.voiceFailed = false;
+    this.endLongWait();
+    // An acknowledgement being said is left to finish: the question follows it.
+    if (!this.fillers.over) stopSpeaking();
+    this.audible = false;
     this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, repeating: false, repeatUsed: false, showQuestion: this.practice && (this.oneWay || this.deps.questionText !== false), oneWay: null });
     this.event('question_shown');
-    const { ok } = await this.speakQuestion();
+    const { ok, startMs } = await this.sayLine(this.state.turn.prompt, current);
     // end() and a check-in both stop the voice, which resolves the wait above.
     if (!current()) return;
-    this.event(ok ? 'question_spoken' : 'tts_error');
+    this.event(ok ? 'question_spoken' : 'tts_error', startMs === undefined ? undefined : { startMs });
     if (!ok) this.showUnspoken();
     // One-way: the question has been read out, so the clock to think starts here.
     if (this.oneWay) await this.think(this.state.turn.id);
@@ -232,10 +269,7 @@ export class InterviewController {
 
   /** The question can be hidden, but one that could not be read aloud has to be seen. */
   private showUnspoken(): void {
-    this.voiceFailed = true;
-    // The set() is what recomputes voicePlaying, so it runs even when the text is already up.
     if (!this.state.showQuestion) this.set({ showQuestion: true, notice: 'The voice did not work, so here is the question in writing.' });
-    else this.set({});
   }
 
   /** Put the answer on hold (practice mode). The one-way format has no pause: one take. */
@@ -278,10 +312,9 @@ export class InterviewController {
     if (this.practice || phase !== 'listening' || repeatUsed) return;
     this.hush();
     this.recorder.pause();
-    this.voiceFailed = false;
     this.set({ repeating: true, repeatUsed: true });
     this.event('question_repeated');
-    const { ok } = await this.speakQuestion();
+    const { ok } = await this.sayLine(turn.prompt, () => true);
     if (this.disposed || this.ending || this.state.turn.id !== turn.id || this.state.phase !== 'listening') return;
     if (!ok) this.showUnspoken();
     this.recorder.resume();
@@ -290,7 +323,9 @@ export class InterviewController {
 
   /** Skip the spoken question (practice mode, where its text is on screen or one click away), or the closing reply (the report shows it). */
   skipSpeaking(): void {
-    if (this.practice || this.state.reply) stopSpeaking();
+    if (!this.practice && !this.state.reply) return;
+    this.skipped = true;
+    stopSpeaking();
   }
 
   /**
@@ -396,7 +431,7 @@ export class InterviewController {
     if (!timedOut) this.event('answer_done', { ms: Math.round(rec.ms) });
     this.set({ elapsedMs: rec.ms });
     // A one-way interview has nobody listening live: no acknowledgement at all.
-    if (!this.oneWay) this.acknowledge();
+    if (!this.oneWay) this.breakLongWait();
     // Decoding the recording is what finds the lost audio and the pitch track, and
     // nothing on the server needs either: the answer goes as it is recorded, and
     // the numbers follow on their own request while the next question is asked.
@@ -407,7 +442,7 @@ export class InterviewController {
     const { interview, turn } = this.state;
     try {
       const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut, hints: this.practice && this.deps.hints !== false });
-      this.hush();
+      this.endLongWait();
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
       const sendNumbers = () => { this.lostStored = this.sendNumbers(decoded, interview.id, turn.id); };
@@ -416,9 +451,8 @@ export class InterviewController {
         const answered = this.state.answered + 1;
         const reply = r.answered?.reply;
         // The interview is over, but the interviewer still answers what they were asked.
-        this.voiceFailed = false; // the reply is spoken afresh
         if (reply) this.set({ phase: 'speaking', interview: r.interview, answered, reply, notice: null, showQuestion: this.practice });
-        const spoken = reply ? speak(reply, this.deps.config.serverTts ? { serverUrl: api.ttsUrl(reply) } : {}) : null;
+        const spoken = reply ? this.sayLine(reply, () => !this.ending && !this.disposed) : null;
         sendNumbers();
         await spoken;
         if (this.ending || this.disposed) return;
@@ -456,43 +490,35 @@ export class InterviewController {
     }
   }
 
-  /**
-   * The interviewer's acknowledgement, said as soon as the answer is in: it is
-   * what a person says while they take an answer in, and it covers the wait for
-   * the next question (the recording has stopped, so it cannot reach the answer).
-   */
-  private acknowledge(): void {
-    const kind = fillerFor(this.state.answered);
-    if (kind) this.say(kind);
-    // Still nothing after a couple of seconds: the other sound rather than dead air.
+  /** A wait that runs on is broken with a sound ("Hmm, okay.") rather than left as dead air. */
+  private breakLongWait(): void {
     this.longWait = setTimeout(() => {
       this.longWait = null;
-      if (this.state.phase === 'uploading' && !this.ending && !this.disposed) this.say(fillerForLongWait(kind));
+      if (this.state.phase !== 'uploading' || this.ending || this.disposed) return;
+      const kind = fillerFor(this.state.answered);
+      // Without the server's voice there are no clips to match it: the browser's says it,
+      // and ask() cuts it off when the question starts.
+      if (this.deps.config.serverTts) this.sayClip(kind);
+      else {
+        void speak(FILLER_TEXT[kind]);
+        this.event('filler_spoken', { kind });
+      }
     }, LONG_WAIT_MS);
   }
 
-  /** Says one acknowledgement: the recorded clip in the interviewer's voice, or the browser's voice.
-   *  There is no server request for the clip on purpose: it would start after the wait, not in it. */
-  private say(kind: FillerKind): void {
-    if (this.deps.config.serverTts) {
-      // No recorded clip (removed, or never made): say nothing rather than ask the
-      // provider, which would arrive too late and could talk over the question.
-      if (!this.fillers.play(kind)) return;
-    } else {
-      // The browser's own voice: ask() cancels it when the question starts.
-      void speak(FILLER_TEXT[kind]);
-    }
-    this.event('filler_spoken', { kind });
+  /** No recorded clip (removed, or never made): nothing is said, and the question just starts. */
+  private sayClip(kind: FillerKind): void {
+    if (this.fillers.play(kind)) this.event('filler_spoken', { kind });
   }
 
-  /**
-   * Stops the acknowledgement and the wait it was filling. `stopSpeaking` takes
-   * up the whole voice channel, so nothing the interviewer was saying can still
-   * be heard under the question that is about to start.
-   */
-  private hush(): void {
+  private endLongWait(): void {
     if (this.longWait) clearTimeout(this.longWait);
     this.longWait = null;
+  }
+
+  /** Silences the interviewer altogether: the line or clip being said, and one about to be. */
+  private hush(): void {
+    this.endLongWait();
     stopSpeaking();
     this.fillers.stop();
   }

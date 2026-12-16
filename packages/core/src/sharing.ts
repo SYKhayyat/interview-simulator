@@ -9,6 +9,7 @@ import { latestReport } from './latest.ts';
 import type { Clock, IdGenerator, Repository } from './ports.ts';
 import type { Account, Interview, Report, ReportShare, SkillResult, Turn } from './types.ts';
 import { quoteAppearsIn } from './measures.ts';
+import { verdictBand } from './verdict.ts';
 
 /** A link lives 7 days unless the owner picks another length; never more than 30. */
 export const SHARE_DAYS_DEFAULT = 7;
@@ -82,7 +83,7 @@ export function buildSharedReport(input: { interview: Interview; turns: Turn[]; 
     interview: { startedAt: interview.startedAt, kind: interviewLabel(interview), questions: interview.questions },
     report: report?.status !== 'ready' ? null : {
       verdict: report.verdict ?? null,
-      band: report.band ? { label: report.band.label, reason: report.band.reason } : null,
+      band: report.band ? verdictBand(report.answers).band : null,
       confidence: report.confidence ? { level: report.confidence.level, reason: report.confidence.reason } : null,
       overall: overallScore(report.answers),
       fixes: report.fixes.map((f) => ({ label: labelOf(f.turnId), text: f.text })),

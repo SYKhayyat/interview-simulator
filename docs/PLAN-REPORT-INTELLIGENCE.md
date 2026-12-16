@@ -220,7 +220,7 @@ views already render grades.
 
 ### 3.4 Idea 4 — verdict band + confidence (S)
 
-**What:** a stable, data-derived band ("Strong / Promising / Needs work") and a confidence
+**What:** a stable, data-derived band ("Strong / Almost there / Fair / Needs work") and a confidence
 ("low/medium/high") next to the prose verdict, so the score is defensible and not just the
 model's mood.
 
@@ -229,8 +229,8 @@ model's mood.
 ```ts
 export function verdictBand(answers: AnswerFeedback[]): { band: {label,reason}, confidence: {level,reason} }
 ```
-- band from mean `quality` (>=4 strong, >=2.5 promising, else needs work) **and** the STAR
-  average — if quality is high but STAR result is missing, downgrade and say why.
+- band word from mean `quality`, the same word the score itself gets (>=4 strong, >=3.5
+  almost there, >=2.5 fair, else needs work); the STAR result only changes the reason.
 - confidence from evidence volume: number of answers, share with measured timings, whether
   the analyzer listened to audio. Low when few answers or no measures.
 

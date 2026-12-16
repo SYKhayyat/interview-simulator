@@ -40,7 +40,12 @@ describe('measures', () => {
     expect(measureAnswer(a, undefined, { minMs: 30_000, maxMs: null }).flags.tooLong).toBe(false);
     expect(measureAnswer(a, undefined, { minMs: null, maxMs: 120_000 }).flags.tooLong).toBe(true);
   });
-  it('always calls an answer under 15 s short', () => {
+  it('does not call a fast answer short when it said enough words', () => {
+    const e = { minMs: null, maxMs: null, minWords: 40, maxWords: 200 };
+    const t = Array.from({ length: 47 }, () => 'word').join(' ');
+    expect(measureAnswer(answer(t, [], 14_200), undefined, e).flags.tooShort).toBe(false);
+  });
+  it('calls an answer under 15 s short when there is no word target', () => {
     expect(measureAnswer(answer('Yes', [], 3_000)).flags.tooShort).toBe(true);
     expect(measureAnswer(answer('Yes', [], 3_000), undefined, { minMs: null, maxMs: null, minWords: null, maxWords: 60 }).flags.tooShort).toBe(true);
     expect(measureAnswer(answer('Yes', [], 16_000)).flags.tooShort).toBe(false);

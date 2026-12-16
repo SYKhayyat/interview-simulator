@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { GOALS, rewriteDelta, type GoalId } from '@isim/core';
 import { interviewLabel, overallScore, turnLabels } from '@isim/core/labels';
+import { verdictBand } from '@isim/core/verdict';
 import { api, ApiError, type Checkpoint, type Interview } from '../api.ts';
 import { ErrorBox } from '../components.tsx';
 import { AggregatePanel } from '../screens/report/aggregate.tsx';
@@ -128,8 +129,8 @@ export function SoFar(props: { data: Checkpoint; keepsFillers: boolean }) {
           {overall !== null && <ScoreRing score={overall} />}
           <div>
             <h2>So far</h2>
-            {report.band && <p class="band"><strong>{report.band.label}.</strong> <span class="muted">{report.band.reason}</span></p>}
             {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
+            <p class="band muted">{verdictBand(report.answers).band.reason}</p>
             {report.verdict && <p class="verdict-text">{report.verdict}</p>}
           </div>
         </section>

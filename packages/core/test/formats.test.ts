@@ -54,7 +54,7 @@ describe('the one-way format', () => {
   });
 
   it('has a name and a checklist for the setup screen', () => {
-    expect(formatLabel('one_way')).toBe('One-way video style');
+    expect(formatLabel('one_way')).toBe('One-way interview');
     expect(formatLabel('standard')).toBe('Standard');
     expect(ONE_WAY_TIPS.length).toBeGreaterThan(2);
     expect(ONE_WAY_TIPS.join(' ')).toMatch(/camera/i);

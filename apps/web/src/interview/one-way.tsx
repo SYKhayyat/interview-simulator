@@ -8,6 +8,8 @@ import { duration } from '../lib/format.ts';
 export function OneWayNote() {
   return (
     <div class="oneway-note small">
+      <p>Some employers send a link instead of booking a call. You open it, questions appear one at a time, and you
+        record each answer with nobody on the other end. They watch the recordings later. This is practice for that.</p>
       <p>The question is shown and read out. You get {ONE_WAY.thinkingMs / 1000} seconds to think, then one recording
         of up to {ONE_WAY.answerMs / 60_000} minutes. No follow-ups, no pause, no second try.</p>
       <p class="muted">{ONE_WAY_NOTICE}</p>

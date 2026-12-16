@@ -4,6 +4,7 @@ import { boardQuality } from '../src/evals.ts';
 import { withFallback } from '../src/fallback.ts';
 import { deliverySignals, interviewDelivery } from '../src/delivery.ts';
 import type { AnswerFeedback, Measures, ProsodySummary } from '../src/types.ts';
+import { gradeWords, overallScore } from '../src/labels.ts';
 import { rewriteDelta } from '../src/rewrite.ts';
 import { meanStar, normalizeStar, starFromRules } from '../src/star.ts';
 import { verdictBand } from '../src/verdict.ts';
@@ -74,6 +75,16 @@ describe('delivery signals', () => {
     expect(s).toHaveLength(1);
     expect(s[0]!.kind).toBe('steady');
   });
+  it('never calls an answer settled that was flagged, or where nothing was measured', () => {
+    const none = { fillers: false, tooLong: false, tooShort: false, slowStart: false, rambling: false };
+    expect(deliverySignals(measures({ wordsPerMinute: 243, flags: { ...none, tooFast: true } }), prosody(4))).toEqual([]);
+    expect(deliverySignals(measures({ wordsPerMinute: 140, fillerCount: 5, fillerPerMinute: 21, flags: { ...none, fillers: true } }), prosody(4))).toEqual([]);
+    expect(deliverySignals(measures({ wordsPerMinute: null }), null)).toEqual([]);
+    const calm = deliverySignals(measures({ wordsPerMinute: 140 }), prosody(4));
+    expect(interviewDelivery([{ signals: calm }, { signals: calm }])[0]!.kind).toBe('steady');
+    expect(interviewDelivery([{ signals: calm }, { signals: [] }])).toEqual([]);
+    expect(interviewDelivery([])).toEqual([]);
+  });
   it('summarises the dominant interview signal', () => {
     const nervous = deliverySignals(measures({ fillerCount: 6, fillerPerMinute: 6, pauses: [{ ms: 2000, after: 'a' }, { ms: 2000, after: 'b' }, { ms: 2000, after: 'c' }] }), prosody(4));
     expect(interviewDelivery([{ signals: nervous }, { signals: nervous }])[0]!.kind).toBe('nervous');
@@ -129,9 +140,17 @@ describe('verdict band', () => {
     expect(verdictBand(answers).band.label).toBe('Strong');
     expect(verdictBand(answers).confidence.level).toBe('medium');
   });
-  it('is Promising when content is strong but results are missing', () => {
+  it('says so when content is strong but results are missing, without changing the word for the score', () => {
     const answers = [4, 4, 4].map((score) => fb({ score, star: { situation: 2, task: 2, action: 2, result: 0, missing: ['result'] } }));
-    expect(verdictBand(answers).band.label).toBe('Promising');
+    expect(verdictBand(answers).band).toEqual({ label: 'Strong', reason: 'Strong content, but some answers stop before the outcome.' });
+  });
+  it('uses the same word as the score, and does not oversell a middling one', () => {
+    for (const scores of [[1, 2], [3, 2, 3], [3, 4], [4, 4, 3, 5], /* 3.95 shows as 4 */ [3, ...Array<number>(20).fill(4)]]) {
+      const answers = scores.map((score) => fb({ score }));
+      expect(verdictBand(answers).band.label).toBe(gradeWords(overallScore(answers)!).label);
+    }
+    expect(verdictBand([3, 2, 3].map((score) => fb({ score }))).band.label).toBe('Fair');
+    expect([2.4, 2.5, 3.4, 3.5, 3.9, 4].map((n) => gradeWords(n).label)).toEqual(['Needs work', 'Fair', 'Fair', 'Almost there', 'Almost there', 'Strong']);
   });
   it('is a low-confidence read with one answer', () => {
     expect(verdictBand([fb({ score: 3 })]).confidence.level).toBe('low');

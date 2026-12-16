@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   lost: [] as { startMs: number; endMs: number }[],
-  speak: vi.fn(), answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
+  speak: vi.fn(), stopSpeaking: vi.fn(), prepareVoice: vi.fn(), answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
   /** Recorded time the recorder reports; a test moves it on. */
   recElapsed: 1000,
   /** What the recorder was told to do, in order. */
@@ -17,7 +17,7 @@ vi.mock('../src/api.ts', () => {
 });
 vi.mock('../src/lib/media.ts', () => ({
   decodeRecording: async () => ({}), lostAudioOf: () => h.lost, pitchOf: () => 'pitch',
-  microphone: async () => ({}), speak: h.speak, stopSpeaking: () => {},
+  microphone: async () => ({}), speak: h.speak, stopSpeaking: h.stopSpeaking, prepareVoice: h.prepareVoice,
   MicError: class extends Error {},
   LiveTranscript: class { start() { return false; } stop() {} },
   Recorder: class {
@@ -30,6 +30,7 @@ vi.mock('../src/lib/media.ts', () => ({
   },
 }));
 
+import { silence } from '@isim/core';
 import { ApiError } from '../src/api.ts';
 import { InterviewController } from '../src/interview/controller.ts';
 
@@ -46,6 +47,15 @@ const makeOneWay = (askedAt?: string, resumed = false) => new InterviewControlle
 });
 const span = { startMs: 0, endMs: 3000 };
 const flush = () => vi.advanceTimersByTimeAsync(10);
+/** A voice whose sound and end are moved by the test. */
+const voice = () => {
+  const v = { start: () => {}, end: (_ok = true) => {} };
+  h.speak.mockImplementationOnce((_text: string, opts: { onStart: () => void }) => new Promise((r) => {
+    v.start = opts.onStart;
+    v.end = (ok = true) => r({ ok });
+  }));
+  return v;
+};
 
 describe('InterviewController', () => {
   beforeEach(() => {
@@ -85,7 +95,7 @@ describe('InterviewController', () => {
       h.speak.mockImplementation((text: string) => (text === 'It depends.' ? new Promise((r) => { spoken = r; }) : Promise.resolve({ ok: true })));
       void c.done();
       await flush();
-      expect(h.speak).toHaveBeenLastCalledWith('It depends.', {});
+      expect(h.speak).toHaveBeenLastCalledWith('It depends.', { onStart: expect.any(Function) });
       expect(c.state).toMatchObject({ phase: 'speaking', reply: 'It depends.', answered: 1 });
       if (endEarly) c.dispose();
       spoken({ ok: true });
@@ -194,10 +204,15 @@ describe('InterviewController', () => {
 
   // The sound wave is the interviewer's voice and nothing else. While the answer is being
   // recorded there is no voice, and no wave: waiting for someone to speak is not a sound.
-  it('has the voice playing while the question is being asked, not while it listens', async () => {
+  it('has the voice playing from the first sound of the question, not from when it is asked for', async () => {
+    const v = voice();
     const c = make();
     const asked = c.ask();
+    expect(c.state.phase).toBe('speaking');
+    expect(c.state.voicePlaying).toBe(false); // still being fetched: no wave yet
+    v.start();
     expect(c.state.voicePlaying).toBe(true);
+    v.end();
     await asked;
     expect(c.state.phase).toBe('listening');
     expect(c.state.voicePlaying).toBe(false);
@@ -207,26 +222,11 @@ describe('InterviewController', () => {
   it('has no voice playing when the question could not be read aloud', async () => {
     h.speak.mockResolvedValue({ ok: false });
     const c = make();
-    const asked = c.ask();
-    expect(c.state.voicePlaying).toBe(true); // asked, and the voice was still to come
-    await asked;
-    expect(c.state.showQuestion).toBe(true);
-    expect(c.state.voicePlaying).toBe(false);
-    c.dispose();
-  });
-
-  it('lets the next question use the voice again after one that could not play', async () => {
-    h.speak.mockResolvedValueOnce({ ok: false });
-    h.answer.mockResolvedValue({ interview, next: turn('t2') });
-    const c = make();
-    await c.ask();
     const heard: boolean[] = [];
-    c.subscribe((s) => { if (s.turn.id === 't2' && s.phase === 'speaking') heard.push(s.voicePlaying); });
-    await c.done();
-    await flush();
-    expect(c.state.turn.id).toBe('t2');
-    expect(heard.at(-1)).toBe(true);
-    expect(c.state.voicePlaying).toBe(false);
+    c.subscribe((s) => heard.push(s.voicePlaying));
+    await c.ask();
+    expect(c.state.showQuestion).toBe(true);
+    expect(heard).not.toContain(true);
     c.dispose();
   });
 
@@ -235,10 +235,11 @@ describe('InterviewController', () => {
     h.answer.mockResolvedValue({ interview, next: null, answered: { reply: 'We are a team of six.' } });
     const c = make();
     await c.ask();
-    h.speak.mockReturnValue(new Promise(() => {})); // the reply is still being said
+    const v = voice();
     void c.done();
     await flush();
     expect(c.state.reply).toBe('We are a team of six.');
+    v.start();
     expect(c.state.voicePlaying).toBe(true);
     c.dispose();
   });
@@ -246,8 +247,9 @@ describe('InterviewController', () => {
   it('has the voice playing while a question is read again, and not once the interview is ended', async () => {
     const c = make();
     await c.ask();
-    h.speak.mockReturnValue(new Promise(() => {})); // still being read
+    const v = voice();
     void c.repeat();
+    v.start();
     expect(c.state.voicePlaying).toBe(true);
     void c.end();
     expect(c.state.voicePlaying).toBe(false);
@@ -371,6 +373,85 @@ describe('the question on screen', () => {
     await flush();
     expect(c.state.turn.id).toBe('t2');
     expect(c.state.showQuestion).toBe(false);
+    c.dispose();
+  });
+});
+
+describe('the acknowledgement in a long wait', () => {
+  /** Every clip played, in order, with a way to end it. */
+  let clips: { src: string; end: () => void }[] = [];
+  const discard = vi.fn();
+  const practice = { ...(interview as object), mode: 'practice' } as never;
+  const open = (answered = 0) => new InterviewController(practice, turn('t1'), answered, {
+    config: { serverTts: true, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 }, liveTranscript: false,
+  });
+  const spoken = () => h.speak.mock.calls.map((c) => c[0]);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    clips = [];
+    vi.stubGlobal('Audio', class {
+      onended = () => {};
+      constructor(readonly src: string) {}
+      play() { clips.push({ src: this.src, end: () => this.onended() }); return Promise.resolve(); }
+      pause() {}
+    });
+    for (const f of [h.answer, h.event, h.speak, h.prepareVoice, discard]) f.mockReset();
+    h.speak.mockResolvedValue({ ok: true });
+    h.stopSpeaking.mockImplementation(silence); // the clip holds the real voice channel
+    h.prepareVoice.mockImplementation(() => ({ el: {}, discard }));
+    h.answer.mockResolvedValue({ interview: practice, next: turn('t2') });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); h.stopSpeaking.mockReset(); });
+
+  it('is not said when the next question is ready soon: it would only hold it up', async () => {
+    const c = open();
+    await c.ask();
+    void c.done();
+    await flush();
+    expect(spoken()).toEqual(['Question t1', 'Question t2']);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(clips).toHaveLength(0);
+    c.dispose();
+  });
+
+  /** Done, and a wait long enough for the clip; the next question arrives while it is said. */
+  const overlap = async () => {
+    let reply!: (v: unknown) => void;
+    h.answer.mockReturnValue(new Promise((r) => { reply = r; }));
+    const c = open();
+    await c.ask();
+    void c.done();
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(clips.map((x) => x.src)).toEqual(['/fillers/mm-hmm.mp3']);
+    reply({ interview: practice, next: turn('t2') });
+    await flush();
+    expect(h.prepareVoice).toHaveBeenCalledWith('Question t2'); // fetched during the clip, not after it
+    expect(spoken()).toEqual(['Question t1']); // not over the clip
+    return c;
+  };
+
+  it('is followed directly by the question', async () => {
+    const c = await overlap();
+    clips[0]!.end();
+    await flush();
+    expect(spoken()).toEqual(['Question t1', 'Question t2']);
+    c.dispose();
+  });
+
+  it('never keeps the question from being asked when the clip does not say it ended', async () => {
+    const c = await overlap();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(spoken()).toEqual(['Question t1', 'Question t2']);
+    c.dispose();
+  });
+
+  it.each(['skip', 'end'] as const)('%s during the clip leaves the question unspoken', async (stop) => {
+    const c = await overlap();
+    if (stop === 'skip') c.skipSpeaking(); else void c.end();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(spoken()).toEqual(['Question t1']);
+    expect(discard).toHaveBeenCalled();
+    if (stop === 'skip') expect(c.state.phase).toBe('listening');
     c.dispose();
   });
 });

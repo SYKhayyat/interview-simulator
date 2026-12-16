@@ -169,6 +169,29 @@ function pickVoice(): SpeechSynthesisVoice | null {
 }
 if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { voice = null; pickVoice(); };
 
+export interface SpeakOptions {
+  serverUrl?: string;
+  /** That address already loading (see prepareVoice), so the sound starts at once. */
+  prepared?: PreparedVoice;
+  /** Called once, when the voice can actually be heard. */
+  onStart?: () => void;
+}
+
+/** A voice being fetched and not yet heard. */
+export interface PreparedVoice {
+  el: HTMLAudioElement;
+  /** Stops fetching it: nobody is going to hear it. */
+  discard(): void;
+}
+
+/** Starts fetching a spoken line without taking the voice channel, while something else is still being said. */
+export function prepareVoice(url: string): PreparedVoice {
+  const el = new Audio(url);
+  el.preload = 'auto';
+  el.load();
+  return { el, discard: () => { el.removeAttribute('src'); el.load(); } };
+}
+
 /**
  * Speaks text and resolves when done, using the server voice if given and the
  * browser's own voice if there is none or it fails. Never rejects: a broken voice must not
@@ -178,7 +201,7 @@ if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = ()
  * question stops an acknowledgement that is still audible, and the other way
  * round, without either caller knowing about the other.
  */
-export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<{ ok: boolean }> {
+export function speak(text: string, opts: SpeakOptions = {}): Promise<{ ok: boolean }> {
   const limit = 4000 + text.length * 90;
   return new Promise((resolve) => {
     let settled = false;
@@ -203,6 +226,13 @@ export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<
     // One voice at a time: this stops whatever was speaking before it starts.
     claim(sound);
 
+    let heard = false;
+    const onStart = () => {
+      if (heard || settled) return;
+      heard = true;
+      opts.onStart?.();
+    };
+
     const browserVoice = () => {
       if (typeof speechSynthesis === 'undefined') return done(false);
       speechSynthesis.cancel();
@@ -210,6 +240,7 @@ export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<
       const v = pickVoice();
       if (v) u.voice = v;
       u.rate = 1;
+      u.onstart = onStart;
       u.onend = () => done(true);
       u.onerror = () => done(false);
       // Cut short by us (Skip, End, another question): that went as asked, not wrong.
@@ -223,10 +254,10 @@ export function speak(text: string, opts: { serverUrl?: string } = {}): Promise<
     }
     // Streamed: the browser plays the audio while it is still arriving.
     let started = false;
-    const el = new Audio(opts.serverUrl);
+    const el = opts.prepared?.el ?? new Audio(opts.serverUrl);
     const fallback = () => { if (!settled && !started) browserVoice(); };
     stopNow = () => { el.pause(); done(true); };
-    el.onplaying = () => { started = true; };
+    el.onplaying = () => { started = true; onStart(); };
     el.onended = () => done(true);
     el.onerror = () => (started ? done(false) : fallback());
     timer = setTimeout(expire, limit);

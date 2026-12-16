@@ -41,11 +41,17 @@ export function deliverySignals(m: Measures, prosody?: ProsodySummary | null): D
   } else if (pr !== null && wpm !== null && wpm < DELIVERY.lowEnergyWpm && pr < DELIVERY.lowEnergySt) {
     out.push({ kind: 'low_energy', label: 'Low energy', detail: `Slow (${wpm} wpm) with a steady pitch.`, drill: 'Add energy: a little faster, and more pitch movement.' });
   }
-  if (!out.length) out.push({ kind: 'steady', label: 'Settled', detail: 'Pace and pitch stayed even.', drill: 'Keep this: it reads as calm and in control.' });
+  // "Settled" is praise, so it needs something measured and nothing flagged against it.
+  const f = m.flags;
+  const flagged = f.fillers || f.tooFast || f.tooSlow || f.longPause || f.repeats;
+  if (!out.length && !flagged && (wpm !== null || pr !== null)) {
+    const what = wpm === null ? 'Your pitch' : pr === null ? 'Your pace' : 'Pace and pitch';
+    out.push({ kind: 'steady', label: 'Settled', detail: `${what} stayed even.`, drill: 'Keep this: it reads as calm and in control.' });
+  }
   return out;
 }
 
-/** The interview's dominant signals (at most two), or "Settled" when nothing stood out. */
+/** The interview's dominant signals (at most two), "Settled" when every answer was, else nothing. */
 export function interviewDelivery(answers: { signals?: DeliverySignal[] | null }[]): DeliverySignal[] {
   const counts = new Map<string, { n: number; sig: DeliverySignal }>();
   for (const a of answers) {
@@ -56,5 +62,7 @@ export function interviewDelivery(answers: { signals?: DeliverySignal[] | null }
     }
   }
   const ranked = [...counts.values()].sort((a, b) => b.n - a.n).slice(0, 2).map((c) => c.sig);
-  return ranked.length ? ranked : [{ kind: 'steady', label: 'Settled', detail: 'Pace and pitch stayed even across the interview.', drill: 'Keep it up.' }];
+  if (ranked.length) return ranked;
+  const settled = answers.length > 0 && answers.every((a) => a.signals?.some((s) => s.kind === 'steady'));
+  return !settled ? [] : [{ kind: 'steady', label: 'Settled', detail: 'Pace and pitch stayed even across the interview.', drill: 'Keep it up.' }];
 }

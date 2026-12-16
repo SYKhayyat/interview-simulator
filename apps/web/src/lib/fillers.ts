@@ -1,8 +1,7 @@
 // The interviewer's short acknowledgements ("Mm-hmm, right.", "Hmm, okay."), played from
-// files recorded once by `npm run make-fillers`. They are what a person says
-// while they take an answer in, and they cover the wait between Done and the
-// next question — a request to the voice provider would start after that wait
-// instead of during it.
+// files recorded once by `npm run make-fillers`. They break a long wait for the
+// next question, which then follows the clip directly: it is
+// fetched while the clip plays, and `over` says when the clip is done.
 //
 // A clip takes the interviewer's voice channel (@isim/core), exactly as a
 // spoken question does, so the two can never be audible together: whichever
@@ -11,12 +10,13 @@ import { claim, release, type FillerKind, type Sound, FILLER_KINDS } from '@isim
 
 /** Where the recorded clips live (apps/web/public/fillers, served as static files). */
 const BASE = '/fillers';
+/** Longer than any clip (they are about a second). */
+const CLIP_LIMIT_MS = 3000;
 
 export class Fillers {
   private readonly els = new Map<FillerKind, HTMLAudioElement>();
   /** The clip holding the voice, if one is. */
   private token: Sound | null = null;
-  private audio: HTMLAudioElement | null = null;
 
   /** Fetches every clip now, so the first acknowledgement is not the one that waits. */
   preload(speech: boolean): void {
@@ -31,21 +31,34 @@ export class Fillers {
     }
   }
 
+  /** Settles when the clip being said is over, however it ends; null when none is. */
+  over: Promise<void> | null = null;
+
   /** Plays `kind` from the start; false when there is no clip for it. */
   play(kind: FillerKind): boolean {
     const el = this.els.get(kind);
     if (!el) return false;
-    const token: Sound = { stop: () => { this.hush(el); release(token); } };
-    // Takes the voice: if the question were speaking, it stops here, and the
-    // question does the same to this clip when it starts.
-    this.token = token;
-    this.audio = el;
+    let settle = () => {};
+    const over = new Promise<void>((r) => { settle = r; });
+    const end = () => {
+      clearTimeout(timer);
+      release(token);
+      if (this.over === over) { this.over = null; this.token = null; }
+      settle();
+    };
+    const token: Sound = { stop: () => { silenceClip(el); end(); } };
+    // The question waits for the clip, so a clip that never says it ended must not hold it.
+    const timer = setTimeout(() => token.stop(), CLIP_LIMIT_MS);
+    // Takes the voice: whatever was speaking stops here.
     claim(token);
+    this.token = token;
+    this.over = over;
+    el.onended = end;
     try {
       el.currentTime = 0;
-      el.volume = 1;
-      void el.play().catch(() => {}); // refused autoplay is silence, not a failure
+      el.play().catch(end); // refused autoplay is silence, not a failure
     } catch {
+      end();
       return false;
     }
     return true;
@@ -53,22 +66,13 @@ export class Fillers {
 
   /** Stops the clip now, with no fade: a fade is two voices over each other for as long as it lasts. */
   stop(): void {
-    const token = this.token;
-    this.token = null;
-    token?.stop();
+    this.token?.stop();
   }
+}
 
-  /** Whether a clip is audible right now. */
-  get playing(): boolean {
-    return this.audio !== null && !this.audio.paused;
-  }
-
-  private hush(el: HTMLAudioElement): void {
-    try {
-      el.pause();
-      el.currentTime = 0;
-      el.volume = 1;
-    } catch { /* the element is gone; it cannot be heard either */ }
-    if (this.audio === el) this.audio = null;
-  }
+function silenceClip(el: HTMLAudioElement): void {
+  try {
+    el.pause();
+    el.currentTime = 0;
+  } catch { /* the element is gone; it cannot be heard either */ }
 }

@@ -90,7 +90,7 @@ describe('buildSharedReport', () => {
       owner: { firstName: 'Jordan', role: 'Data analyst' },
       interview: { startedAt: '2026-12-01T10:00:00.000Z', kind: 'Practice mode', questions: 3 },
       report: {
-        verdict: 'Good overall.', band: { label: 'Promising', reason: 'r' }, confidence: { level: 'medium', reason: 'r' }, overall: 4,
+        verdict: 'Good overall.', band: { label: 'Strong', reason: 'The answers were clear and specific.' }, confidence: { level: 'medium', reason: 'r' }, overall: 4,
         fixes: [{ label: 'Q1', text: 'State the outcome.' }],
         sample: { label: 'Q1', text: 'A stronger answer.' },
         skills: [

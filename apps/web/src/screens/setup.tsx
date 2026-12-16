@@ -26,7 +26,7 @@ const STYLES: { id: StyleId; mode: InterviewMode; format: InterviewFormat; title
     about: 'You see each question as well as hear it, and you can pause.' },
   { id: 'interview', mode: 'interview', format: 'standard', title: 'Interview', tagline: 'Like the real thing.',
     about: 'You only hear each question, and can ask to hear it once more. No pausing, no timer and no transcript, only a warning near the end.' },
-  { id: 'one_way', mode: 'practice', format: 'one_way', title: 'One-way video style', tagline: 'You record your answers alone.', about: null },
+  { id: 'one_way', mode: 'practice', format: 'one_way', title: 'One-way interview', tagline: 'No interviewer. You record your answers alone.', about: null },
 ];
 
 /** The kinds of questions to choose from. They say what a kind is about, never a sample question or the order: the interview should not be predictable. */
@@ -169,6 +169,7 @@ export function Setup() {
       void refresh();
       navigate(`/interviews/${r.interview.id}/live`);
     } catch (e) {
+      setWarmup(null); // the message is on the setup screen
       setError(e instanceof ApiError ? e.message : 'Could not start the interview.');
       if (e instanceof ApiError && e.code === 'daily_cap') void refresh();
       setBusy(false);
@@ -187,7 +188,8 @@ export function Setup() {
   if (warmup) {
     return (
       <WarmUp
-        onStart={() => { const w = warmup; setWarmup(null); void startNow(w.questions); }}
+        busy={busy}
+        onStart={() => void startNow(warmup.questions)}
         onBack={() => setWarmup(null)}
       />
     );
@@ -235,7 +237,7 @@ export function Setup() {
           <legend class="field-label"><span class="section-n">3</span>How long?</legend>
           {dev?.mainQuestions ? <p>{questionCount(dev.mainQuestions)} (set in dev mode)</p> : (
             <>
-              <div class="choice-row choice-row-3">
+              <div class="choice-row choice-row-3 length-row">
                 {LENGTHS.map((l) => (
                   <label key={l.id} class={`choice ${chosen === l.id ? 'choice-on' : ''}`}>
                     <input type="radio" name="length" value={l.id} checked={chosen === l.id}
@@ -244,16 +246,16 @@ export function Setup() {
                     <span class="choice-sub">{l.questions === null ? `1 to ${MAX_QUESTIONS} questions` : questionCount(l.questions)}</span>
                   </label>
                 ))}
+                {chosen === 'custom' && (
+                  <div class="stepper">
+                    <button type="button" class="btn" aria-label="One question fewer" disabled={questions <= 1}
+                      onClick={() => { setLength('custom'); setWanted(questions - 1); }}>−</button>
+                    <output aria-live="polite">{questions}</output>
+                    <button type="button" class="btn" aria-label="One question more" disabled={questions >= most}
+                      onClick={() => { setLength('custom'); setWanted(questions + 1); }}>+</button>
+                  </div>
+                )}
               </div>
-              {chosen === 'custom' && (
-                <div class="stepper">
-                  <button type="button" class="btn" aria-label="One question fewer" disabled={questions <= 1}
-                    onClick={() => { setLength('custom'); setWanted(questions - 1); }}>−</button>
-                  <output aria-live="polite">{questions}</output>
-                  <button type="button" class="btn" aria-label="One question more" disabled={questions >= most}
-                    onClick={() => { setLength('custom'); setWanted(questions + 1); }}>+</button>
-                </div>
-              )}
               {format === 'standard' && <p class="muted small">Each question also gets 1–2 follow-ups, which don't count.</p>}
             </>
           )}

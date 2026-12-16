@@ -24,13 +24,14 @@ export const modeLabel = (m: InterviewMode) => (m === 'interview' ? 'Interview m
 export const interviewLabel = (i: { mode: InterviewMode; format?: InterviewFormat }) => (i.format === 'one_way' ? formatLabel(i.format) : modeLabel(i.mode));
 export const questionCount = (n: number) => `${n} question${n === 1 ? '' : 's'}`;
 
-export type GradeLevel = 'strong' | 'almost' | 'work';
+export type GradeLevel = 'strong' | 'almost' | 'fair' | 'work';
 export interface GradeWords { level: GradeLevel; label: string }
 
-/** A 1–5 score in words. */
+/** A 1–5 score in words: the only place a number turns into praise or blame, so a page never says two things about one score. */
 export function gradeWords(score: number): GradeWords {
   if (score >= 4) return { level: 'strong', label: 'Strong' };
-  if (score >= 2.5) return { level: 'almost', label: 'Almost there' };
+  if (score >= 3.5) return { level: 'almost', label: 'Almost there' };
+  if (score >= 2.5) return { level: 'fair', label: 'Fair' };
   return { level: 'work', label: 'Needs work' };
 }
 

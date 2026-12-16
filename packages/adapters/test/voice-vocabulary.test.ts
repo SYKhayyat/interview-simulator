@@ -116,10 +116,23 @@ describe('Deepgram', () => {
     expect(url).toContain('model=aura-2-pluto-en');
   });
 
-  it('streams speech as the provider sends it', async () => {
-    const tts = new DeepgramTts({ apiKey: 'k', fetch: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } }) });
+  it('streams speech as the provider sends it, uncompressed behind a WAV header', async () => {
+    let url = '';
+    let more!: ReadableStreamDefaultController<Uint8Array>;
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ start(c) { more = c; }, cancel });
+    const tts = new DeepgramTts({ apiKey: 'k', fetch: async (u) => { url = String(u); return new Response(body); } });
     const s = await tts.stream('Hi');
-    expect(s.mime).toBe('audio/mpeg');
-    expect(new Uint8Array(await new Response(s.body).arrayBuffer())).toHaveLength(3);
+    expect(url).toContain('encoding=linear16&sample_rate=48000&container=none');
+    expect(s.mime).toBe('audio/wav');
+    const reader = s.body.getReader();
+    const header = (await reader.read()).value!;
+    expect(header).toHaveLength(44);
+    expect(new TextDecoder().decode(header.slice(0, 4))).toBe('RIFF');
+    expect(new DataView(header.buffer).getUint32(24, true)).toBe(48_000);
+    more.enqueue(new Uint8Array([1, 2, 3])); // reaches the listener while more is still to come
+    expect((await reader.read()).value).toEqual(new Uint8Array([1, 2, 3]));
+    await reader.cancel(); // skipped: the provider is not read to the end
+    expect(cancel).toHaveBeenCalled();
   });
 });

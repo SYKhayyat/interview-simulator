@@ -210,7 +210,9 @@ export function measureAnswer(
   const repeats = findRepeats(answer.transcript);
   const wordCount = answer.words.length || tokenize(answer.transcript).length;
   const e = expected;
-  const floor = opts.floorMs === undefined ? THRESHOLDS.minAnswerMs : opts.floorMs;
+  // The flat floor is for when nothing better is known: a word target for this question replaces it,
+  // so a fast speaker who said enough in 14 s is not called short.
+  const floor = opts.floorMs !== undefined ? opts.floorMs : e?.minWords != null ? null : THRESHOLDS.minAnswerMs;
   const tooShort = (floor !== null && lengthMs !== null && lengthMs < floor)
     || (e?.minWords != null && wordCount < e.minWords)
     || (lengthMs !== null && e?.minMs != null && lengthMs < e.minMs);
