@@ -66,6 +66,7 @@ export function SignIn(props: { onSignedIn: () => Promise<void> }) {
               <li>Any Google account</li>
               <li>A first answer in under 2 minutes</li>
               <li>Delete your data any time</li>
+              <li><a href="/sample-report">See a whole sample report</a></li>
             </ul>
           </div>
         </div>

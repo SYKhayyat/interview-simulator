@@ -6,7 +6,8 @@ import {
   type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
-import { renderSharePage, renderShareProblem } from './share-page.ts';
+import { renderSharePage, renderSamplePage, renderShareProblem } from './share-page.ts';
+import { SAMPLE_REPORT } from './sample-report.ts';
 
 export interface AppDeps {
   sim: Simulator;
@@ -529,6 +530,11 @@ export function createApp(d: AppDeps) {
       throw e;
     }
   });
+
+  // The sample report (idea 2): a whole report for a made-up candidate, for
+  // anyone deciding whether to try the app. Same page a share link uses, and
+  // safe for search engines to keep.
+  app.get('/sample-report', (c) => c.html(renderSamplePage(SAMPLE_REPORT, d.sttKeepsFillers)));
 
   app.route('/api', api);
   app.get('/healthz', (c) => c.json({ ok: true }));

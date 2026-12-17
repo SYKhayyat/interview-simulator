@@ -60,7 +60,7 @@ ${body}
 </html>`;
 }
 
-export function renderSharePage(shared: SharedReport, keepsFillers: boolean): string {
+export function renderSharePage(shared: SharedReport, keepsFillers: boolean, footer = 'A read-only copy from Interview Simulator. The recording is not included, and this link stops working after a while.'): string {
   const { owner, interview, report: r } = shared;
   const title = `${owner.firstName}'s interview report`;
   const about = [owner.role, day(interview.startedAt), interview.kind, `${interview.questions} question${interview.questions === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
@@ -77,7 +77,14 @@ export function renderSharePage(shared: SharedReport, keepsFillers: boolean): st
     ${r.answers.map((a) => answer(a, keepsFillers)).join('')}`;
   return page(title, `<header><h1>${esc(title)}</h1><p class="muted">${esc(about)}</p></header>
 <main>${body}</main>
-<footer class="muted">A read-only copy from Interview Simulator. The recording is not included, and this link stops working after a while.</footer>`);
+<footer class="muted">${esc(footer)}</footer>`);
+}
+
+/** The sample report page (idea 2): like a share link, but with a call to action and no expiry. */
+export function renderSamplePage(shared: SharedReport, keepsFillers: boolean): string {
+  const html = renderSharePage({ ...shared, owner: { ...shared.owner } }, keepsFillers,
+    'A sample report from Interview Simulator, for a made-up candidate. Make your own: practice one interview and get a report like this about you.');
+  return html.replace('<main>', '<main><p><a href="/">Practice one yourself — the report you get looks like this.</a></p>');
 }
 
 /** What a reader gets instead of a report: a plain sentence, not an error code. */
