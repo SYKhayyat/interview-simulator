@@ -28,7 +28,7 @@ export interface AnswerTalkBack {
  * The recording and the marked transcript sit in the open (idea 12); the rest
  * waits behind a disclosure, so an open card stays short on a phone.
  */
-export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; open: boolean; again?: boolean; talkBack?: AnswerTalkBack }) {
+export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; open: boolean; again?: boolean; talkBack?: AnswerTalkBack; /** The wording already shows under a fix on this page. */ sayAbove?: boolean }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
@@ -73,7 +73,7 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
       {lost >= 1000 && <p class="small muted">About {Math.round(lost / 1000)} seconds of this recording were lost: the microphone sent no sound at all. Gaps in the transcript there are not yours, and they are not counted against you.</p>}
       {fb?.improve && <div class="tip tip-improve"><h3>What to change</h3><p>{fb.improve}</p></div>}
-      {fb?.say && (
+      {fb?.say && !props.sayAbove && (
         <div class="tip tip-say"><h3>Try saying it like this</h3><p>“{fb.say}”</p>
           {fb.say.includes('[') && <p class="small muted">Put your own details where you see [brackets].</p>}</div>
       )}

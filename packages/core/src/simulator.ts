@@ -17,7 +17,7 @@ import {
   cleanComment, DISAGREEMENT_METRIC, parseTalkBackKind, parseTalkBackTarget, REPLY_METRIC, REPLIES_PER_REPORT, selfScore,
   SELF_SCORE_METRIC, talkBackKey, type ReplyStrategy, type TalkBackTarget,
 } from './talk-back.ts';
-import { STOCK_REPLY } from './interviewers.ts';
+import { planNext, STOCK_REPLY } from './interviewers.ts';
 import { extraKinds, fitKinds, isThemedType, KINDS_FROM, nextTurnPlan, planInterview, roomForKinds, turnType } from './question-plan.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, DeciderStrategy, IdGenerator, InterviewerStrategy, JudgeStrategy, ReportDraft, Repository,
@@ -589,12 +589,15 @@ export class Simulator {
       throw new DomainError('conflict', 'That question was already answered.');
     }
     await this.repo.touchInterview(interviewId, this.now());
-    // Ending early with this answer kept (idea 5): no next question is written
-    // — that would be a paid call nobody is waiting for — and the interview
-    // finishes as ended early, ready for its report.
+    // Ending with this answer kept (idea 5): no next question is written —
+    // that would be a paid call nobody is waiting for. When the plan had
+    // nothing left but an optional follow-up, the interview ran its course and
+    // completes; otherwise it ended early. Either way it is ready for its report.
     if (input.ending) {
       const now = this.now();
-      await this.repo.finishInterview(interviewId, { status: 'ended_early', endedAt: now, lastActivityAt: now });
+      const left = planNext({ interview, turns: [...turns.slice(0, -1), answered], mainQuestions: interview.questions }).ask;
+      const status = left === 'end' || left === 'follow_up_or_end' ? 'completed' : 'ended_early';
+      await this.repo.finishInterview(interviewId, { status, endedAt: now, lastActivityAt: now });
       return { interview: (await this.repo.getInterview(interviewId))!, answered, next: null };
     }
     const all = [...turns.slice(0, -1), answered];

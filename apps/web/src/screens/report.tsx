@@ -84,6 +84,14 @@ export function ReportScreen(props: { id: string }) {
   const worked = report?.status === 'ready'
     ? report.answers.filter((a) => a.good).sort((x, y) => (y.score ?? 0) - (x.score ?? 0))[0] ?? null
     : null;
+  // Each answer's "you could say" wording shows once: under the first fix for
+  // that answer (owner only), and then its answer card leaves it out.
+  const saidAbove = new Map<string, number>();
+  if (report?.status === 'ready' && owner) {
+    report.fixes.forEach((f, n) => {
+      if (!saidAbove.has(f.turnId) && report.answers.some((a) => a.turnId === f.turnId && a.say)) saidAbove.set(f.turnId, n);
+    });
+  }
   // Talking back (§4.2): the owner's own score, objections and the replies, kept in this view.
   const onTalkBack = (r: TalkBackResult) => setView((v) => (v ? withChangedFeedback(v, r) : v));
   const talkBack = report?.status === 'ready' && owner ? { reportId: report.id, feedback: view.feedback, onSaved: onTalkBack } : undefined;
@@ -164,13 +172,14 @@ export function ReportScreen(props: { id: string }) {
             <ol>
               {report.fixes.map((f, n) => {
                 // The cheap version of "next time" examples (idea 16): the fix's own
-                // answer already has a wording they could reuse — show it under the fix.
-                const say = report.answers.find((a) => a.turnId === f.turnId)?.say ?? null;
+                // answer already has a wording they could reuse — show it under the
+                // first fix for that answer, and the answer card leaves it out.
+                const say = owner && saidAbove.get(f.turnId) === n ? report.answers.find((a) => a.turnId === f.turnId)?.say ?? null : null;
                 return (
                   <li key={`${f.turnId}-${n}`}>
                     <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
                     {f.model && labels.has(f.model) && <> <a href={`#a-${f.model}`} class="fix-ref">like {labels.get(f.model)}</a></>}
-                    {owner && say && <p class="fix-say small muted">Next time, you could say: “{say}”</p>}
+                    {say && <p class="fix-say small muted">Next time, you could say: “{say}”</p>}
                     {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
                     {owner && (
                       <ObjectionForm id={interview.id} target={{ kind: 'fix', reportId: report.id, index: n }} turnId={f.turnId}
@@ -210,7 +219,7 @@ export function ReportScreen(props: { id: string }) {
           <h2 class="section-title" id="answers">Your answers</h2>
           {answered.map((t, i) => {
             const fb = report.answers.find((a) => a.turnId === t.id);
-            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} again={owner} talkBack={talkBack} />;
+            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} again={owner} talkBack={talkBack} sayAbove={saidAbove.has(t.id)} />;
           })}
 
           {owner && <SharePanel id={interview.id} />}

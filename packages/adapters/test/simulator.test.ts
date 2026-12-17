@@ -344,6 +344,27 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect(r.fixes).toHaveLength(3);
   });
 
+  it('ending with the last answer completes the interview, and ending sooner ends it early', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    const early = await sim.start(a, {});
+    const r = await sim.answer(a, early.interview.id, { turnId: early.turn.id, text: ANSWER, ending: true });
+    expect(r.next).toBeNull();
+    expect(r.interview.status).toBe('ended_early');
+    // Run a whole interview but end on its last turn instead of answering it normally.
+    let { interview, turn } = await sim.start(a, { length: 'short' });
+    for (let n = 0; n < 30; n++) {
+      const v = await sim.answer(a, interview.id, { turnId: turn.id, text: ANSWER, recordingMs: 60_000 });
+      if (!v.next) throw new Error('ran past the last turn');
+      interview = v.interview; turn = v.next;
+      if (turn.kind === 'closing') break;
+    }
+    expect(turn.kind).toBe('closing');
+    const last = await sim.answer(a, interview.id, { turnId: turn.id, text: ANSWER, ending: true });
+    expect(last.interview.status).toBe('completed');
+    expect(last.answered.reply ?? null).toBeNull();
+  });
+
   it('an abandoned interview settles to ended early after 15 minutes', async () => {
     const { sim, clock } = setup();
     const a = await user(sim);
