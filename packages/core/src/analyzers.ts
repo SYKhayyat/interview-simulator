@@ -5,7 +5,7 @@ import { normalizeStar, starFromRules } from './star.ts';
 import { answerIds, buildPacket } from './packet.ts';
 import type { AnalyzerInput, AnalyzerStrategy, Attachment, ChatMessage, LlmStrategy, ReportDraft } from './ports.ts';
 import { ANALYZER_PROMPT_VERSION, analyzerSystem, analyzerUser, parseJsonObject } from './prompts.ts';
-import type { AnswerFeedback, Fix, Measures, Packet, SkillResult, Star, Turn } from './types.ts';
+import type { AnswerFeedback, Fix, Measures, Packet, Report, SkillResult, Star, Turn } from './types.ts';
 
 /** A real excerpt of the answer: its longest sentence, trimmed to ~15 words. */
 export function representativeQuote(transcript: string): string {
@@ -160,6 +160,28 @@ function skillResults(raw: unknown, packet: Packet, byId: Map<string, Turn>): Sk
 
 interface LlmAnswer { id: string; note: string; good: string | null; improve: string | null; say: string | null; quote: string; quality: number | null; expectedLength: Measures['expectedLength']; rambling: boolean; ramblingQuote: string | null; ramblingReason: string | null; delivery: string | null; star: Star | null }
 
+const LAST_TIME_RESULTS = ['yes', 'partly', 'not_yet', 'no_chance'] as const;
+
+/**
+ * The "did you fix that?" reply (idea 1), taken only when it is whole: a known
+ * result, a note, and — unless there was no chance to show it — a quote that
+ * really is word for word in one of this interview's transcripts. Anything else
+ * drops the card; it never blocks the report. The simulator attaches the fix
+ * text it asked about.
+ */
+function parseLastTime(raw: unknown, turns: Turn[]): NonNullable<ReportDraft['lastTime']> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const result = String(r.result ?? '');
+  if (!LAST_TIME_RESULTS.includes(result as (typeof LAST_TIME_RESULTS)[number])) return null;
+  const note = String(r.note ?? '').trim();
+  if (!note) return null;
+  const q = typeof r.quote === 'string' ? r.quote.trim() : '';
+  const quote = q && turns.some((t) => quoteAppearsIn(q, t.answer!.transcript)) ? q : null;
+  if (result !== 'no_chance' && !quote) return null;
+  return { result: result as (typeof LAST_TIME_RESULTS)[number], note, quote };
+}
+
 /**
  * Rules for everything measurable, the LLM only for judgement (notes,
  * rambling, fixes). The LLM reads the interview as one JSON packet; when it
@@ -189,13 +211,13 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       });
       if (attachments.length === 0) throw new Error('This analyzer listens to the recordings, and none were found.');
     }
-    const packet = buildPacket(interview, turns, new Set(this.listens ? turns.filter((t) => input.audio?.has(t.id)).map((t) => t.id) : []), !!input.partial);
+    const packet = buildPacket(interview, turns, new Set(this.listens ? turns.filter((t) => input.audio?.has(t.id)).map((t) => t.id) : []), !!input.partial, input.lastTime ?? null);
     const step = input.step ?? 'report';
 
     const messages: ChatMessage[] = [{ role: 'user', content: analyzerUser(packet, this.listens), ...(attachments.length ? { attachments } : {}) }];
     let cost: number | null = 0;
     const ask = async (onDelta?: (t: string) => void) => {
-      const r = await this.ask(messages, turns.length, packet.skills?.length ?? 0, interview.id, step, !!input.partial, input.signal, onDelta);
+      const r = await this.ask(messages, turns.length, packet.skills?.length ?? 0, interview.id, step, !!input.partial, input.signal, onDelta, !!input.lastTime);
       cost = cost === null || r.costUsd === null ? null : cost + r.costUsd;
       return r;
     };
@@ -229,7 +251,12 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       };
     });
 
-    const llmFixes = parsed.fixes.filter((f) => byId.has(f.id)).map((f) => ({ turnId: byId.get(f.id)!.id, text: f.fix }));
+    const llmFixes = parsed.fixes.filter((f) => byId.has(f.id)).map((f) => ({
+      turnId: byId.get(f.id)!.id, text: f.fix,
+      // "Point at your own good answer" (idea 18): the model answer id becomes
+      // a turn id, or nothing when it names an answer that does not exist.
+      model: f.model && byId.has(f.model) ? byId.get(f.model)!.id : null,
+    }));
     const fixes = dedupe([...llmFixes, ...ruleFixes(turns, new Map(answers.map((a) => [a.turnId, a.measures])))]).slice(0, 3);
     const sampleTurn = parsed.sample ? byId.get(parsed.sample.id) : undefined;
     const skills = skillResults(parsed.raw.skills, packet, byId);
@@ -237,14 +264,16 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       answers, fixes, quality, ...(skills ? { skills } : {}),
       verdict: parsed.verdict || null,
       sample: sampleTurn ? { turnId: sampleTurn.id, text: parsed.sample!.answer } : null,
+      // Only asked for when the caller passed a previous fix (idea 1).
+      ...(input.lastTime ? { lastTime: parseLastTime(parsed.raw.last_time, turns) } : {}),
       promptVersion: this.promptVersion, model: `${this.llm.provider}/${this.llm.model}`,
       packet, costUsd: cost,
     };
   }
 
-  private async ask(messages: ChatMessage[], count: number, skills: number, interviewId: string, step: NonNullable<AnalyzerInput['step']>, partial: boolean, signal?: AbortSignal, onDelta?: (t: string) => void) {
+  private async ask(messages: ChatMessage[], count: number, skills: number, interviewId: string, step: NonNullable<AnalyzerInput['step']>, partial: boolean, signal?: AbortSignal, onDelta?: (t: string) => void, lastTime = false) {
     const req = {
-      system: analyzerSystem(this.listens, skills > 0, partial), messages, json: true, maxTokens: (this.listens ? 3000 : 2200) + 350 * count + 80 * skills, temperature: 0.2, signal,
+      system: analyzerSystem(this.listens, skills > 0, partial, lastTime), messages, json: true, maxTokens: (this.listens ? 3000 : 2200) + 350 * count + 80 * skills + (lastTime ? 150 : 0), temperature: 0.2, signal,
       meta: { step, interviewId, promptVersion: this.promptVersion },
     };
     const res = onDelta && this.llm.completeStream
@@ -262,7 +291,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       delivery: optionalText(a.delivery),
       star: normalizeStar(a.star),
     }));
-    const fixes = (Array.isArray(raw.fixes) ? raw.fixes : []).map((f: Record<string, unknown>) => ({ id: String(f.id ?? ''), fix: String(f.fix ?? '').trim() })).filter((f) => f.fix);
+    const fixes = (Array.isArray(raw.fixes) ? raw.fixes : []).map((f: Record<string, unknown>) => ({ id: String(f.id ?? ''), fix: String(f.fix ?? '').trim(), model: typeof f.model === 'string' ? f.model.trim() : null })).filter((f) => f.fix);
     const verdict = typeof raw.verdict === 'string' ? raw.verdict.trim() : '';
     const s = raw.sample as Record<string, unknown> | null | undefined;
     const sample = s && typeof s.answer === 'string' && s.answer.trim() ? { id: String(s.id ?? ''), answer: s.answer.trim() } : null;

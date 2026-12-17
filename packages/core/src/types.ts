@@ -359,6 +359,8 @@ export interface ThemeTrend {
 export interface HistorySummary {
   points: TrendPoint[];
   themes: ThemeTrend[];
+  /** The top fix of the newest ready report, so the next interview starts with it in mind (idea 1). */
+  topFix: string | null;
 }
 
 export interface AnswerFeedback {
@@ -390,6 +392,8 @@ export interface AnswerFeedback {
 export interface Fix {
   turnId: string;
   text: string;
+  /** Another answer of theirs that already shows the way (idea 18), when the fix points at one. */
+  model?: string | null;
 }
 
 export type ReportStatus = 'ready' | 'failed';
@@ -415,6 +419,20 @@ export interface Report {
   skills?: SkillResult[] | null;
   /** The goal picked at a check-in, before and after it; absent when none was picked. */
   goal?: GoalResult | null;
+  /**
+   * The previous report's top fix and how this interview did on it (idea 1).
+   * Null when there is no earlier ready report to compare with, or none of its
+   * fixes can be judged this time.
+   */
+  lastTime?: {
+    /** What the earlier fix said, in the analyzer's words. */
+    fix: string;
+    result: 'yes' | 'partly' | 'not_yet' | 'no_chance';
+    /** One or two sentences on what changed this time, or what to try next. */
+    note: string;
+    /** The words from one of this interview's answers that show it, word for word. */
+    quote?: string | null;
+  } | null;
   error: string | null;
 }
 
@@ -550,6 +568,8 @@ export interface Packet {
   /** Since packet-v4, and only with a job posting: each skill, and the answers to questions that aimed at it. */
   skills?: PacketSkill[];
   answers: PacketAnswer[];
+  /** The previous report's top fix, when the analyzer is asked about it (idea 1). Never stored in the packet itself. */
+  lastTime?: { fix: string } | null;
 }
 
 export interface PacketSkill {

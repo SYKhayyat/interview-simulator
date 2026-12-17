@@ -809,3 +809,17 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .options-menu summary { list-style: none; cursor: pointer; }
 .options-menu summary::-webkit-details-marker { display: none; }
 .options-pop { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(15 23 42 / .12); padding: .6rem .8rem; display: grid; gap: .4rem; min-width: 14rem; }
+
+/* The "Did you fix that?" card (idea 1) ---- */
+.last-time { border-left: 4px solid var(--line); }
+.last-time p { margin: 0 0 .3rem; }
+.last-time .lt-fix { margin-bottom: .45rem; }
+.lt-badge { display: inline-block; font-weight: 700; border-radius: 999px; padding: .05rem .65rem; margin-right: .3rem; font-size: .85rem; }
+.lt-yes { border-left-color: #22c55e; }
+.lt-yes .lt-badge { background: var(--green-l); color: #15803d; border: 1px solid #bbf7d0; }
+.lt-partly { border-left-color: #f59e0b; }
+.lt-partly .lt-badge { background: var(--amber-l); color: var(--amber); border: 1px solid #fde68a; }
+.lt-not-yet { border-left-color: #ef4444; }
+.lt-not-yet .lt-badge { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.lt-no-chance { border-left-color: var(--ink-2); }
+.lt-no-chance .lt-badge { background: #f1f5f9; color: var(--ink-2); border: 1px solid var(--line); }

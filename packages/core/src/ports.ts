@@ -163,6 +163,11 @@ export interface AnalyzerInput {
    * not seen yet as answers that are missing.
    */
   partial?: boolean;
+  /**
+   * The candidate's previous report's top fix, when there is one (idea 1): the
+   * analyzer answers how this interview did on it. Evals pass nothing.
+   */
+  lastTime?: { fix: string } | null;
 }
 
 export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample' | 'skills' | 'promptVersion' | 'model'> & {
@@ -172,6 +177,8 @@ export type ReportDraft = Pick<Report, 'answers' | 'fixes' | 'verdict' | 'sample
   packet?: Packet;
   /** Sum of the AI calls it made, when the provider reports prices. */
   costUsd?: number | null;
+  /** How this interview did on the previous report's top fix (idea 1), without the fix text: the simulator attaches that. */
+  lastTime?: { result: 'yes' | 'partly' | 'not_yet' | 'no_chance'; note: string; quote?: string | null } | null;
 };
 
 /** Turns a finished interview into a report. */

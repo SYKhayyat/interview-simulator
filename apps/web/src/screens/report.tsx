@@ -10,6 +10,7 @@ import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard } from './report/answer-card.tsx';
+import { LastTime } from './report/last-time.tsx';
 import { HearIt } from './report/hear-it.tsx';
 import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
@@ -142,6 +143,9 @@ export function ReportScreen(props: { id: string }) {
             </section>
           )}
 
+          {/* The "Did you fix that?" card (idea 1): from the second report on. */}
+          {owner && report.lastTime && <LastTime lastTime={report.lastTime} />}
+
           <nav class="jump" aria-label="Jump to">
             {report.fixes.length > 0 && <a href="#fixes">What to work on</a>}
             {report.sample && <a href="#sample">A stronger answer</a>}
@@ -165,6 +169,7 @@ export function ReportScreen(props: { id: string }) {
                 return (
                   <li key={`${f.turnId}-${n}`}>
                     <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
+                    {f.model && labels.has(f.model) && <> <a href={`#a-${f.model}`} class="fix-ref">like {labels.get(f.model)}</a></>}
                     {owner && say && <p class="fix-say small muted">Next time, you could say: “{say}”</p>}
                     {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
                     {owner && (

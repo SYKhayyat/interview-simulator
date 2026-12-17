@@ -25,7 +25,7 @@ function packetSkills(i: Partial<Pick<Interview, 'id' | 'mix' | 'format' | 'comp
  * attached. `partial`: a mid-interview check-in, which reads the answers so far
  * and is never stored, so it needs no packet version of its own.
  */
-export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | 'questions'> & { format?: InterviewFormat } & Partial<Pick<Interview, 'id' | 'mix' | 'competencies'>>, turns: Turn[], withAudio: Set<string> = new Set(), partial = false): Packet {
+export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | 'questions'> & { format?: InterviewFormat } & Partial<Pick<Interview, 'id' | 'mix' | 'competencies'>>, turns: Turn[], withAudio: Set<string> = new Set(), partial = false, lastTime: { fix: string } | null = null): Packet {
   const ids = answerIds(turns);
   const skills = packetSkills(interview, turns, ids);
   return {
@@ -36,6 +36,7 @@ export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | '
     questions: interview.questions,
     ...(partial ? { partial: true as const } : {}),
     ...(skills.length ? { skills } : {}),
+    ...(lastTime ? { lastTime } : {}),
     answers: turns.map((t, i): PacketAnswer => {
       const a = t.answer!;
       const m = measureTurn(t);

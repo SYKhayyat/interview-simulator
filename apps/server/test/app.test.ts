@@ -100,6 +100,36 @@ describe('HTTP API', () => {
     expect(audio.status).toBe(200);
   });
 
+  it('asks "did you fix that?" from the second report on (idea 1)', async () => {
+    const c = client(makeApp());
+    await c.signIn('s@example.edu');
+    await c.call('POST', '/api/notice');
+    const run = async (n: number) => {
+      const started = await c.call('POST', '/api/interviews', { targetRole: 'Data analyst', length: 'short' });
+      const id = started.body.interview.id;
+      let turn = started.body.turn;
+      for (let i = 0; i < n; i++) {
+        const f = new FormData();
+        f.set('turnId', turn.id);
+        f.set('recordingMs', '45000');
+        f.set('audio', new Blob([`Answer ${i}: I led the move and we shipped a week early.`], { type: 'text/plain' }), 'a.txt');
+        turn = (await c.call('POST', `/api/interviews/${id}/answer`, undefined, f)).body.next;
+        if (!turn) break;
+      }
+      if (turn) await c.call('POST', `/api/interviews/${id}/end`);
+      return (await c.call('POST', `/api/interviews/${id}/report`, {})).body.report;
+    };
+    const first = await run(2);
+    expect(first.lastTime ?? null).toBeNull();
+    const second = await run(2);
+    expect(second.lastTime).not.toBeNull();
+    expect(second.lastTime.fix).toBe(first.fixes[0].text);
+    expect(['yes', 'partly', 'not_yet', 'no_chance']).toContain(second.lastTime.result);
+    // The setup page carries the same fix into the next interview.
+    const summary = await c.call('GET', '/api/history/summary');
+    expect(summary.body.topFix).toBe(first.fixes[0].text);
+  });
+
   it('keeps the answer in progress when ending early (idea 5)', async () => {
     const c = client(makeApp());
     await c.signIn('s@example.edu');
