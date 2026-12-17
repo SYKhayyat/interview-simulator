@@ -141,12 +141,13 @@ export const api = {
   revokeShare: (shareId: string) => request<{ ok: true }>('DELETE', `/api/shares/${encodeURIComponent(shareId)}`),
 
   /** The recording and the answer itself; what the browser works out from it follows in `answerNumbers`. */
-  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean; hints: boolean }) => {
+  answer: (id: string, a: { turnId: string; audio: Blob; recordingMs: number; timedOut: boolean; hints: boolean; ending?: boolean }) => {
     const f = new FormData();
     f.set('turnId', a.turnId);
     f.set('recordingMs', String(Math.round(a.recordingMs)));
     f.set('timedOut', String(a.timedOut));
     if (!a.hints) f.set('hints', 'false');
+    if (a.ending) f.set('ending', 'true');
     f.set('audio', a.audio, `answer.${a.audio.type.includes('mp4') ? 'mp4' : a.audio.type.includes('ogg') ? 'ogg' : 'webm'}`);
     return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f, TIMEOUT_MS.upload);
   },

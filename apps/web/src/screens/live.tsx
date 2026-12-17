@@ -225,6 +225,7 @@ export function Live(props: { id: string }) {
         {s.error && (
           <ErrorBox message={s.error}>
             <div class="actions">
+              {ctl.canRetryAnswer && <button class="btn btn-primary" onClick={() => ctl.retryAnswer()}>Send my answer again</button>}
               <Link to={`/interviews/${s.interview.id}`} class="btn">See what was saved</Link>
               <Link to="/" class="btn">New interview</Link>
             </div>
@@ -286,8 +287,8 @@ export function Live(props: { id: string }) {
           )}
           {s.confirmingEnd ? (
             <div class="confirm" role="alertdialog" aria-label="End interview?">
-              <span>End the interview now? {s.phase === 'listening' ? 'The answer in progress is not saved. ' : ''}
-                {s.answered > 0 ? `You'll get a report on your ${s.answered} answer${s.answered > 1 ? 's' : ''}.` : 'No answers yet, so there will be no report.'}</span>
+              <span>End the interview now? {s.phase === 'listening' ? 'Your answer in progress is sent and kept first. ' : ''}
+                {s.answered > 0 ? `You'll get a report on your ${s.answered + (s.phase === 'listening' ? 1 : 0)} answer${s.answered + (s.phase === 'listening' ? 1 : 0) > 1 ? 's' : ''}.` : 'No answers yet, so there will be no report.'}</span>
               <button class="btn btn-danger" onClick={() => void ctl.end()}>End interview</button>
               <button class="btn" onClick={() => ctl.cancelEnd()}>Keep going</button>
             </div>

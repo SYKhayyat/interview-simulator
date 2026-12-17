@@ -173,6 +173,12 @@ export interface AnswerInput {
   pitch?: unknown;
   /** Where the microphone sent nothing (checked here), when the client could tell. */
   lostAudio?: unknown;
+  /**
+   * True when this answer is sent on the way to ending the interview early:
+   * what was said is kept, no next question is written, and the interview
+   * finishes as ended early (idea 5).
+   */
+  ending?: boolean;
 }
 
 export interface AnswerResult {
@@ -583,6 +589,14 @@ export class Simulator {
       throw new DomainError('conflict', 'That question was already answered.');
     }
     await this.repo.touchInterview(interviewId, this.now());
+    // Ending early with this answer kept (idea 5): no next question is written
+    // — that would be a paid call nobody is waiting for — and the interview
+    // finishes as ended early, ready for its report.
+    if (input.ending) {
+      const now = this.now();
+      await this.repo.finishInterview(interviewId, { status: 'ended_early', endedAt: now, lastActivityAt: now });
+      return { interview: (await this.repo.getInterview(interviewId))!, answered, next: null };
+    }
     const all = [...turns.slice(0, -1), answered];
     // Read while the next question is being written, so it adds no wait of its own.
     const reading = input.hints === false ? null : this.betweenAnswers(interview, answered);

@@ -314,6 +314,7 @@ export function createApp(d: AppDeps) {
       recordingMs: Number.isFinite(recordingMs) && recordingMs > 0 ? recordingMs : null,
       timedOut: form.get('timedOut') === 'true',
       hints: form.get('hints') !== 'false',
+      ending: form.get('ending') === 'true',
       pitch: typeof pitch === 'string' && pitch ? parseJson(pitch) : undefined,
       lostAudio: typeof lostAudio === 'string' && lostAudio ? parseJson(lostAudio) : undefined,
     });

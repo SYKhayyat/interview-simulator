@@ -132,6 +132,8 @@ export class InterviewController {
   private askNo = 0;
   /** The page is hidden: another app is in front, or the phone is locked. */
   private away = false;
+  /** The last answer that could not be saved, kept so it can be sent again (idea 4). */
+  private unsent: { blob: Blob; ms: number; timedOut: boolean } | null = null;
 
   constructor(interview: Interview, turn: Turn, answered: number, private readonly deps: ControllerDeps) {
     this.state = {
@@ -473,6 +475,7 @@ export class InterviewController {
     const { interview, turn } = this.state;
     try {
       const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut, hints: this.practice && this.deps.hints !== false });
+      this.unsent = null;
       this.endLongWait();
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
@@ -516,9 +519,26 @@ export class InterviewController {
         return this.upload(blob, ms, timedOut, 1, decoded);
       }
       const msg = e instanceof ApiError ? e.message : 'Something went wrong while saving your answer.';
+      // The recording stays in memory (until another answer begins), so "Send my
+      // answer again" can resend it: losing a two-minute answer is the worst
+      // thing this app can do to someone.
+      this.unsent = { blob, ms, timedOut };
       this.event('upload_error', { message: msg });
       this.set({ phase: 'failed', error: msg });
     }
+  }
+
+  /** Whether the answer that just failed is still here to be sent again. */
+  get canRetryAnswer(): boolean {
+    return this.state.phase === 'failed' && !!this.unsent;
+  }
+
+  /** "Send my answer again": resends the recording that failed to save. */
+  retryAnswer(): void {
+    const unsent = this.unsent;
+    if (!unsent || this.state.phase !== 'failed') return;
+    this.set({ phase: 'uploading', error: null, notice: 'Sending your answer again…' });
+    void this.upload(unsent.blob, unsent.ms, unsent.timedOut, 0, decodeRecording(unsent.blob));
   }
 
   /** A wait that runs on is broken with a sound ("Hmm, okay.") rather than left as dead air. */
@@ -591,6 +611,8 @@ export class InterviewController {
     try {
       const v = await api.view(this.state.interview.id);
       if (this.ending || this.disposed) return true;
+      // The conflict meant the answer was already saved: nothing is waiting to be sent.
+      this.unsent = null;
       const answered = v.turns.filter((t) => t.answer).length;
       if (v.interview.status !== 'in_progress') {
         await this.waitForLostAudio();
@@ -611,18 +633,33 @@ export class InterviewController {
   askEnd(): void { this.set({ confirmingEnd: true }); }
   cancelEnd(): void { this.set({ confirmingEnd: false }); }
 
-  /** End interview: the answer in progress is discarded (it was never submitted). */
+  /** End interview: the answer in progress is sent and kept first (idea 5), when there is one. */
   async end(): Promise<void> {
     this.ending = true;
     this.hush();
-    this.stopListening();
-    this.recorder.cancel();
+    const { interview, turn } = this.state;
+    if (this.state.phase === 'listening' && this.recorder.elapsedMs >= 1000) {
+      // Send what was said so far, then end. An answer that cannot be saved
+      // (nothing heard, offline) does not stop the ending: it just is not in the report.
+      this.stopListening();
+      this.set({ phase: 'uploading', confirmingEnd: false, notice: 'Sending your answer in progress, then ending…' });
+      const rec = await this.recorder.stop();
+      const decoded = decodeRecording(rec.blob);
+      try {
+        await api.answer(interview.id, { turnId: turn.id, audio: rec.blob, recordingMs: rec.ms, timedOut: false, hints: false, ending: true });
+        this.event('answer_kept_on_end', { ms: Math.round(rec.ms) });
+        void this.sendNumbers(decoded, interview.id, turn.id);
+      } catch { /* the answer could not be saved; the interview still ends */ }
+    } else {
+      this.stopListening();
+      this.recorder.cancel();
+    }
     stopSpeaking();
     this.set({ phase: 'uploading', confirmingEnd: false, notice: 'Ending the interview…' });
     try {
-      const { interview } = await api.end(this.state.interview.id);
+      const { interview: ended } = await api.end(interview.id);
       await this.waitForLostAudio();
-      this.set({ phase: 'finished', interview, notice: null });
+      this.set({ phase: 'finished', interview: ended, notice: null });
     } catch (e) {
       this.set({ phase: 'failed', error: e instanceof ApiError ? e.message : 'Could not end the interview.' });
     }
@@ -633,6 +670,7 @@ export class InterviewController {
     this.stopListening();
     this.recorder.cancel();
     stopSpeaking();
+    this.unsent = null;
     this.disposed = true;
     this.listeners.clear();
   }
