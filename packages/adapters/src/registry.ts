@@ -11,6 +11,7 @@ import { buildDecider } from './llm/decider.ts';
 import { DeepgramStt, MockStt, WhisperStt } from './speech/stt.ts';
 import { DeepgramTts, MockTts, OpenAiTts } from './speech/tts.ts';
 import type { FetchLike } from './llm/http.ts';
+import { HttpPageFetcher } from './page-fetcher.ts';
 
 export type Env = Record<string, string | undefined>;
 
@@ -173,6 +174,8 @@ export function buildStrategies(env: Env, repo: Repository, opts: { fetch?: Fetc
     tts: tts && loggedTts(tts, aiSink),
     vocabulary: buildVocabulary(env, llm),
     extractor: buildExtractor(env, llm),
+    // A pasted link to a posting is opened by the server itself.
+    pageFetcher: new HttpPageFetcher(opts.fetch),
     config: configFrom(env),
   };
 }

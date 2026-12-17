@@ -111,6 +111,11 @@ The limit is enforced in the browser; the server enforces the upload size.
   candidate is never told which question was for which skill. The report says "you
   showed this", "we asked, but it didn't come through" or "it never came up", and
   a skill that never came up is not counted against anyone.
+  Since 2026-12-17 a link to the posting can be pasted instead of its text. The
+  server opens the page (public http(s) addresses only, checked at every redirect,
+  2 MB at most, 10 s), takes the posting from its JobPosting markup or else the
+  page text, and reads that as if it were pasted. A link counts against the same
+  20 a day. Sites that need a sign-in (LinkedIn, often) get "paste the text instead".
 - **No story bank.** It was built in the tailoring branch and taken out: a place to
   write stories is a different product from practising an interview.
 - **A report can be shared by link or printed** (decided 2026-12-15). A link works for

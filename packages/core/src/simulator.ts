@@ -8,6 +8,7 @@ import { Evals, reportTimeout, type BuildInfo } from './evals.ts';
 import { latestReport } from './latest.ts';
 import { aggregate } from './aggregate.ts';
 import { cleanCompetencies, cleanRoleTitle, MAX_POSTING_CHARS, MIN_POSTING_CHARS } from './competencies.ts';
+import { blockedLink, postingFromHtml, postingLink } from './posting-link.ts';
 import { attemptMeasures, compareAttempts, type DrillComparison } from './drill.ts';
 import { INTERVIEW_FORMATS } from './formats.ts';
 import { timingFromWords } from './measures.ts';
@@ -20,7 +21,7 @@ import {
 import { planNext, STOCK_REPLY } from './interviewers.ts';
 import { extraKinds, fitKinds, isThemedType, KINDS_FROM, nextTurnPlan, planInterview, roomForKinds, turnType } from './question-plan.ts';
 import type {
-  AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, DeciderStrategy, IdGenerator, InterviewerStrategy, JudgeStrategy, ReportDraft, Repository,
+  AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, PageFetcher, DeciderStrategy, IdGenerator, InterviewerStrategy, JudgeStrategy, ReportDraft, Repository,
   RolePolicy, SttStrategy, VocabularyStrategy,
 } from './ports.ts';
 import { summarizeTeam, type TeamRow, type TeamSummary } from './team.ts';
@@ -93,6 +94,8 @@ export interface SimulatorDeps {
   vocabulary?: VocabularyStrategy;
   /** Absent: nothing reads a job posting, and the interview starts without one. */
   extractor?: CompetencyExtractor;
+  /** Opens a pasted link to a posting. Absent: a link is refused, and the text must be pasted. */
+  pageFetcher?: PageFetcher;
   config?: Partial<SimulatorConfig>;
   /** Called on each retry; handy for metrics. */
   onRetry?: (step: string, error: unknown) => void;
@@ -121,6 +124,9 @@ export interface CapStatus {
   remaining: number;
   resetsAt: string;
 }
+
+/** How long a pasted link may take to open. */
+const PAGE_TIMEOUT_MS = 10_000;
 
 /** Job postings read per account per day: each one is a paid call. */
 const POSTINGS_PER_DAY = 20;
@@ -481,13 +487,16 @@ export class Simulator {
    * feature: the list is empty and the interview starts without it.
    */
   async extractCompetencies(account: Account, posting: unknown): Promise<CompetencyExtraction> {
-    const text = typeof posting === 'string' ? posting.trim() : '';
-    if (text.length < MIN_POSTING_CHARS) throw new DomainError('invalid', 'That is too short to be a job posting. Paste more of it, or start without it.');
-    if (text.length > MAX_POSTING_CHARS) throw new DomainError('invalid', `That is longer than ${MAX_POSTING_CHARS} characters. Paste the part of the posting that describes the job.`);
+    let text = typeof posting === 'string' ? posting.trim() : '';
+    const link = postingLink(text);
+    if (!link && text.length < MIN_POSTING_CHARS) throw new DomainError('invalid', 'That is too short to be a job posting. Paste more of it, or start without it.');
+    if (!link && text.length > MAX_POSTING_CHARS) throw new DomainError('invalid', `That is longer than ${MAX_POSTING_CHARS} characters. Paste the part of the posting that describes the job.`);
     const extractor = this.deps.extractor;
     if (!extractor) throw new DomainError('ai_unavailable', 'Reading a job posting is not enabled on this server. Start the interview without it.');
     await this.checkBudget(account);
+    // A link counts against the same daily allowance, so the box cannot be used to fetch pages at will.
     await this.limit(`posting:${account.id}`, POSTINGS_PER_DAY, 'reading job postings');
+    if (link) text = await this.readPostingLink(account, link);
     try {
       const out = await withTimeout(
         (signal) => extractor.extract(text, { interviewId: null }, signal), this.config.aiTimeoutMs, 'The job posting',
@@ -497,6 +506,26 @@ export class Simulator {
       console.error(`[posting] ${account.id}: ${errorMessage(e)}`);
       return { roleTitle: null, competencies: [] };
     }
+  }
+
+  /** The posting text of a pasted link; a refusal says to paste the text instead. */
+  private async readPostingLink(account: Account, link: URL): Promise<string> {
+    const pasteInstead = 'Copy the posting\'s text and paste that instead.';
+    if (blockedLink(link)) throw new DomainError('invalid', `That link is not a public web page. ${pasteInstead}`);
+    const fetcher = this.deps.pageFetcher;
+    if (!fetcher) throw new DomainError('invalid', `This server cannot open links. ${pasteInstead}`);
+    let html: string;
+    try {
+      html = await withTimeout((signal) => fetcher.fetchPage(link, signal), PAGE_TIMEOUT_MS, 'The posting link');
+    } catch (e) {
+      console.error(`[posting] ${account.id} link ${link.hostname}: ${errorMessage(e)}`);
+      throw new DomainError('invalid', `We could not open that link. Some sites, like LinkedIn, only show a posting after you sign in. ${pasteInstead}`);
+    }
+    const text = postingFromHtml(html);
+    if (text.length < MIN_POSTING_CHARS * 3) {
+      throw new DomainError('invalid', `That page did not show a posting we could read. Some sites, like LinkedIn, only show it after you sign in. ${pasteInstead}`);
+    }
+    return text;
   }
 
   /** Records an answer and returns the interviewer's next turn (null when the interview is over). */

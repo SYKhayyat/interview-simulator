@@ -9,3 +9,4 @@ export * from './speech/stt.ts';
 export * from './speech/tts.ts';
 export * from './registry.ts';
 // Node-only modules are imported by path: '@isim/adapters/sql/node-sqlite', '@isim/adapters/blob/fs'.
+export * from './page-fetcher.ts';

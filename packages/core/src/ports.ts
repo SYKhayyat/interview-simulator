@@ -108,6 +108,15 @@ export interface VocabularyStrategy {
   terms(role: string, meta: Pick<CallMeta, 'interviewId'>, signal?: AbortSignal): Promise<string[]>;
 }
 
+/**
+ * Opens a public web page and returns its HTML, for a pasted link to a job
+ * posting. It must refuse anything that is not a public http(s) page, at every
+ * redirect, and stop reading a page that is too large.
+ */
+export interface PageFetcher {
+  fetchPage(url: URL, signal: AbortSignal): Promise<string>;
+}
+
 /** What a pasted job posting says the interview should probe. */
 export interface CompetencyExtraction {
   roleTitle: string | null;

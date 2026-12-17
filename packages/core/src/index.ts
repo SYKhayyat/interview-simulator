@@ -5,6 +5,7 @@ export * from './measures.ts';
 export * from './prompts.ts';
 export * from './vocabulary.ts';
 export * from './competencies.ts';
+export * from './posting-link.ts';
 export * from './interviewers.ts';
 export * from './question-plan.ts';
 export * from './analyzers.ts';
