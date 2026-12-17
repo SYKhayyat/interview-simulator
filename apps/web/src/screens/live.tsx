@@ -99,6 +99,35 @@ export function Live(props: { id: string }) {
     return () => window.removeEventListener('beforeunload', h);
   }, [state?.phase]);
 
+  // Space finishes the answer, so nobody hunts for the mouse mid-answer. It waits
+  // a second, so a stray press cannot send an empty one, and steps aside for
+  // everything that already uses Space: typing, a focused button or link, the
+  // check-in, the end confirmation, a paused answer.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat) return;
+      const c = ctlRef.current;
+      if (!c) return;
+      const s = c.state;
+      if (s.phase !== 'listening' || s.repeating || s.confirmingEnd || s.checkingIn || s.error) return;
+      // Same guards as the Done button: a paused answer with almost nothing on
+      // it continues on its own, and Space does not finish it.
+      if (s.paused && s.elapsedMs < 2000) return;
+      if (s.elapsedMs < 1000) return;
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName;
+      if (t && (t.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
+      // A focused button or link gets the keypress itself; Space on a closed
+      // <details> opens it. Only a bare page-wide press finishes the answer.
+      if (t && (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY')) return;
+      e.preventDefault();
+      api.event(s.interview.id, 'answer_done_space', s.turn.id);
+      void c.done();
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
   if (error) return <div class="narrow"><ErrorBox message={error} /><p><Link to="/history">Go to History</Link></p></div>;
   if (!ctl || !state) return <Loading label="Loading the interview…" />;
 
@@ -119,6 +148,9 @@ export function Live(props: { id: string }) {
   const recording = s.phase === 'listening' && !s.paused && !s.repeating && !s.micLost;
   // Sending a paused answer with next to nothing in it only comes back as "nothing heard".
   const nothingYet = s.paused && s.elapsedMs < 2000;
+  // Whether ending now would keep the answer in progress (idea 5): the same test end() applies.
+  const keptOnEnd = s.phase === 'listening' && s.elapsedMs >= 1000;
+  const totalOnEnd = s.answered + (keptOnEnd ? 1 : 0);
   // Phones are never asked for a live transcript, so there is no box to explain there.
   const hasLiveBox = s.liveAvailable || s.liveFailed;
   const speaker = asking ? (s.voicePlaying ? 'Interviewer is speaking' : 'One moment…')
@@ -157,16 +189,30 @@ export function Live(props: { id: string }) {
           {practice && s.turn.kind === 'follow_up' && ' · follow-up'}
           {s.interview.targetRole && ` · ${s.interview.targetRole}`}
         </span>
-        {practice && !oneWay && (
-          <span class="timer-row">
-            {timerOn && s.phase === 'listening' && (
-              <span class={`timer ${s.warned ? 'timer-warn' : ''}`} aria-live="off">{duration(s.elapsedMs)} / {duration(me.config.maxAnswerMs)}</span>
-            )}
-            <button class="btn-link small" onClick={() => {
-              setShowTimer(!showTimer);
-              api.event(s.interview.id, showTimer ? 'timer_hidden' : 'timer_shown', s.turn.id);
-            }}>{showTimer ? 'Hide timer' : 'Show timer'}</button>
-          </span>
+        {/* The display toggles live here, out of the way (idea 7): one quiet menu,
+            so the interview screen keeps a single main button and a few quiet ones. */}
+        {practice && !oneWay && (s.phase === 'listening' || timerOn || hasLiveBox) && (
+          <details class="options-menu">
+            <summary class="btn-link small">Options</summary>
+            <div class="options-pop">
+              <label class="aid">
+                <input type="checkbox" checked={showTimer} onChange={() => {
+                  setShowTimer(!showTimer);
+                  api.event(s.interview.id, showTimer ? 'timer_hidden' : 'timer_shown', s.turn.id);
+                }} />
+                <span>Show the timer</span>
+              </label>
+              {s.liveAvailable && (
+                <label class="aid">
+                  <input type="checkbox" checked={showLive} onChange={() => {
+                    setShowLive(!showLive);
+                    api.event(s.interview.id, showLive ? 'transcript_hidden' : 'transcript_shown', s.turn.id);
+                  }} />
+                  <span>Show my words as I speak</span>
+                </label>
+              )}
+            </div>
+          </details>
         )}
       </div>
 
@@ -199,6 +245,7 @@ export function Live(props: { id: string }) {
         {s.error && (
           <ErrorBox message={s.error}>
             <div class="actions">
+              {ctl.canRetryAnswer && <button class="btn btn-primary" onClick={() => ctl.retryAnswer()}>Send my answer again</button>}
               <Link to={`/interviews/${s.interview.id}`} class="btn">See what was saved</Link>
               <Link to="/" class="btn">New interview</Link>
             </div>
@@ -212,12 +259,6 @@ export function Live(props: { id: string }) {
           <div class="transcript-box">
             <div class="transcript-head">
               <span class="small muted">Live transcript {s.liveAvailable ? '(preview)' : ''}</span>
-              {s.liveAvailable && (
-                <button class="btn-link small" onClick={() => {
-                  setShowLive(!showLive);
-                  api.event(s.interview.id, showLive ? 'transcript_hidden' : 'transcript_shown', s.turn.id);
-                }}>{showLive ? 'Hide' : 'Show'}</button>
-              )}
             </div>
             {s.liveAvailable
               ? showLive && <p class="transcript">{s.live || <span class="muted">{s.paused ? 'Paused.' : 'Listening… take your time. Silences are fine.'}</span>}</p>
@@ -239,7 +280,12 @@ export function Live(props: { id: string }) {
               {s.repeating ? 'Repeating…' : s.repeatUsed ? 'Already repeated' : 'Could you repeat that?'}
             </button>
           )}
-          {s.phase === 'listening' && <button class={`btn btn-lg ${s.paused ? '' : 'btn-primary'}`} disabled={s.repeating || nothingYet} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>}
+          {s.phase === 'listening' && (
+            <span class="done-with-space">
+              <button class={`btn btn-lg ${s.paused ? '' : 'btn-primary'}`} disabled={s.repeating || nothingYet} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>
+              {!s.paused && <span class="small muted" aria-hidden="true">or press Space</span>}
+            </span>
+          )}
           {s.phase === 'uploading' && <button class="btn btn-primary btn-lg" disabled><Spinner /> Saving your answer…</button>}
           {s.phase === 'thinking' && <button class="btn btn-primary btn-lg" onClick={() => ctl.startTake()}>I'm ready, start recording</button>}
           {s.phase === 'speaking' && (s.reply
@@ -255,8 +301,8 @@ export function Live(props: { id: string }) {
           )}
           {s.confirmingEnd ? (
             <div class="confirm" role="alertdialog" aria-label="End interview?">
-              <span>End the interview now? {s.phase === 'listening' ? 'The answer in progress is not saved. ' : ''}
-                {s.answered > 0 ? `You'll get a report on your ${s.answered} answer${s.answered > 1 ? 's' : ''}.` : 'No answers yet, so there will be no report.'}</span>
+              <span>End the interview now? {keptOnEnd ? 'Your answer in progress is sent and kept first. ' : ''}
+                {totalOnEnd > 0 ? `You'll get a report on your ${totalOnEnd} answer${totalOnEnd > 1 ? 's' : ''}.` : 'No answers yet, so there will be no report.'}</span>
               <button class="btn btn-danger" onClick={() => void ctl.end()}>End interview</button>
               <button class="btn" onClick={() => ctl.cancelEnd()}>Keep going</button>
             </div>

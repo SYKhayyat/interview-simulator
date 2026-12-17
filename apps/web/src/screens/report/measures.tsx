@@ -5,12 +5,33 @@ import type { Measures } from '@isim/core';
 import { Tile } from '../../components.tsx';
 import { duration, seconds } from '../../lib/format.ts';
 
+/** One line of advice per flagged measure (idea 10), in the order the flags render. */
+const FLAG_TIPS: [keyof Measures['flags'], string][] = [
+  ['fillers', 'Pause in silence instead of filling the gap — the pause reads as thinking.'],
+  ['tooShort', 'Add one specific example: what happened, what you did, and how it turned out.'],
+  ['tooLong', 'Pick the two points that matter most, say them, then stop.'],
+  ['slowStart', 'A short pause to think is fine. If it runs long, say “Let me think for a moment”, then begin.'],
+  ['rambling', 'Land on one sentence: the result, or your main point.'],
+  ['tooFast', 'Slow down to about 140 words a minute, and take a breath between points.'],
+  ['tooSlow', 'Pick up the pace a little, to about 140 words a minute, so your energy comes through.'],
+  ['longPause', 'Know your story’s next step before you start, or say that you need a moment.'],
+  ['repeats', 'Pause, then say the sentence once.'],
+];
+
 export function Flags(props: { m: Measures }) {
   const f = props.m.flags;
   const names = [f.fillers && 'fillers', f.tooShort && 'short', f.tooLong && 'long', f.slowStart && 'slow start', f.rambling && 'rambling',
     f.tooFast && 'fast', f.tooSlow && 'slow', f.longPause && 'long pause', f.repeats && 'repeats'].filter(Boolean);
   if (!names.length) return null;
-  return <span class="flags">{names.map((n) => <span key={n} class="chip">⚑ {n}</span>)}</span>;
+  const tips = FLAG_TIPS.filter(([k]) => f[k]).map(([, tip]) => tip);
+  return (
+    <div class="flags-block">
+      <span class="flags">{names.map((n) => <span key={n} class="chip">⚑ {n}</span>)}</span>
+      <ul class="flag-tips small">
+        {tips.map((t) => <li key={t}>{t}</li>)}
+      </ul>
+    </div>
+  );
 }
 
 function lengthNote({ flags, expectedLength: e, wordCount }: Measures): string {

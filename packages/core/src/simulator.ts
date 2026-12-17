@@ -173,6 +173,12 @@ export interface AnswerInput {
   pitch?: unknown;
   /** Where the microphone sent nothing (checked here), when the client could tell. */
   lostAudio?: unknown;
+  /**
+   * True when this answer is sent on the way to ending the interview early:
+   * what was said is kept, no next question is written, and the interview
+   * finishes as ended early (idea 5).
+   */
+  ending?: boolean;
 }
 
 export interface AnswerResult {
@@ -583,6 +589,14 @@ export class Simulator {
       throw new DomainError('conflict', 'That question was already answered.');
     }
     await this.repo.touchInterview(interviewId, this.now());
+    // Ending early with this answer kept (idea 5): no next question is written
+    // — that would be a paid call nobody is waiting for — and the interview
+    // finishes as ended early, ready for its report.
+    if (input.ending) {
+      const now = this.now();
+      await this.repo.finishInterview(interviewId, { status: 'ended_early', endedAt: now, lastActivityAt: now });
+      return { interview: (await this.repo.getInterview(interviewId))!, answered, next: null };
+    }
     const all = [...turns.slice(0, -1), answered];
     // Read while the next question is being written, so it adds no wait of its own.
     const reading = input.hints === false ? null : this.betweenAnswers(interview, answered);
@@ -811,7 +825,7 @@ export class Simulator {
    */
   async historySummary(account: Account): Promise<HistorySummary> {
     const list = (await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 500 })).map((i) => this.settle(i));
-    if (!list.length) return { points: [], themes: [] };
+    if (!list.length) return { points: [], themes: [], topFix: null };
     const parts = await this.repo.turnsAndReports(list.map((i) => i.id));
     const points: TrendPoint[] = list.map((i) => {
       const report = latestReport(parts.get(i.id)?.reports ?? []);
@@ -845,7 +859,23 @@ export class Simulator {
       }
     }
     const themes: ThemeTrend[] = QUESTION_THEMES.filter((t) => byTheme.has(t)).map((theme) => ({ theme, points: byTheme.get(theme)! }));
-    return { points: points.sort((a, b) => a.startedAt.localeCompare(b.startedAt)), themes };
+    // The newest ready report's top fix (idea 1): the next interview starts with it in mind.
+    const topFix = await this.topFix(account);
+    return { points: points.sort((a, b) => a.startedAt.localeCompare(b.startedAt)), themes, topFix };
+  }
+
+  /**
+   * The top fix of the newest ready report (idea 1) — the cheap read the setup
+   * page makes before every interview: a few rows and their reports, no turns,
+   * no measures. listInterviews comes newest first, so the first hit is it.
+   */
+  async topFix(account: Account): Promise<string | null> {
+    const list = await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 25 });
+    for (const i of list) {
+      const rep = latestReport(await this.repo.listReports(i.id));
+      if (rep?.status === 'ready' && rep.fixes[0]) return rep.fixes[0].text;
+    }
+    return null;
   }
 
   /**
@@ -1007,7 +1037,7 @@ export class Simulator {
         // Not a stored report: the id names this answer set, not a row.
         id: this.deps.ids.next(), interviewId: interview.id, createdAt: this.now(), status: 'ready', analyzer: this.deps.analyzer.id,
         promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
-        verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence,
+        verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence, lastTime: draft.lastTime ?? null,
         ...(draft.skills ? { skills: draft.skills } : {}), error: null,
       };
       return { report, answered: turns.length, total: interview.questions, turns };
@@ -1023,18 +1053,45 @@ export class Simulator {
     return 2 * reportTimeout(this.config.reportTimeoutMs, i.questions * 3) + 10_000;
   }
 
-  /** One analyzer run over these turns. Shared by the final report and a mid-interview check-in. */
-  private async analyzeTurns(interview: Interview, analyzer: AnalyzerStrategy, turns: Turn[], account?: Account, onToken?: (t: string) => void, partial = false): Promise<ReportDraft> {
+  /**
+   * The previous report's top fix (idea 1): the first fix of the newest ready
+   * report written before this interview started, from any of the owner's
+   * interviews — a drill's fix is as real as a live one's.
+   */
+  private async previousTopFix(interview: Interview): Promise<{ fix: string } | null> {
+    const rows = await this.repo.listInterviews({ ownerId: interview.ownerId, limit: 25 });
+    const earlier = rows
+      // Equal start instants count too: two interviews begun in the same
+      // millisecond still have an earlier and a later one by id.
+      .filter((r) => r.id !== interview.id && r.startedAt <= interview.startedAt)
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || (a.id < b.id ? 1 : -1));
+    for (const row of earlier) {
+      const rep = latestReport(await this.repo.listReports(row.id));
+      if (rep?.status === 'ready' && rep.fixes[0]) return { fix: rep.fixes[0].text };
+    }
+    return null;
+  }
+
+  /** One analyzer run over these turns. Shared by the final report and a mid-interview check-in. The lastTime here carries the fix text. */
+  private async analyzeTurns(interview: Interview, analyzer: AnalyzerStrategy, turns: Turn[], account?: Account, onToken?: (t: string) => void, partial = false): Promise<ReportDraft & { lastTime: Report['lastTime'] }> {
     const audio = analyzer.listens ? await this.recordings(turns) : undefined;
+    // Idea 1: the analyzer also answers how this interview did on the previous
+    // report's top fix, when the owner has one. An analyzer that cannot answer
+    // it ignores it, and a missing one costs nothing.
+    const previousFix = partial ? null : await this.previousTopFix(interview);
     // Nobody is waiting mid-sentence for a report, so an overloaded model gets longer to recover.
-    return retry(
+    const draft = await retry(
       async () => {
         simulateFailure(account, 'report');
-        return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio, onToken, partial }), (analyzer.listens ? 3 : 1) * reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
+        return withTimeout((signal) => analyzer.analyze({ interview, turns, signal, audio, onToken, partial, lastTime: previousFix }), (analyzer.listens ? 3 : 1) * reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
       },
       (e) => this.deps.onRetry?.('report', e),
       [2000, 5000, 10_000],
     );
+    // The analyzer judged it; this names what it judged. A draft without an
+    // answer (an analyzer that does not know the question) reports nothing.
+    const lastTime: Report['lastTime'] = previousFix && draft.lastTime ? { fix: previousFix.fix, ...draft.lastTime } : null;
+    return { ...draft, lastTime };
   }
 
   private async produceReport(interview: Interview, analyzer: AnalyzerStrategy, account?: Account, onToken?: (t: string) => void): Promise<Report> {
@@ -1049,7 +1106,7 @@ export class Simulator {
       // Read from the timeline, so a report produced again reads the same.
       const mark = goalMark(await this.repo.listEvents(interview.id));
       const report: Report = { ...base, status: 'ready', promptVersion: draft.promptVersion, model: draft.model, answers: draft.answers, fixes: draft.fixes,
-        verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence,
+        verdict: draft.verdict ?? null, sample: draft.sample ?? null, band, confidence, lastTime: draft.lastTime ?? null,
         ...(draft.skills ? { skills: draft.skills } : {}), ...(mark ? { goal: goalResult(mark.goal, draft.answers, mark.splitAt) } : {}), error: null };
       await this.repo.saveReport(report);
       await this.saveReportGrades(report, draft.quality ?? {}, analyzer.id);
@@ -1344,7 +1401,9 @@ export class Simulator {
     const draft = await withTimeout((signal) => analyzer.analyze({ interview, turns, signal }), reportTimeout(this.config.reportTimeoutMs, turns.length), 'The report');
     return {
       before,
-      after: { id: 'replay', interviewId: id, createdAt: this.now(), status: 'ready', analyzer: analyzer.id, error: null, ...draft },
+      // An eval replay has no previous report of its own behind it, so the "did
+      // you fix that?" card never shows on one.
+      after: { id: 'replay', interviewId: id, createdAt: this.now(), status: 'ready', analyzer: analyzer.id, error: null, ...draft, lastTime: null },
     };
   }
 }

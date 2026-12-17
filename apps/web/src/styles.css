@@ -22,6 +22,9 @@
   --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 16px rgba(15, 23, 42, .05);
   --shadow-lg: 0 10px 40px rgba(37, 99, 235, .14), 0 2px 6px rgba(15, 23, 42, .06);
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  /* The display face for headings (idea 9): a serif, so the app does not read
+     as yet another sans-serif AI tool. */
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
   color: var(--ink);
   background: var(--bg);
   line-height: 1.55;
@@ -34,8 +37,9 @@ body {
   background: radial-gradient(1200px 500px at 50% -200px, #e0e7ff 0%, rgba(224, 231, 255, 0) 70%), var(--bg);
   background-repeat: no-repeat;
 }
-h1 { font-size: 1.75rem; margin: 0 0 .5rem; line-height: 1.2; letter-spacing: -.02em; }
-h2 { font-size: 1.15rem; margin: 0 0 .75rem; letter-spacing: -.01em; }
+h1, h2, .hero-title, .section-title, .brand-name { font-family: var(--font-display); font-weight: 650; }
+h1 { font-size: 1.75rem; margin: 0 0 .5rem; line-height: 1.2; letter-spacing: -.01em; }
+h2 { font-size: 1.15rem; margin: 0 0 .75rem; letter-spacing: -.005em; }
 .lead { font-size: 1.05rem; color: var(--ink-2); margin: 0 0 1.25rem; }
 a { color: var(--blue); }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -172,7 +176,6 @@ textarea { resize: vertical; margin-top: .75rem; }
 .eyebrow { display: inline-flex; align-items: center; gap: .4rem; font-size: .82rem; font-weight: 650; color: var(--blue-d); background: #fff; border: 1px solid #c7d2fe; border-radius: 999px; padding: .25rem .75rem; margin-bottom: 1rem; box-shadow: var(--shadow); }
 .eyebrow .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .2); }
 .hero-title { font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.08; letter-spacing: -.035em; margin: 0 0 1rem; }
-.grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hero-sub { font-size: 1.12rem; color: var(--ink-2); margin: 0 0 1.75rem; max-width: 34rem; }
 .signin-box { max-width: 24rem; }
 .signin-box .btn-google { width: 100%; }
@@ -188,6 +191,8 @@ textarea { resize: vertical; margin-top: .75rem; }
 .preview-top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
 .preview-label { font-size: .78rem; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; }
 .preview-q { font-weight: 650; margin: 0 0 .5rem; }
+.preview-answer { margin: 0 0 .25rem; line-height: 1.7; }
+.preview-answer mark { background: var(--amber-l); color: var(--amber); padding: 0 .15rem; border-radius: 3px; }
 .preview .wave { height: 36px; margin: .25rem 0 .5rem; justify-content: flex-start; }
 .preview .tip { margin: .5rem 0 0; font-size: .9rem; }
 
@@ -268,6 +273,8 @@ textarea { resize: vertical; margin-top: .75rem; }
 .transcript { margin: .25rem 0 0; white-space: pre-wrap; max-height: 12rem; overflow: auto; }
 .live-actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; margin-top: 1.25rem; }
 .live-actions .btn { min-width: 14rem; }
+.done-with-space { display: inline-flex; flex-direction: column; align-items: center; gap: .15rem; }
+.done-with-space .small { line-height: 1; }
 .end-row { text-align: center; margin-top: .5rem; }
 .end-row > .btn-link { color: var(--ink-2); }
 .end-row > .btn-link + .btn-link { margin-left: 1.5rem; }
@@ -324,7 +331,13 @@ textarea { resize: vertical; margin-top: .75rem; }
 .answer[open] > summary::before { transform: rotate(90deg); }
 .answer-label { font-weight: 700; color: var(--blue-d); white-space: nowrap; }
 .answer-q { font-weight: 600; flex: 1 1 18rem; }
+.flag-count { font-size: .75rem; border-radius: 999px; padding: 0 .5rem; white-space: nowrap; }
+.flag-count-none { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.flag-count-some { background: var(--amber-l); color: var(--amber); border: 1px solid #fde68a; }
 .flags { display: flex; gap: .25rem; flex-wrap: wrap; }
+.flags-block { margin-top: .4rem; }
+.flag-tips { margin: .35rem 0 0; padding-left: 1.1rem; color: var(--ink-2); }
+.flag-tips li { margin: .15rem 0; }
 .chip { font-size: .75rem; background: var(--amber-l); color: var(--amber); border: 1px solid #fde68a; border-radius: 999px; padding: 0 .5rem; }
 .note { margin-top: .75rem; }
 .note p { margin: 0 0 .5rem; }
@@ -422,7 +435,11 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 
 /* Report intelligence: band, aggregate, STAR, delivery signals, rewrite diff ---- */
 .band { margin: .3rem 0; font-size: 1.05rem; }
+.worked-line { margin: .4rem 0 0; }
+.worked-line .fix-ref { margin-left: .25rem; }
+.fix-say { margin: .3rem 0 0; }
 .aggregate h3, .delivery-read h3 { font-size: 1rem; margin: .8rem 0 .4rem; }
+.summary-line { margin: .2rem 0 .6rem; color: var(--ink-2); }
 .star-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
 .star-items { display: flex; gap: .4rem; flex-wrap: wrap; }
 .star-item { display: inline-flex; gap: .25rem; align-items: baseline; padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 999px; font-variant-numeric: tabular-nums; }
@@ -751,3 +768,63 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .topbar .nav .btn-link { padding-left: .4rem; padding-right: 0; }
   .start-buttons .btn { padding: .4rem .5rem; font-size: .92rem; }
 }
+
+/* The marked transcript and its player (ideas 12 and 13) ---- */
+.transcript-player { margin: .75rem 0; }
+.mt-head { font-size: .9rem; margin: 0 0 .4rem; }
+.tp-controls { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.mt-transcript { line-height: 2; }
+.mt-word { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 3px; }
+.mt-word:hover { background: var(--blue-xl); }
+.mt-word.mt-filler { background: var(--amber-l); color: var(--amber); padding: 0 .15rem; }
+.mt-word.mt-filler:hover { background: var(--amber-l); }
+.mt-word.mt-quote { text-decoration: underline; text-decoration-color: var(--blue); text-underline-offset: 3px; }
+.mt-word.mt-ramble { text-decoration: underline wavy #ef4444; text-underline-offset: 3px; }
+.mt-word.mt-lit { background: var(--blue); color: #fff; }
+.mt-silence { background: none; border: 0; padding: 0 .15rem; font: inherit; font-size: .8em; color: var(--ink-2); cursor: pointer; }
+.mt-silence:hover { color: var(--ink); text-decoration: underline; }
+.mt-legend { margin-top: .4rem; }
+.mt-filler mark, mark.mt-filler { background: var(--amber-l); color: var(--amber); padding: 0 .15rem; }
+
+/* The timeline strip: the whole answer to scale. */
+.tstrip { position: relative; flex: 1 1 12rem; min-width: 10rem; height: 14px; border-radius: 7px; background: #eef1f6; overflow: hidden; cursor: pointer; }
+.tstrip span { position: absolute; top: 0; height: 100%; }
+.ts-speech { background: var(--blue); opacity: .75; }
+.ts-silence { background: #d7dce6; }
+.ts-filler { background: var(--amber); }
+.ts-ramble { background: none; border-bottom: 3px solid #ef4444; height: 100%; box-sizing: border-box; }
+.ts-playhead { width: 2px; background: var(--ink); }
+
+/* The quiet Options menu on the interview screen (idea 7) ---- */
+.live-head { position: relative; }
+.options-menu { position: relative; }
+.options-menu summary { list-style: none; cursor: pointer; }
+.options-menu summary::-webkit-details-marker { display: none; }
+.options-pop { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(15 23 42 / .12); padding: .6rem .8rem; display: grid; gap: .4rem; min-width: 14rem; }
+
+/* The "Did you fix that?" card (idea 1) ---- */
+.last-time { border-left: 4px solid var(--line); }
+.last-time p { margin: 0 0 .3rem; }
+.last-time .lt-fix { margin-bottom: .45rem; }
+.lt-badge { display: inline-block; font-weight: 700; border-radius: 999px; padding: .05rem .65rem; margin-right: .3rem; font-size: .85rem; }
+.lt-yes { border-left-color: #22c55e; }
+.lt-yes .lt-badge { background: var(--green-l); color: #15803d; border: 1px solid #bbf7d0; }
+.lt-partly { border-left-color: #f59e0b; }
+.lt-partly .lt-badge { background: var(--amber-l); color: var(--amber); border: 1px solid #fde68a; }
+.lt-not-yet { border-left-color: #ef4444; }
+.lt-not-yet .lt-badge { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.lt-no-chance { border-left-color: var(--ink-2); }
+.lt-no-chance .lt-badge { background: #f1f5f9; color: var(--ink-2); border: 1px solid var(--line); }
+
+/* Highlighter marks (idea 9), last so they win over the plainer marks above: filler words look marked with a real
+   highlighter pen — warm yellow, slightly askew — not a pale chip. */
+mark, .chip, .mt-word.mt-filler, .preview-answer mark, .flag-count-some {
+  background: linear-gradient(104deg, rgba(253, 224, 71, 0) .8%, #fde047 2.6%, #facc15 97%, rgba(250, 204, 21, 0) 99%);
+  color: #713f12;
+  padding: 0 .3rem;
+  border: 0;
+  border-radius: 4px 6px 5px 7px / 6px 4px 7px 5px;
+}
+
+/* A word being spoken stays lit, even when it is a marked filler. */
+.mt-word.mt-lit { background: var(--blue); color: #fff; }

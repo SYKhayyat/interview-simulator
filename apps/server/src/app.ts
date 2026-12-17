@@ -6,7 +6,8 @@ import {
   type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
-import { renderSharePage, renderShareProblem } from './share-page.ts';
+import { renderSharePage, renderSamplePage, renderShareProblem } from './share-page.ts';
+import { SAMPLE_REPORT } from './sample-report.ts';
 
 export interface AppDeps {
   sim: Simulator;
@@ -291,6 +292,7 @@ export function createApp(d: AppDeps) {
   });
   api.get('/interviews', async (c) => c.json({ interviews: await d.sim.history(me(c)) }));
   api.get('/history/summary', async (c) => c.json(await d.sim.historySummary(me(c))));
+  api.get('/history/topfix', async (c) => c.json({ topFix: await d.sim.topFix(me(c)) }));
   api.get('/interviews/:id', async (c) => c.json(await d.sim.view(me(c), c.req.param('id'))));
   // The attempts at the question a drill repeats; null when it is not a drill or its source is gone.
   api.get('/interviews/:id/drill', async (c) => c.json({ comparison: await d.sim.drillComparison(me(c), c.req.param('id')) }));
@@ -314,6 +316,7 @@ export function createApp(d: AppDeps) {
       recordingMs: Number.isFinite(recordingMs) && recordingMs > 0 ? recordingMs : null,
       timedOut: form.get('timedOut') === 'true',
       hints: form.get('hints') !== 'false',
+      ending: form.get('ending') === 'true',
       pitch: typeof pitch === 'string' && pitch ? parseJson(pitch) : undefined,
       lostAudio: typeof lostAudio === 'string' && lostAudio ? parseJson(lostAudio) : undefined,
     });
@@ -528,6 +531,11 @@ export function createApp(d: AppDeps) {
       throw e;
     }
   });
+
+  // The sample report (idea 2): a whole report for a made-up candidate, for
+  // anyone deciding whether to try the app. Same page a share link uses, and
+  // safe for search engines to keep.
+  app.get('/sample-report', (c) => c.html(renderSamplePage(SAMPLE_REPORT, d.sttKeepsFillers)));
 
   app.route('/api', api);
   app.get('/healthz', (c) => c.json({ ok: true }));

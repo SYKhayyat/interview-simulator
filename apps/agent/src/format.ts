@@ -31,10 +31,14 @@ export function renderReport(turns: Turn[], report: Report): string {
   const overall = overallScore(report.answers);
   const how = [overall === null ? null : `**${grade(overall)}**`, report.verdict].filter(Boolean) as string[];
   const out: string[] = how.length ? ['## How you did', '', ...how, ''] : [];
+  if (report.lastTime) {
+    const said: Record<NonNullable<Report['lastTime']>['result'], string> = { yes: 'Yes', partly: 'Partly', not_yet: 'Not yet', no_chance: 'No chance to show it' };
+    out.push(`**Did you fix that?** Last time's top fix was "${report.lastTime.fix}". This time: ${said[report.lastTime.result]}. ${report.lastTime.note}`, '');
+  }
   const agg = aggregate(report.answers);
   if (agg.answers > 0) {
     out.push('## Across the interview', '');
-    out.push(`- fillers ${agg.fillerCount}${agg.fillerPerMinute != null ? ` (${agg.fillerPerMinute}/min)` : ''}`);
+    out.push(`- fillers ${agg.fillerCount}${agg.fillerPerMinute != null ? ` (${agg.fillerPerMinute}/min)` : ''}${agg.fillerCounts.length ? `: ${agg.fillerCounts.map(([p, n]) => `"${p}" x${n}`).join(', ')}` : ''}`);
     if (agg.medianAnswerLengthMs != null) out.push(`- typical length ${secs(agg.medianAnswerLengthMs)}`);
     if (agg.medianWpm != null) out.push(`- pace ${agg.medianWpm} wpm`);
     if (agg.pitchRangeST != null) out.push(`- voice variety: ${pitchWords(agg.pitchRangeST).toLowerCase()}`);
@@ -43,7 +47,7 @@ export function renderReport(turns: Turn[], report: Report): string {
     out.push('');
   }
   out.push('## Work on these next', '');
-  report.fixes.forEach((f, i) => out.push(`${i + 1}. [${labels.get(f.turnId) ?? '?'}] ${f.text}`));
+  report.fixes.forEach((f, i) => out.push(`${i + 1}. [${labels.get(f.turnId) ?? '?'}] ${f.text}${f.model && labels.has(f.model) ? ` (the way you did in ${labels.get(f.model)})` : ''}`));
   if (report.sample) {
     out.push('', `## Example of a strong answer to ${labels.get(report.sample.turnId) ?? '?'}`, '', report.sample.text);
   }

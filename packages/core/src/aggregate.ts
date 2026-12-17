@@ -40,6 +40,10 @@ export function aggregate(answers: AnswerFeedback[]): InterviewAggregate {
     for (const [k, v] of Object.entries(a.measures.flags)) if (v) flagged[k] = (flagged[k] ?? 0) + 1;
   }
 
+  const counts = new Map<string, number>();
+  for (const a of answers) for (const f of a.measures.fillers) counts.set(f.phrase, (counts.get(f.phrase) ?? 0) + 1);
+  const fillerCounts: [string, number][] = [...counts].sort((x, y) => y[1] - x[1]).slice(0, 5);
+
   const fillerPerMinute = talkMs > 0
     ? Math.round((totalFillers / (talkMs / 60_000)) * 10) / 10
     : fpms.length ? Math.round((fpms.reduce((x, y) => x + y, 0) / fpms.length) * 10) / 10 : null;
@@ -48,6 +52,7 @@ export function aggregate(answers: AnswerFeedback[]): InterviewAggregate {
     answers: answers.length,
     fillerCount: totalFillers,
     fillerPerMinute,
+    fillerCounts,
     medianAnswerLengthMs: median(lengths),
     medianWpm: median(wpms),
     wpmRange: wpms.length ? [Math.min(...wpms), Math.max(...wpms)] : null,

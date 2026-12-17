@@ -270,6 +270,13 @@ export function quoteAppearsIn(quote: string, transcript: string): boolean {
   return q.length > 0 && normalizeForQuote(transcript).includes(q);
 }
 
+/** How many measured problems an answer carries (ideas 11 and 15). */
+export function flagCount(m: Measures): number {
+  const f = m.flags;
+  return [f.fillers, f.tooShort, f.tooLong, f.slowStart, f.rambling, f.tooFast, f.tooSlow, f.longPause, f.repeats]
+    .reduce((n, v) => n + (v ? 1 : 0), 0);
+}
+
 /** m:ss, the one clock format the app, the analyzer and the CLI share. */
 export function formatMs(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return '—';

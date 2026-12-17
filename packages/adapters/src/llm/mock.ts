@@ -85,8 +85,14 @@ export class MockLlm implements LlmStrategy {
     }));
     const ids = answers.map((a) => a.id);
     const pick = (i: number) => ids[i % Math.max(ids.length, 1)] ?? 'A1';
-    const { skills = [] } = JSON.parse(prompt.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? '{}') as { skills?: { id: string; askedIn: string[] }[] };
+    const packet = JSON.parse(prompt.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? '{}') as { skills?: { id: string; askedIn: string[] }[]; lastTime?: { fix: string } | null };
+    const { skills = [] } = packet;
     return {
+      // Asked about the previous report's top fix (idea 1): the mock answers it
+      // from the first answer, the way the prompt tells the real model to.
+      ...(packet.lastTime ? {
+        last_time: { result: 'partly', note: 'The result is clearer than last time, but it still ends without a number.', quote: answers[0]?.quote ?? null },
+      } : {}),
       ...(skills.length ? {
         // The first skill that was asked about came through; the others did not.
         skills: skills.map((s) => {

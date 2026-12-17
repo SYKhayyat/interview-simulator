@@ -100,6 +100,68 @@ describe('HTTP API', () => {
     expect(audio.status).toBe(200);
   });
 
+  it('asks "did you fix that?" from the second report on (idea 1)', async () => {
+    const c = client(makeApp());
+    await c.signIn('s@example.edu');
+    await c.call('POST', '/api/notice');
+    const run = async (n: number) => {
+      const started = await c.call('POST', '/api/interviews', { targetRole: 'Data analyst', length: 'short' });
+      const id = started.body.interview.id;
+      let turn = started.body.turn;
+      for (let i = 0; i < n; i++) {
+        const f = new FormData();
+        f.set('turnId', turn.id);
+        f.set('recordingMs', '45000');
+        f.set('audio', new Blob([`Answer ${i}: I led the move and we shipped a week early.`], { type: 'text/plain' }), 'a.txt');
+        turn = (await c.call('POST', `/api/interviews/${id}/answer`, undefined, f)).body.next;
+        if (!turn) break;
+      }
+      if (turn) await c.call('POST', `/api/interviews/${id}/end`);
+      return (await c.call('POST', `/api/interviews/${id}/report`, {})).body.report;
+    };
+    const first = await run(2);
+    expect(first.lastTime ?? null).toBeNull();
+    const second = await run(2);
+    expect(second.lastTime).not.toBeNull();
+    expect(second.lastTime.fix).toBe(first.fixes[0].text);
+    expect(['yes', 'partly', 'not_yet', 'no_chance']).toContain(second.lastTime.result);
+    // The setup page carries the same fix into the next interview, over the light endpoint.
+    const summary = await c.call('GET', '/api/history/summary');
+    expect(summary.body.topFix).toBe(first.fixes[0].text);
+    const topFix = await c.call('GET', '/api/history/topfix');
+    expect(topFix.body.topFix).toBe(first.fixes[0].text);
+  });
+
+  it('keeps the answer in progress when ending early (idea 5)', async () => {
+    const c = client(makeApp());
+    await c.signIn('s@example.edu');
+    await c.call('POST', '/api/notice');
+    const started = await c.call('POST', '/api/interviews', { targetRole: 'Data analyst', length: 'short' });
+    const id = started.body.interview.id;
+    const answer = async (turn: { id: string }, ending = false) => {
+      const f = new FormData();
+      f.set('turnId', turn.id);
+      f.set('recordingMs', '45000');
+      if (ending) f.set('ending', 'true');
+      f.set('audio', new Blob(['I led the move to a new database and cut costs by 30 percent.'], { type: 'text/plain' }), 'a.txt');
+      return c.call('POST', `/api/interviews/${id}/answer`, undefined, f);
+    };
+    const first = await answer(started.body.turn);
+    expect(first.status).toBe(200);
+    expect(first.body.next).not.toBeNull();
+    // The second answer is sent on the way out: it is kept, no next question
+    // is written, and the interview finishes as ended early.
+    const last = await answer(first.body.next, true);
+    expect(last.status).toBe(200);
+    expect(last.body.next).toBeNull();
+    expect(last.body.interview.status).toBe('ended_early');
+    const view = await c.call('GET', `/api/interviews/${id}`);
+    const answered = view.body.turns.filter((t: { answer: unknown }) => t.answer);
+    expect(answered).toHaveLength(2);
+    const rep = await c.call('POST', `/api/interviews/${id}/report`, {});
+    expect(rep.body.report.answers).toHaveLength(2);
+  });
+
   it('streams the report so far, stores nothing, and offers it in practice only', async () => {
     const c = client(makeApp());
     await c.signIn('s@example.edu');

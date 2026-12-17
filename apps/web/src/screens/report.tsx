@@ -10,6 +10,7 @@ import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard } from './report/answer-card.tsx';
+import { LastTime } from './report/last-time.tsx';
 import { HearIt } from './report/hear-it.tsx';
 import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
 import { Generating, type GenerationProgress } from './report/generating.tsx';
@@ -79,6 +80,10 @@ export function ReportScreen(props: { id: string }) {
   const owner = interview.ownerId === me.account.id;
   const labels = turnLabels(turns);
   const overall = report?.status === 'ready' ? overallScore(report.answers) : null;
+  // The one praise line at the top (idea 17): what worked, from the answer that did it best.
+  const worked = report?.status === 'ready'
+    ? report.answers.filter((a) => a.good).sort((x, y) => (y.score ?? 0) - (x.score ?? 0))[0] ?? null
+    : null;
   // Talking back (§4.2): the owner's own score, objections and the replies, kept in this view.
   const onTalkBack = (r: TalkBackResult) => setView((v) => (v ? withChangedFeedback(v, r) : v));
   const talkBack = report?.status === 'ready' && owner ? { reportId: report.id, feedback: view.feedback, onSaved: onTalkBack } : undefined;
@@ -131,11 +136,15 @@ export function ReportScreen(props: { id: string }) {
                 {/* One word for the score, worked out here: a stored band may carry an older scale's word. */}
                 {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
                 <p class="band muted">{verdictBand(report.answers).band.reason}</p>
+                {worked?.good && <p class="worked-line">What worked: {worked.good} <a class="fix-ref" href={`#a-${worked.turnId}`}>{labels.get(worked.turnId) ?? 'Answer'}</a></p>}
                 {report.verdict && <p class="verdict-text">{report.verdict}</p>}
                 {report.confidence && <p class="small muted">Confidence: {report.confidence.level}. {report.confidence.reason}</p>}
               </div>
             </section>
           )}
+
+          {/* The "Did you fix that?" card (idea 1): from the second report on. */}
+          {owner && report.lastTime && <LastTime lastTime={report.lastTime} />}
 
           <nav class="jump" aria-label="Jump to">
             {report.fixes.length > 0 && <a href="#fixes">What to work on</a>}
@@ -153,16 +162,23 @@ export function ReportScreen(props: { id: string }) {
           <section class="card fixes" id="fixes">
             <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
             <ol>
-              {report.fixes.map((f, n) => (
-                <li key={`${f.turnId}-${n}`}>
-                  <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
-                  {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
-                  {owner && (
-                    <ObjectionForm id={interview.id} target={{ kind: 'fix', reportId: report.id, index: n }} turnId={f.turnId}
-                      feedback={view.feedback} onSaved={onTalkBack} />
-                  )}
-                </li>
-              ))}
+              {report.fixes.map((f, n) => {
+                // The cheap version of "next time" examples (idea 16): the fix's own
+                // answer already has a wording they could reuse — show it under the fix.
+                const say = report.answers.find((a) => a.turnId === f.turnId)?.say ?? null;
+                return (
+                  <li key={`${f.turnId}-${n}`}>
+                    <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
+                    {f.model && labels.has(f.model) && <> <a href={`#a-${f.model}`} class="fix-ref">like {labels.get(f.model)}</a></>}
+                    {owner && say && <p class="fix-say small muted">Next time, you could say: “{say}”</p>}
+                    {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
+                    {owner && (
+                      <ObjectionForm id={interview.id} target={{ kind: 'fix', reportId: report.id, index: n }} turnId={f.turnId}
+                        feedback={view.feedback} onSaved={onTalkBack} />
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           </section>
 

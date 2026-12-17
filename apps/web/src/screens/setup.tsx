@@ -83,6 +83,10 @@ export function Setup() {
   const [aids, setAids] = useState(() => Object.fromEntries(PRACTICE_AIDS.map((a) => [a.id, aidOn(a.id)])) as Record<PracticeAid, boolean>);
   const stopMeter = useRef<(() => void) | null>(null);
   const loud = useRef(0);
+  /** Last time's top fix, so returning users start with it in mind (idea 1). */
+  const [lastFix, setLastFix] = useState<string | null>(null);
+
+  useEffect(() => { api.topFix().then((s) => setLastFix(s.topFix)).catch(() => { /* the line above stands on its own */ }); }, []);
 
   useEffect(() => () => stopMeter.current?.(), []);
 
@@ -199,7 +203,12 @@ export function Setup() {
     <div class="setup">
       <Steps at={1} />
       <h1>{firstName ? `Ready when you are, ${firstName}.` : 'Set up your interview'}</h1>
-      <p class="lead">Everything is set for a good first run, so you can just press Start.</p>
+      {/* Returning users start with last time's top fix in mind (idea 1). */}
+      <p class="lead">
+        {lastFix
+          ? <>Last time, your top fix was: <strong>“{lastFix}”</strong>. Try it this time — the report will ask whether it worked.</>
+          : 'Everything is set for a good first run, so you can just press Start.'}
+      </p>
       {!sup.record && (
         <div class="alert alert-error" role="alert">
           <p><strong>This browser can't record audio.</strong> Please use a current version of Chrome, Edge, Safari or Firefox.</p>

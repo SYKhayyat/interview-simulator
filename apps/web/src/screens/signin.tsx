@@ -32,7 +32,7 @@ export function SignIn(props: { onSignedIn: () => Promise<void> }) {
       <section class="landing">
         <div>
           <span class="eyebrow"><span class="live-dot" aria-hidden="true" />Free behavioral interview practice</span>
-          <h1 class="hero-title">Walk into your next interview <span class="grad-text">already warmed up.</span></h1>
+          <h1 class="hero-title">Walk into your next interview already warmed up.</h1>
           <p class="hero-sub">
             An AI interviewer asks you real behavioral questions out loud, follows up on what you actually said,
             and hands you a clear report: what landed, what to fix, and a stronger way to say it.
@@ -66,11 +66,25 @@ export function SignIn(props: { onSignedIn: () => Promise<void> }) {
               <li>Any Google account</li>
               <li>A first answer in under 2 minutes</li>
               <li>Delete your data any time</li>
+              <li><a href="/sample-report">See a whole sample report</a></li>
             </ul>
           </div>
         </div>
 
         <div class="preview" aria-hidden="true">
+          {/* The product in one glance (idea 8): a spoken answer with its filler
+              words marked and one fix beside it, before anyone signs in. */}
+          <div class="preview-card">
+            <div class="preview-top">
+              <span class="preview-label">Your answer, marked up</span>
+              <span class="speaker speaker-listening"><span class="dot" />1:12</span>
+            </div>
+            <p class="preview-answer">
+              “<mark>So, um</mark>, we had a launch slipping by a week. <mark>Like</mark>, I took over the
+              release checklist and <mark>uh</mark> we shipped on the Friday — a day early, actually.”
+            </p>
+            <div class="tip tip-improve"><h3>One fix</h3><p>Say “I took over” earlier — the interviewer is listening for what <em>you</em> did.</p></div>
+          </div>
           <div class="preview-card">
             <div class="preview-top">
               <span class="preview-label">Question 2 of 3</span>
