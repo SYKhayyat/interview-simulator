@@ -428,8 +428,7 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .eval-notes textarea { display: block; width: 100%; margin-top: .3rem; }
 .eval-warnings { color: #92400e; }
 
-/* Report intelligence: band, aggregate, STAR, delivery signals, rewrite diff ---- */
-.band { margin: .3rem 0; font-size: 1.05rem; }
+/* Report intelligence: band, aggregate, STAR, delivery signals, rewrite diff ---- */.band { margin: .3rem 0; font-size: 1.05rem; }
 .worked-line { margin: .4rem 0 0; }
 .worked-line .fix-ref { margin-left: .25rem; }
 .fix-say { margin: .3rem 0 0; }
@@ -763,3 +762,29 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .topbar .nav .btn-link { padding-left: .4rem; padding-right: 0; }
   .start-buttons .btn { padding: .4rem .5rem; font-size: .92rem; }
 }
+
+/* The marked transcript and its player (ideas 12 and 13) ---- */
+.transcript-player { margin: .75rem 0; }
+.tp-controls { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.btn-small { padding: .3rem .9rem; font-size: .85rem; }
+.mt-transcript { line-height: 2; }
+.mt-word { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 3px; }
+.mt-word:hover { background: var(--blue-xl); }
+.mt-word.mt-filler { background: var(--amber-l); color: var(--amber); padding: 0 .15rem; }
+.mt-word.mt-filler:hover { background: var(--amber-l); }
+.mt-word.mt-quote { text-decoration: underline; text-decoration-color: var(--blue); text-underline-offset: 3px; }
+.mt-word.mt-ramble { text-decoration: underline wavy #ef4444; text-underline-offset: 3px; }
+.mt-word.mt-lit { background: var(--blue); color: #fff; }
+.mt-silence { background: none; border: 0; padding: 0 .15rem; font: inherit; font-size: .8em; color: var(--ink-2); cursor: pointer; }
+.mt-silence:hover { color: var(--ink); text-decoration: underline; }
+.mt-legend { margin-top: .4rem; }
+.mt-filler mark, mark.mt-filler { background: var(--amber-l); color: var(--amber); padding: 0 .15rem; }
+
+/* The timeline strip: the whole answer to scale. */
+.tstrip { position: relative; flex: 1 1 12rem; min-width: 10rem; height: 14px; border-radius: 7px; background: #eef1f6; overflow: hidden; cursor: pointer; }
+.tstrip span { position: absolute; top: 0; height: 100%; }
+.ts-speech { background: var(--blue); opacity: .75; }
+.ts-silence { background: #d7dce6; }
+.ts-filler { background: var(--amber); }
+.ts-ramble { background: none; border-bottom: 3px solid #ef4444; height: 100%; box-sizing: border-box; }
+.ts-playhead { width: 2px; background: var(--ink); }
