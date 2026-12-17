@@ -71,6 +71,19 @@ export function SignIn(props: { onSignedIn: () => Promise<void> }) {
         </div>
 
         <div class="preview" aria-hidden="true">
+          {/* The product in one glance (idea 8): a spoken answer with its filler
+              words marked and one fix beside it, before anyone signs in. */}
+          <div class="preview-card">
+            <div class="preview-top">
+              <span class="preview-label">Your answer, marked up</span>
+              <span class="speaker speaker-listening"><span class="dot" />1:12</span>
+            </div>
+            <p class="preview-answer">
+              “<mark>So, um</mark>, we had a launch slipping by a week. <mark>Like</mark>, I took over the
+              release checklist and <mark>uh</mark> we shipped on the Friday — a day early, actually.”
+            </p>
+            <div class="tip tip-improve"><h3>One fix</h3><p>Say “I took over” earlier — the interviewer is listening for what <em>you</em> did.</p></div>
+          </div>
           <div class="preview-card">
             <div class="preview-top">
               <span class="preview-label">Question 2 of 3</span>

@@ -188,6 +188,8 @@ textarea { resize: vertical; margin-top: .75rem; }
 .preview-top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
 .preview-label { font-size: .78rem; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; }
 .preview-q { font-weight: 650; margin: 0 0 .5rem; }
+.preview-answer { margin: 0 0 .25rem; line-height: 1.7; }
+.preview-answer mark { background: var(--amber-l); color: var(--amber); padding: 0 .15rem; border-radius: 3px; }
 .preview .wave { height: 36px; margin: .25rem 0 .5rem; justify-content: flex-start; }
 .preview .tip { margin: .5rem 0 0; font-size: .9rem; }
 
