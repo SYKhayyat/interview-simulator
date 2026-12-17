@@ -34,7 +34,7 @@ export function renderReport(turns: Turn[], report: Report): string {
   const agg = aggregate(report.answers);
   if (agg.answers > 0) {
     out.push('## Across the interview', '');
-    out.push(`- fillers ${agg.fillerCount}${agg.fillerPerMinute != null ? ` (${agg.fillerPerMinute}/min)` : ''}`);
+    out.push(`- fillers ${agg.fillerCount}${agg.fillerPerMinute != null ? ` (${agg.fillerPerMinute}/min)` : ''}${agg.fillerCounts.length ? `: ${agg.fillerCounts.map(([p, n]) => `"${p}" x${n}`).join(', ')}` : ''}`);
     if (agg.medianAnswerLengthMs != null) out.push(`- typical length ${secs(agg.medianAnswerLengthMs)}`);
     if (agg.medianWpm != null) out.push(`- pace ${agg.medianWpm} wpm`);
     if (agg.pitchRangeST != null) out.push(`- voice variety: ${pitchWords(agg.pitchRangeST).toLowerCase()}`);

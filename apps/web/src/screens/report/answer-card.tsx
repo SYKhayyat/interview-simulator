@@ -12,6 +12,7 @@ import { momentOf, watchPath } from '../../lib/playback.ts';
 import { PitchAndSpeed } from '../prosody.tsx';
 import { Evidence } from './evidence.tsx';
 import { Flags, highlight, MeasureTiles } from './measures.tsx';
+import { FlagCount } from './flag-count.tsx';
 import { Grade, Signal, StarRow } from './parts.tsx';
 import { ObjectionForm, Replies, SelfBadge, selfScoreOf } from './talk-back.tsx';
 
@@ -64,6 +65,7 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
         <span class="answer-label">{props.label}</span>
         <span class="answer-q">{turn.prompt}</span>
         {fb?.score != null && <Grade score={fb.score} />}
+        {m && <FlagCount m={m} />}
         {fb && props.talkBack && <SelfBadge mine={selfScoreOf(props.talkBack.feedback, turn.id)} ours={fb.score ?? null} />}
       </summary>
       {fb && <p class="answer-note">{fb.note}</p>}

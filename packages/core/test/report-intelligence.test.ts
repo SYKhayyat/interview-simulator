@@ -6,6 +6,7 @@ import { deliverySignals, interviewDelivery } from '../src/delivery.ts';
 import type { AnswerFeedback, Measures, ProsodySummary } from '../src/types.ts';
 import { gradeWords, overallScore } from '../src/labels.ts';
 import { rewriteDelta } from '../src/rewrite.ts';
+import { flagCount } from '../src/measures.ts';
 import { meanStar, normalizeStar, starFromRules } from '../src/star.ts';
 import { verdictBand } from '../src/verdict.ts';
 
@@ -101,6 +102,21 @@ describe('aggregate', () => {
     expect(a.medianAnswerLengthMs).toBe(60_000);
     expect(a.fillerCount).toBe(4);
     expect(a.flagged.fillers).toBe(1);
+  });
+  it('lists which filler words were said, most first (idea 14)', () => {
+    const a = aggregate([
+      fb({ measures: measures({ fillers: [{ phrase: 'um', offset: 0, startMs: null, endMs: null }, { phrase: 'like', offset: 5, startMs: null, endMs: null }] }) }),
+      fb({ measures: measures({ fillers: [{ phrase: 'um', offset: 0, startMs: null, endMs: null }] }) }),
+    ]);
+    expect(a.fillerCounts).toEqual([['um', 2], ['like', 1]]);
+  });
+});
+
+describe('flagCount', () => {
+  it('counts every flagged measure, including rambling', () => {
+    expect(flagCount(measures())).toBe(0);
+    const m = measures({ flags: { fillers: true, tooShort: false, tooLong: true, slowStart: false, rambling: false, tooFast: true, longPause: true, repeats: true } });
+    expect(flagCount(m)).toBe(5);
   });
 });
 

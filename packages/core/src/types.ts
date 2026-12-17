@@ -306,6 +306,8 @@ export interface InterviewAggregate {
   answers: number;
   fillerCount: number;
   fillerPerMinute: number | null;
+  /** Each filler phrase said across the interview, most first (idea 14): "um ×8, like ×3". */
+  fillerCounts: [string, number][];
   medianAnswerLengthMs: number | null;
   medianWpm: number | null;
   wpmRange: [number, number] | null;
