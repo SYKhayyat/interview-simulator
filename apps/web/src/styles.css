@@ -788,3 +788,10 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 .ts-filler { background: var(--amber); }
 .ts-ramble { background: none; border-bottom: 3px solid #ef4444; height: 100%; box-sizing: border-box; }
 .ts-playhead { width: 2px; background: var(--ink); }
+
+/* The quiet Options menu on the interview screen (idea 7) ---- */
+.live-head { position: relative; }
+.options-menu { position: relative; }
+.options-menu summary { list-style: none; cursor: pointer; }
+.options-menu summary::-webkit-details-marker { display: none; }
+.options-pop { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(15 23 42 / .12); padding: .6rem .8rem; display: grid; gap: .4rem; min-width: 14rem; }

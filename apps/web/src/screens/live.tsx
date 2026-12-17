@@ -183,16 +183,30 @@ export function Live(props: { id: string }) {
           {practice && s.turn.kind === 'follow_up' && ' · follow-up'}
           {s.interview.targetRole && ` · ${s.interview.targetRole}`}
         </span>
-        {practice && !oneWay && (
-          <span class="timer-row">
-            {timerOn && s.phase === 'listening' && (
-              <span class={`timer ${s.warned ? 'timer-warn' : ''}`} aria-live="off">{duration(s.elapsedMs)} / {duration(me.config.maxAnswerMs)}</span>
-            )}
-            <button class="btn-link small" onClick={() => {
-              setShowTimer(!showTimer);
-              api.event(s.interview.id, showTimer ? 'timer_hidden' : 'timer_shown', s.turn.id);
-            }}>{showTimer ? 'Hide timer' : 'Show timer'}</button>
-          </span>
+        {/* The display toggles live here, out of the way (idea 7): one quiet menu,
+            so the interview screen keeps a single main button and a few quiet ones. */}
+        {practice && !oneWay && (s.phase === 'listening' || timerOn || hasLiveBox) && (
+          <details class="options-menu">
+            <summary class="btn-link small">Options</summary>
+            <div class="options-pop">
+              <label class="aid">
+                <input type="checkbox" checked={showTimer} onChange={() => {
+                  setShowTimer(!showTimer);
+                  api.event(s.interview.id, showTimer ? 'timer_hidden' : 'timer_shown', s.turn.id);
+                }} />
+                <span>Show the timer</span>
+              </label>
+              {s.liveAvailable && (
+                <label class="aid">
+                  <input type="checkbox" checked={showLive} onChange={() => {
+                    setShowLive(!showLive);
+                    api.event(s.interview.id, showLive ? 'transcript_hidden' : 'transcript_shown', s.turn.id);
+                  }} />
+                  <span>Show my words as I speak</span>
+                </label>
+              )}
+            </div>
+          </details>
         )}
       </div>
 
@@ -239,12 +253,6 @@ export function Live(props: { id: string }) {
           <div class="transcript-box">
             <div class="transcript-head">
               <span class="small muted">Live transcript {s.liveAvailable ? '(preview)' : ''}</span>
-              {s.liveAvailable && (
-                <button class="btn-link small" onClick={() => {
-                  setShowLive(!showLive);
-                  api.event(s.interview.id, showLive ? 'transcript_hidden' : 'transcript_shown', s.turn.id);
-                }}>{showLive ? 'Hide' : 'Show'}</button>
-              )}
             </div>
             {s.liveAvailable
               ? showLive && <p class="transcript">{s.live || <span class="muted">{s.paused ? 'Paused.' : 'Listening… take your time. Silences are fine.'}</span>}</p>
