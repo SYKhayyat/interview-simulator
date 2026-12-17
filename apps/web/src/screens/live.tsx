@@ -99,6 +99,32 @@ export function Live(props: { id: string }) {
     return () => window.removeEventListener('beforeunload', h);
   }, [state?.phase]);
 
+  // Space finishes the answer, so nobody hunts for the mouse mid-answer. It waits
+  // a second, so a stray press cannot send an empty one, and steps aside for
+  // everything that already uses Space: typing, a focused button or link, the
+  // check-in, the end confirmation, a paused answer.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat) return;
+      const c = ctlRef.current;
+      if (!c) return;
+      const s = c.state;
+      if (s.phase !== 'listening' || s.paused || s.repeating || s.confirmingEnd || s.checkingIn || s.error) return;
+      if (s.elapsedMs < 1000) return;
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName;
+      if (t && (t.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
+      // A focused button or link gets the keypress itself; Space on a closed
+      // <details> opens it. Only a bare page-wide press finishes the answer.
+      if (t && (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY')) return;
+      e.preventDefault();
+      api.event(s.interview.id, 'answer_done_space', s.turn.id);
+      void c.done();
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
   if (error) return <div class="narrow"><ErrorBox message={error} /><p><Link to="/history">Go to History</Link></p></div>;
   if (!ctl || !state) return <Loading label="Loading the interview…" />;
 
@@ -239,7 +265,12 @@ export function Live(props: { id: string }) {
               {s.repeating ? 'Repeating…' : s.repeatUsed ? 'Already repeated' : 'Could you repeat that?'}
             </button>
           )}
-          {s.phase === 'listening' && <button class={`btn btn-lg ${s.paused ? '' : 'btn-primary'}`} disabled={s.repeating || nothingYet} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>}
+          {s.phase === 'listening' && (
+            <span class="done-with-space">
+              <button class={`btn btn-lg ${s.paused ? '' : 'btn-primary'}`} disabled={s.repeating || nothingYet} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>
+              {!s.paused && <span class="small muted" aria-hidden="true">or press Space</span>}
+            </span>
+          )}
           {s.phase === 'uploading' && <button class="btn btn-primary btn-lg" disabled><Spinner /> Saving your answer…</button>}
           {s.phase === 'thinking' && <button class="btn btn-primary btn-lg" onClick={() => ctl.startTake()}>I'm ready, start recording</button>}
           {s.phase === 'speaking' && (s.reply

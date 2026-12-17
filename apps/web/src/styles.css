@@ -268,6 +268,8 @@ textarea { resize: vertical; margin-top: .75rem; }
 .transcript { margin: .25rem 0 0; white-space: pre-wrap; max-height: 12rem; overflow: auto; }
 .live-actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; margin-top: 1.25rem; }
 .live-actions .btn { min-width: 14rem; }
+.done-with-space { display: inline-flex; flex-direction: column; align-items: center; gap: .15rem; }
+.done-with-space .small { line-height: 1; }
 .end-row { text-align: center; margin-top: .5rem; }
 .end-row > .btn-link { color: var(--ink-2); }
 .end-row > .btn-link + .btn-link { margin-left: 1.5rem; }
