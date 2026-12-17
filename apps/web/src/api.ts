@@ -130,6 +130,7 @@ export const api = {
   drillComparison: (id: string) => request<{ comparison: DrillComparison | null }>('GET', `/api/interviews/${encodeURIComponent(id)}/drill`),
   history: () => request<{ interviews: Interview[] }>('GET', '/api/interviews'),
   historySummary: () => request<HistorySummary>('GET', '/api/history/summary'),
+  topFix: () => request<{ topFix: string | null }>('GET', '/api/history/topfix'),
   view: (id: string) => request<InterviewView>('GET', `/api/interviews/${encodeURIComponent(id)}`),
   remove: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}`),
   deletePermanently: (id: string) => request<{ ok: true }>('DELETE', `/api/interviews/${encodeURIComponent(id)}/permanently`),

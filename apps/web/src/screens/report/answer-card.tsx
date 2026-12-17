@@ -44,7 +44,11 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
   };
   const lost = lostMs(a.lostAudio);
   return (
-    <details class="card answer" id={`a-${turn.id}`} open={props.open} onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
+    <details class="card answer" id={`a-${turn.id}`} open={props.open} onToggle={(e) => {
+      if (e.currentTarget.open) setSeen(true);
+      // Closing the card must not leave the recording playing unseen.
+      else audio.current?.pause();
+    }}>
       <summary>
         <span class="answer-label">{props.label}</span>
         <span class="answer-q">{turn.prompt}</span>
@@ -74,19 +78,20 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
           {fb.say.includes('[') && <p class="small muted">Put your own details where you see [brackets].</p>}</div>
       )}
       {/* The recording and the marked transcript in the open (idea 12): a Play
-          button, the words as they were said, and a timeline strip. Old answers
-          without word timings keep the plain transcript with its filler marks. */}
-      {a.audioKey && seen && (
+          button, the words as they were said, and a timeline strip. Answers
+          without a recording keep their filler marks; answers without word
+          timings keep a plain transcript. */}
+      {seen && (a.audioKey || m) && (
         <TranscriptPlayer
           transcript={a.transcript}
-          url={api.audioUrl(props.interviewId, turn.id)}
+          url={a.audioKey ? api.audioUrl(props.interviewId, turn.id) : null}
           words={a.words}
           m={m}
           quotes={fb?.quotes ?? []}
           audio={audio}
         />
       )}
-      {!a.audioKey && (
+      {!m && (
         <div class="transcript-details">
           <h3>Transcript</h3>
           <p class="transcript">{a.transcript}</p>

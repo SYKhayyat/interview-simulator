@@ -86,7 +86,7 @@ export function Setup() {
   /** Last time's top fix, so returning users start with it in mind (idea 1). */
   const [lastFix, setLastFix] = useState<string | null>(null);
 
-  useEffect(() => { api.historySummary().then((s) => setLastFix(s.topFix)).catch(() => { /* the line above stands on its own */ }); }, []);
+  useEffect(() => { api.topFix().then((s) => setLastFix(s.topFix)).catch(() => { /* the line above stands on its own */ }); }, []);
 
   useEffect(() => () => stopMeter.current?.(), []);
 

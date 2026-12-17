@@ -1,7 +1,7 @@
 // The answer's recording and transcript in the open (idea 12), with a timeline
 // strip to scale (idea 13). One answer playing pauses any other: an interview's
 // recordings all live on this page, and two voices at once is a bug, not a mix.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { markedTokens, wordAtMs, SILENCE_MS } from '../../lib/marked-transcript.ts';
 import type { MarkedToken } from '../../lib/marked-transcript.ts';
 import type { Measures, Word } from '@isim/core';
@@ -73,7 +73,9 @@ export function TranscriptPlayer(props: {
   audio: { current: HTMLAudioElement | null };
 }) {
   const { transcript, url, words, m } = props;
-  const tokens = markedTokens(transcript, words, m, props.quotes);
+  // Marking the transcript is text work for every render it feeds; the playhead
+  // ticks 8 times a second, so this is memoized and never recomputed for it.
+  const tokens = useMemo(() => markedTokens(transcript, words, m, props.quotes), [transcript, words, m, props.quotes]);
   const [ms, setMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const durationMs = words.length ? Math.ceil(words[words.length - 1]!.endMs) : 0;
@@ -110,6 +112,7 @@ export function TranscriptPlayer(props: {
 
   return (
     <div class="transcript-player">
+      <h3 class="mt-head">Your answer, marked up</h3>
       <div class="tp-controls">
         {url && (
           <button class={`btn btn-small ${playing ? '' : 'btn-primary'}`} onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
@@ -134,7 +137,8 @@ export function TranscriptPlayer(props: {
         ))}
       </p>
       <p class="small muted mt-legend">
-        Filler words are <mark class="mt-filler">marked</mark>; click any word to play from there.
+        Filler words are <mark class="mt-filler">marked</mark>.
+        {url && ' Click any word to play from there.'}
         {' '}Pauses of {SILENCE_MS / 1000} seconds or more are written in place.
         {m?.rambling.quote && ' The dashed part is the stretch that circled without landing.'}
       </p>
@@ -173,12 +177,12 @@ function segments(tokens: MarkedToken[], durationMs: number): Seg[] {
  */
 function TimelineStrip(props: { tokens: MarkedToken[]; durationMs: number; ms: number; onSeek: (ms: number) => void }) {
   const { tokens, durationMs, ms } = props;
+  const segs = useMemo(() => (durationMs <= 0 ? [] : segments(tokens, durationMs)), [tokens, durationMs]);
+  const rambles = useMemo(() => tokens.filter((t) => t.ramble && t.startMs != null), [tokens]);
   if (durationMs <= 0) return null;
-  const pct = (v: number) => `${Math.max(0, Math.min(100, (v / durationMs) * 100))}%`;
-  const segs = segments(tokens, durationMs);
-  const rambles = tokens.filter((t) => t.ramble && t.startMs != null);
   const r0 = rambles[0];
   const r1 = rambles[rambles.length - 1];
+  const pct = (v: number) => `${Math.max(0, Math.min(100, (v / durationMs) * 100))}%`;
   return (
     <div class="tstrip" role="slider" aria-label="Where you are in the recording" aria-valuemin={0} aria-valuemax={Math.round(durationMs / 1000)}
       aria-valuenow={Math.round(ms / 1000)} tabIndex={0}

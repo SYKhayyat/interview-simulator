@@ -779,6 +779,7 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
 
 /* The marked transcript and its player (ideas 12 and 13) ---- */
 .transcript-player { margin: .75rem 0; }
+.mt-head { font-size: .9rem; margin: 0 0 .4rem; }
 .tp-controls { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .btn-small { padding: .3rem .9rem; font-size: .85rem; }
 .mt-transcript { line-height: 2; }

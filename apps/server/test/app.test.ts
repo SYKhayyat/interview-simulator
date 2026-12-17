@@ -125,9 +125,11 @@ describe('HTTP API', () => {
     expect(second.lastTime).not.toBeNull();
     expect(second.lastTime.fix).toBe(first.fixes[0].text);
     expect(['yes', 'partly', 'not_yet', 'no_chance']).toContain(second.lastTime.result);
-    // The setup page carries the same fix into the next interview.
+    // The setup page carries the same fix into the next interview, over the light endpoint.
     const summary = await c.call('GET', '/api/history/summary');
     expect(summary.body.topFix).toBe(first.fixes[0].text);
+    const topFix = await c.call('GET', '/api/history/topfix');
+    expect(topFix.body.topFix).toBe(first.fixes[0].text);
   });
 
   it('keeps the answer in progress when ending early (idea 5)', async () => {

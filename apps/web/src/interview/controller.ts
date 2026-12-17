@@ -638,6 +638,7 @@ export class InterviewController {
     this.ending = true;
     this.hush();
     const { interview, turn } = this.state;
+    let sent: Interview | null = null;
     if (this.state.phase === 'listening' && this.recorder.elapsedMs >= 1000) {
       // Send what was said so far, then end. An answer that cannot be saved
       // (nothing heard, offline) does not stop the ending: it just is not in the report.
@@ -646,7 +647,10 @@ export class InterviewController {
       const rec = await this.recorder.stop();
       const decoded = decodeRecording(rec.blob);
       try {
-        await api.answer(interview.id, { turnId: turn.id, audio: rec.blob, recordingMs: rec.ms, timedOut: false, hints: false, ending: true });
+        // ending: true stores the answer, writes no next question and finishes
+        // the interview as ended early — the reply is already the ended interview.
+        const r = await api.answer(interview.id, { turnId: turn.id, audio: rec.blob, recordingMs: rec.ms, timedOut: false, hints: false, ending: true });
+        sent = r.interview;
         this.event('answer_kept_on_end', { ms: Math.round(rec.ms) });
         void this.sendNumbers(decoded, interview.id, turn.id);
       } catch { /* the answer could not be saved; the interview still ends */ }
@@ -655,12 +659,27 @@ export class InterviewController {
       this.recorder.cancel();
     }
     stopSpeaking();
+    if (sent) {
+      // The interview is already over; its lost-audio notes go out before the report reads them.
+      await this.waitForLostAudio();
+      this.set({ phase: 'finished', interview: sent, notice: null });
+      return;
+    }
     this.set({ phase: 'uploading', confirmingEnd: false, notice: 'Ending the interview…' });
     try {
       const { interview: ended } = await api.end(interview.id);
       await this.waitForLostAudio();
       this.set({ phase: 'finished', interview: ended, notice: null });
     } catch (e) {
+      // The end may have gone through even though the reply was lost: check before failing.
+      try {
+        const v = await api.view(interview.id);
+        if (v.interview.status !== 'in_progress') {
+          await this.waitForLostAudio();
+          this.set({ phase: 'finished', interview: v.interview, notice: null });
+          return;
+        }
+      } catch { /* the view failed too; report the real error below */ }
       this.set({ phase: 'failed', error: e instanceof ApiError ? e.message : 'Could not end the interview.' });
     }
   }

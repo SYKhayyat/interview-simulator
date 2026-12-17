@@ -9,12 +9,12 @@ export const SAMPLE_REPORT: SharedReport = {
   interview: { startedAt: '2026-12-16T14:02:11.000Z', kind: 'Practice · Short · 3 of 5 questions', questions: 5 },
   report: {
     verdict:
-      'You came across as someone who has actually done the work: the stories were real, specific and yours. What holds the report back is the endings — two of your three answers stopped right before the result, which is the part an interviewer remembers.',
-    band: { label: 'Strong pass', reason: 'An interview at this level would move you forward. Two answers scored 4 and one scored 3.' },
-    confidence: { level: 'high', reason: 'All 3 answers were measured, quoted and scored, and the scoring agreed with them.' },
-    overall: 4,
+      'You came across as someone who has actually done the work: the stories were real, specific and yours. What holds the report back is the endings — the opener speaks for the team before it speaks for you, and the warehouse story stops right before the result, which is the part an interviewer remembers.',
+    band: { label: 'Almost there', reason: 'Solid answers; a few still need a sharper finish.' },
+    confidence: { level: 'high', reason: 'Based on 4 measured answers.' },
+    overall: 3.5,
     fixes: [
-      { label: 'Answer 3', text: 'Finish with the result. Your warehouse story ends at “we ran it for two weeks” — one more sentence with what changed (hours saved, error rate) would have made it a 5.' },
+      { label: 'Answer 3', text: 'Finish with the result. Your warehouse story ends at “we ran it for two weeks” — one more sentence with what changed (hours saved, error rate) would have pushed it up a point.' },
       { label: 'Answer 1', text: 'Say “I” earlier. Your opener introduces the team (“we run the reporting”) before we hear what you personally did.' },
       { label: 'Answer 3', text: 'Swap every third “sort of” and “you know” for a pause: 7 filler words in a minute reads as unsure, and the answer underneath was good.' },
     ],

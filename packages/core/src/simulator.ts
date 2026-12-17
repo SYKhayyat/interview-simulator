@@ -860,12 +860,22 @@ export class Simulator {
     }
     const themes: ThemeTrend[] = QUESTION_THEMES.filter((t) => byTheme.has(t)).map((theme) => ({ theme, points: byTheme.get(theme)! }));
     // The newest ready report's top fix (idea 1): the next interview starts with it in mind.
-    let topFix: string | null = null;
-    for (const i of [...list].sort((a, b) => b.startedAt.localeCompare(a.startedAt))) {
-      const rep = latestReport(parts.get(i.id)?.reports ?? []);
-      if (rep?.status === 'ready' && rep.fixes[0]) { topFix = rep.fixes[0].text; break; }
-    }
+    const topFix = await this.topFix(account);
     return { points: points.sort((a, b) => a.startedAt.localeCompare(b.startedAt)), themes, topFix };
+  }
+
+  /**
+   * The top fix of the newest ready report (idea 1) — the cheap read the setup
+   * page makes before every interview: a few rows and their reports, no turns,
+   * no measures. listInterviews comes newest first, so the first hit is it.
+   */
+  async topFix(account: Account): Promise<string | null> {
+    const list = await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 10 });
+    for (const i of list) {
+      const rep = latestReport(await this.repo.listReports(i.id));
+      if (rep?.status === 'ready' && rep.fixes[0]) return rep.fixes[0].text;
+    }
+    return null;
   }
 
   /**
