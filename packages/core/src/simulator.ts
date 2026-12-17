@@ -870,7 +870,7 @@ export class Simulator {
    * no measures. listInterviews comes newest first, so the first hit is it.
    */
   async topFix(account: Account): Promise<string | null> {
-    const list = await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 10 });
+    const list = await this.repo.listInterviews({ ownerId: account.id, includeDeleted: false, limit: 25 });
     for (const i of list) {
       const rep = latestReport(await this.repo.listReports(i.id));
       if (rep?.status === 'ready' && rep.fixes[0]) return rep.fixes[0].text;

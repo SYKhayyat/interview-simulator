@@ -183,3 +183,23 @@ The limit is enforced in the browser; the server enforces the upload size.
   - *Voice warm-up* (a read-aloud kept as a baseline): a page and a database
     column for one weak number.
   - *Answer-by-answer charts*: 3 to 5 points look like a trend but aren't one.
+- **From the ideas list** (2026-12-16, `interview-simulator-ideas.md`): all
+  eighteen ideas built on branch `ideas-2026-12-16`.
+  - *Ending early keeps the answer in progress*: sent with `ending: true`, which
+    stores it, writes no next question, and finishes the interview as ended
+    early. A failed upload keeps the recording in memory for one resend.
+  - *Space finishes an answer* in every mode, with the same guards as the Done
+    button, and never inside the first second.
+  - *The marked transcript and player sit in the open* on each answer, with the
+    timeline strip beside them; closing a card pauses its recording.
+  - *"Did you fix that?"* judges this interview against the previous report's
+    top fix, from the owner's interviews including drills. A reply whose quote
+    is not word for word is dropped, never repaired; evals and replays pass
+    nothing. The analyzer prompt is `analyzer-v14`.
+  - *The sample report* (`/sample-report`) is Riley's, a made-up candidate, and
+    its scores obey the app's own rules (3.5 is "Almost there"). No recording:
+    share pages never had one, and none was made for the sample.
+  - *Not built, on purpose*: the Deepgram comparison (paid API calls for
+    research) and camera self-view (owner chose to skip both "Later" items).
+  - *The analyzer prompt changed* (v14): evals were not rerun — that spends the
+    AI allowance and waits for a yes.
