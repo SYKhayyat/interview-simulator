@@ -12,7 +12,7 @@ import { Evidence } from './evidence.tsx';
 import { Flags, MeasureTiles } from './measures.tsx';
 import { FlagCount } from './flag-count.tsx';
 import { Grade, Signal, StarRow } from './parts.tsx';
-import { Player, TranscriptPlayer } from './transcript-player.tsx';
+import { TranscriptPlayer } from './transcript-player.tsx';
 import { ObjectionForm, Replies, SelfBadge, selfScoreOf } from './talk-back.tsx';
 
 /** Present only for the report's owner: their own score, an objection to the note, and the replies. */

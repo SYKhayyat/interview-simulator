@@ -20,7 +20,7 @@ function hushOthers(el: HTMLAudioElement): void {
  * The recording, fetched and converted once a card is opened: as it was
  * recorded it has no length and cannot be moved through.
  */
-export function Player(props: { url: string; audio: { current: HTMLAudioElement | null } }) {
+export function Player(props: { url: string; audio: { current: HTMLAudioElement | null }; onPlay?: () => void; onPause?: () => void }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let made: string | null = null;
@@ -39,7 +39,8 @@ export function Player(props: { url: string; audio: { current: HTMLAudioElement 
       controls
       src={src}
       class="audio"
-      onPlay={() => props.audio.current && hushOthers(props.audio.current)}
+      onPlay={() => { if (props.audio.current) hushOthers(props.audio.current); props.onPlay?.(); }}
+      onPause={() => props.onPause?.()}
     />
   );
 }
@@ -101,12 +102,6 @@ export function TranscriptPlayer(props: {
     setMs(el.currentTime * 1000);
     void el.play().catch(() => { /* a browser that refuses still moved the playhead */ });
   };
-  const toggle = () => {
-    const el = props.audio.current;
-    if (!el) return;
-    if (el.paused) seek(ms > 0 && (!durationMs || ms < durationMs) ? ms : 0);
-    else el.pause();
-  };
   const lit = wordAtMs(tokens, ms);
   const hasTimings = words.length > 0;
 
@@ -114,11 +109,10 @@ export function TranscriptPlayer(props: {
     <div class="transcript-player">
       <h3 class="mt-head">Your answer, marked up</h3>
       <div class="tp-controls">
-        {url && (
-          <button class={`btn btn-small ${playing ? '' : 'btn-primary'}`} onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
-            {playing ? '❚❚ Pause' : '▸ Play'}
-          </button>
-        )}
+        {/* The browser's own player: it plays, pauses and scrubs; this follows it. */}
+        {url && <Player url={url} audio={props.audio}
+          onPlay={() => setPlaying(true)}
+          onPause={() => { setPlaying(false); if (props.audio.current) setMs(props.audio.current.currentTime * 1000); }} />}
         {hasTimings && <TimelineStrip tokens={tokens} durationMs={durationMs} ms={ms} onSeek={seek} />}
       </div>
       <p class="transcript mt-transcript" aria-label="Your answer, marked up">

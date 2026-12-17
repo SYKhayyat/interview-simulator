@@ -1078,7 +1078,7 @@ export class Simulator {
     // Idea 1: the analyzer also answers how this interview did on the previous
     // report's top fix, when the owner has one. An analyzer that cannot answer
     // it ignores it, and a missing one costs nothing.
-    const previousFix = await this.previousTopFix(interview);
+    const previousFix = partial ? null : await this.previousTopFix(interview);
     // Nobody is waiting mid-sentence for a report, so an overloaded model gets longer to recover.
     const draft = await retry(
       async () => {

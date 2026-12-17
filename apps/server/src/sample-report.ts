@@ -6,17 +6,17 @@ import type { SharedReport } from '@isim/core';
 
 export const SAMPLE_REPORT: SharedReport = {
   owner: { firstName: 'Riley', role: 'Data analyst' },
-  interview: { startedAt: '2026-12-16T14:02:11.000Z', kind: 'Practice · Short · 3 of 5 questions', questions: 5 },
+  interview: { startedAt: '2026-12-16T14:02:11.000Z', kind: 'Practice mode', questions: 4 },
   report: {
     verdict:
-      'You came across as someone who has actually done the work: the stories were real, specific and yours. What holds the report back is the endings — the opener speaks for the team before it speaks for you, and the warehouse story stops right before the result, which is the part an interviewer remembers.',
+      'You came across as someone who has actually done the work: the stories were real, specific and yours. What holds the report back is the endings — the opener speaks for the team before it speaks for you, and the dashboard story stops right before the result, which is the part an interviewer remembers.',
     band: { label: 'Almost there', reason: 'Solid answers; a few still need a sharper finish.' },
     confidence: { level: 'high', reason: 'Based on 4 measured answers.' },
     overall: 3.5,
     fixes: [
-      { label: 'Answer 3', text: 'Finish with the result. Your warehouse story ends at “we ran it for two weeks” — one more sentence with what changed (hours saved, error rate) would have pushed it up a point.' },
+      { label: 'Answer 3', text: 'Finish with the result. Your dashboard story ends on the plan — one more sentence with what changed (hours saved, error rate) would have pushed it up a point.' },
       { label: 'Answer 1', text: 'Say “I” earlier. Your opener introduces the team (“we run the reporting”) before we hear what you personally did.' },
-      { label: 'Answer 3', text: 'Swap every third “sort of” and “you know” for a pause: 7 filler words in a minute reads as unsure, and the answer underneath was good.' },
+      { label: 'Answer 3', text: 'Swap every third “sort of” and “you know” for a pause: 7 filler words in one answer reads as unsure, and the answer underneath was good.' },
     ],
     sample: {
       label: 'Answer 3',
@@ -24,7 +24,7 @@ export const SAMPLE_REPORT: SharedReport = {
         '“The dashboards were slow, so I profiled the six heaviest queries and found two full-table scans. I added the indexes and rewrote one join, and the nightly load went from 50 minutes to 12 — the team stopped missing the 9 a.m. refresh.”',
     },
     skills: [
-      { name: 'SQL under a deadline', status: 'shown', label: 'Answer 2', quote: 'I profiled the six heaviest queries and found two full-table scans' },
+      { name: 'Prioritising under a deadline', status: 'shown', label: 'Answer 2', quote: 'I skipped the cohort breakdown nobody had asked for' },
       { name: 'Explaining a tradeoff to a non-analyst', status: 'asked', label: null, quote: null },
     ],
     answers: [
@@ -59,7 +59,7 @@ export const SAMPLE_REPORT: SharedReport = {
       {
         label: 'Answer 3',
         question: 'Imagine the dashboards your team owns start failing overnight. What do you do?',
-        note: 'A sound plan — check, communicate, fix in that order — but it circles the same point three times before landing, and it stops at “we ran it for two weeks” without saying what changed.',
+        note: 'A sound plan — check, communicate, fix in that order — but it circles the same point three times before landing, and it stops before saying what changed.',
         score: 3,
         good: 'You communicated before you fixed: telling stakeholders what they can and cannot trust is the instinct most candidates miss.',
         improve: 'Say the result: hours saved, refresh back on time, errors gone. One sentence.',
