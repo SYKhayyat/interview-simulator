@@ -152,6 +152,8 @@ export interface Interview {
   drillTurnId?: string | null;
 }
 
+import type { ShareParts } from './sharing.ts';
+
 /** A read-only link to a report. Only the hash of its token is stored; `revokedAt` set: the owner turned it off. */
 export interface ReportShare {
   id: string;
@@ -161,6 +163,8 @@ export interface ReportShare {
   createdAt: string;
   expiresAt: string;
   revokedAt: string | null;
+  /** What the link shows; null on links made before the owner could choose (see OLD_LINK_PARTS). */
+  parts: ShareParts | null;
 }
 
 /** `closing` is the extra turn where the candidate asks the interviewer; it is not a main question. */

@@ -30,10 +30,17 @@ function varsOf(env: Bindings): Record<string, string> {
 export default {
   async fetch(req: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/') && !url.pathname.startsWith('/share/') && url.pathname !== '/healthz' && url.pathname !== '/sample-report') {
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/') && url.pathname !== '/healthz') {
       const res = await env.ASSETS.fetch(req);
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+      // A share link is the app's own page, but the token in its address must not
+      // leave in a Referer, be kept by a cache, or be indexed.
+      if (url.pathname.startsWith('/share/')) {
+        out.headers.set('referrer-policy', 'no-referrer');
+        out.headers.set('x-robots-tag', 'noindex');
+        out.headers.set('cache-control', 'no-store');
+      }
       return out;
     }
     // Built per request on purpose (AUDIT 1.6): every piece of state that two

@@ -1,10 +1,32 @@
 // Share or print a report. Only the owner sees this.
 import { useEffect, useState } from 'preact/hooks';
-import { SHARE_DAYS_DEFAULT } from '@isim/core';
-import { api, ApiError, type ShareListing } from '../../api.ts';
+import { ALL_SHARE_PARTS, SHARE_DAYS_DEFAULT } from '@isim/core';
+import { api, ApiError, type ShareListing, type ShareParts } from '../../api.ts';
 import { dateTime } from '../../lib/format.ts';
 
 const LIFETIMES = [{ days: 1, label: '1 day' }, { days: 7, label: '7 days' }, { days: 30, label: '30 days' }];
+
+/** What a link can carry, in the order a reader meets it. */
+const PARTS: { key: keyof ShareParts; label: string }[] = [
+  { key: 'scores', label: 'Scores and verdict' },
+  { key: 'feedback', label: 'Feedback and coaching, with short quotes' },
+  { key: 'transcripts', label: 'Full transcripts' },
+  { key: 'recordings', label: 'Recordings of your voice' },
+];
+
+/** The parts as a short phrase, for the list of links. */
+export function partsPhrase(p: ShareParts): string {
+  const on = PARTS.filter((x) => p[x.key]).map((x) => x.label.split(',')[0]!.toLowerCase());
+  return on.length ? on.join(', ') : 'the questions only';
+}
+
+/** A recording is heard with its transcript, so one ticks the other; untick the transcript and the recording goes too. */
+export function withPart(p: ShareParts, key: keyof ShareParts, on: boolean): ShareParts {
+  const next = { ...p, [key]: on };
+  if (key === 'recordings' && on) next.transcripts = true;
+  if (key === 'transcripts' && !on) next.recordings = false;
+  return next;
+}
 
 /** Opens every answer for printing, so the whole report is on paper, and closes them again after. */
 function useOpenAnswersWhenPrinting() {
@@ -24,6 +46,7 @@ function useOpenAnswersWhenPrinting() {
 export function SharePanel(props: { id: string }) {
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState(SHARE_DAYS_DEFAULT);
+  const [parts, setParts] = useState<ShareParts>(ALL_SHARE_PARTS);
   const [link, setLink] = useState<{ id: string; url: string } | null>(null);
   const [shares, setShares] = useState<ShareListing[]>([]);
   const [busy, setBusy] = useState(false);
@@ -50,7 +73,7 @@ export function SharePanel(props: { id: string }) {
     if (!open) void run(async () => {}, 'Could not load your links.');
   };
   const create = () => run(async () => {
-    const made = await api.createShare(props.id, days);
+    const made = await api.createShare(props.id, days, parts);
     setLink({ id: made.id, url: `${location.origin}${made.url}` });
     setCopied(false);
   }, 'Could not make the link.');
@@ -73,9 +96,18 @@ export function SharePanel(props: { id: string }) {
       {open && (
         <>
           <p class="small muted">
-            Anyone with the link can read this report without signing in. They see your first name, the role, your scores
-            and feedback, and short quotes from your answers. They don't get your recording, full transcript or email.
+            Anyone with the link can open this report without signing in. They always see your first name, the role and the
+            questions, never your email. Choose what else they get:
           </p>
+          <fieldset class="share-parts">
+            <legend class="sr-only">What the link shares</legend>
+            {PARTS.map((x) => (
+              <label key={x.key} class="check">
+                <input type="checkbox" checked={parts[x.key]} onChange={(e) => setParts(withPart(parts, x.key, e.currentTarget.checked))} />
+                {' '}{x.label}
+              </label>
+            ))}
+          </fieldset>
           <div class="actions">
             <label class="small">Link works for{' '}
               <select value={days} onChange={(e) => setDays(Number(e.currentTarget.value))}>
@@ -97,7 +129,7 @@ export function SharePanel(props: { id: string }) {
             <ul class="share-list small">
               {shares.map((s) => (
                 <li key={s.id}>
-                  Link made {dateTime(s.createdAt)}, works until {dateTime(s.expiresAt)}{' '}
+                  Link made {dateTime(s.createdAt)}, works until {dateTime(s.expiresAt)}. Shares {partsPhrase(s.parts)}.{' '}
                   <button class="btn btn-sm btn-quiet" disabled={busy} onClick={() => void turnOff(s.id)}>Turn off</button>
                 </li>
               ))}

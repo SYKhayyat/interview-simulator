@@ -828,3 +828,7 @@ mark, .chip, .mt-word.mt-filler, .preview-answer mark, .flag-count-some {
 
 /* A word being spoken stays lit, even when it is a marked filler. */
 .mt-word.mt-lit { background: var(--blue); color: #fff; }
+
+/* Share panel: what a link carries. */
+.share-parts { border: 0; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.35rem; }
+.share-parts .check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.95rem; }

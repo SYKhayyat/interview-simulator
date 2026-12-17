@@ -258,7 +258,7 @@ export class Simulator {
     // Every transcription is logged; LLM logging is applied where the LLM is built.
     this.stt = deps.stt ? loggedStt(deps.stt, this.aiSink) : undefined;
     this.build = deps.build ?? { commit: null, dirty: false };
-    this.sharing = new Sharing({ repo: this.repo, clock: deps.clock, ids: deps.ids });
+    this.sharing = new Sharing({ repo: this.repo, clock: deps.clock, ids: deps.ids, blobs: deps.blobs });
     this.evals = new Evals({
       repo: this.repo, blobs: deps.blobs, clock: deps.clock, ids: deps.ids, roles: deps.roles, stt: this.stt,
       analyzers: { transcript: deps.evalAnalyzers?.transcript ?? deps.analyzer, audio: deps.evalAnalyzers?.audio },

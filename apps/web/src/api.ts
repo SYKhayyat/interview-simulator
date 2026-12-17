@@ -8,14 +8,17 @@ import type { DrillComparison } from '@isim/core/drill';
 
 import type { TeamRow } from '@isim/core/team';
 import type { EvalBoard, RerunKind } from '@isim/core/evals';
-import type { EvalReview, EvalRun, NewShare, ShareListing } from '@isim/core';
+import type { EvalReview, EvalRun, NewShare, ShareListing, ShareParts, SharedView } from '@isim/core';
 export { isAdmin, isStaff } from '@isim/core/access';
 export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
 
 export type { Account, AiCall, Checkpoint, DevSettings, Grade, HistorySummary, Interview, InterviewFormat, Report, Trace, TraceEvent, TrendPoint, Turn };
-export type { ShareListing };
+export type { ShareListing, ShareParts, SharedView };
+/** A share link's token, or the sample. */
+export type SharedSource = { token: string } | { sample: true };
+const sharedBase = (s: SharedSource) => ('token' in s ? `/api/share/${encodeURIComponent(s.token)}` : '/api/sample');
 export type { QuestionTheme, QuestionType, ThemePoint, ThemeTrend } from '@isim/core';
 
 /** Main questions today: `held` are still to come in an unfinished interview. */
@@ -137,7 +140,9 @@ export const api = {
   restore: (id: string) => request<{ ok: true }>('POST', `/api/interviews/${encodeURIComponent(id)}/restore`),
 
   // Read-only links to a report.
-  createShare: (id: string, days: number) => request<NewShare>('POST', `/api/interviews/${encodeURIComponent(id)}/shares`, { days }),
+  createShare: (id: string, days: number, parts: ShareParts) => request<NewShare>('POST', `/api/interviews/${encodeURIComponent(id)}/shares`, { days, parts }),
+  sharedView: (s: SharedSource) => request<{ view: SharedView; keepsFillers: boolean }>('GET', sharedBase(s)),
+  sharedAudioUrl: (s: SharedSource, turnId: string) => `${sharedBase(s)}/turns/${encodeURIComponent(turnId)}/audio`,
   shares: (id: string) => request<{ shares: ShareListing[] }>('GET', `/api/interviews/${encodeURIComponent(id)}/shares`),
   revokeShare: (shareId: string) => request<{ ok: true }>('DELETE', `/api/shares/${encodeURIComponent(shareId)}`),
 

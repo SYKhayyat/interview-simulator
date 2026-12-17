@@ -3,7 +3,7 @@
 import { useRef, useState } from 'preact/hooks';
 import type { AnswerFeedback } from '@isim/core';
 import { lostMs } from '@isim/core/lost-audio';
-import { api, type TalkBackResult, type Turn } from '../../api.ts';
+import type { TalkBackResult, Turn } from '../../api.ts';
 import { Link } from '../../components.tsx';
 import { AnswerAgain } from '../../interview/drill.tsx';
 import { momentOf, watchPath } from '../../lib/playback.ts';
@@ -28,7 +28,7 @@ export interface AnswerTalkBack {
  * The recording and the marked transcript sit in the open (idea 12); the rest
  * waits behind a disclosure, so an open card stays short on a phone.
  */
-export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; open: boolean; again?: boolean; talkBack?: AnswerTalkBack; /** The wording already shows under a fix on this page. */ sayAbove?: boolean }) {
+export function AnswerCard(props: { interviewId: string; /** Where its recording plays from; null without one. */ audioUrl: string | null; /** The quotes were checked already, against a transcript this page does not have. */ trustQuotes?: boolean; turn: Turn; fb?: AnswerFeedback; label: string; keepsFillers: boolean; open: boolean; again?: boolean; talkBack?: AnswerTalkBack; /** The wording already shows under a fix on this page. */ sayAbove?: boolean }) {
   const { turn, fb } = props;
   const a = turn.answer!;
   const m = fb?.measures;
@@ -43,6 +43,8 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
     void el.play().catch(() => { /* a browser that refuses still moved the playhead */ });
   };
   const lost = lostMs(a.lostAudio);
+  const url = a.audioKey ? props.audioUrl : null;
+  const hasWords = a.transcript.trim() !== '';
   return (
     <details class="card answer" id={`a-${turn.id}`} open={props.open} onToggle={(e) => {
       if (e.currentTarget.open) setSeen(true);
@@ -56,13 +58,13 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
         {m && <FlagCount m={m} />}
         {fb && props.talkBack && <SelfBadge mine={selfScoreOf(props.talkBack.feedback, turn.id)} ours={fb.score ?? null} />}
       </summary>
-      {fb && <p class="answer-note">{fb.note}</p>}
+      {fb?.note && <p class="answer-note">{fb.note}</p>}
       {fb && props.talkBack && (
         <ObjectionForm id={props.interviewId} target={{ kind: 'note', reportId: props.talkBack.reportId, turnId: turn.id }}
           turnId={turn.id} feedback={props.talkBack.feedback} onSaved={props.talkBack.onSaved} />
       )}
       {props.talkBack && <Replies feedback={props.talkBack.feedback} turnId={turn.id} />}
-      {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers}
+      {fb && <Evidence m={fb.measures} quotes={fb.quotes} transcript={a.transcript} keepsFillers={props.keepsFillers} trusted={props.trustQuotes}
         after={(q) => {
           const ms = props.again && a.audioKey ? momentOf(q, a.words) : null;
           return ms !== null && <Link to={watchPath(props.interviewId, turn.id, ms)} class="small">Hear this moment</Link>;
@@ -81,17 +83,17 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
           button, the words as they were said, and a timeline strip. Answers
           without a recording keep their filler marks; answers without word
           timings keep a plain transcript. */}
-      {seen && (a.audioKey || m) && (
+      {seen && (url || (m && hasWords)) && (
         <TranscriptPlayer
           transcript={a.transcript}
-          url={a.audioKey ? api.audioUrl(props.interviewId, turn.id) : null}
+          url={url}
           words={a.words}
           m={m}
           quotes={fb?.quotes ?? []}
           audio={audio}
         />
       )}
-      {!m && (
+      {!m && hasWords && (
         <div class="transcript-details">
           <h3>Transcript</h3>
           <p class="transcript">{a.transcript}</p>
@@ -102,7 +104,7 @@ export function AnswerCard(props: { interviewId: string; turn: Turn; fb?: Answer
         {fb?.good && <div class="tip tip-good"><h3>What went well</h3><p>{fb.good}</p></div>}
         {fb?.signals && fb.signals.length > 0 && <div class="signals">{fb.signals.map((s) => <Signal key={s.kind} s={s} />)}</div>}
         {m && <MeasureTiles m={m} keepsFillers={props.keepsFillers} onSeek={a.audioKey ? seek : undefined} />}
-        {a.audioKey && a.words.length > 0 && seen && <PitchAndSpeed url={api.audioUrl(props.interviewId, turn.id)} words={a.words} audio={audio} />}
+        {url && a.words.length > 0 && seen && <PitchAndSpeed url={url} words={a.words} audio={audio} />}
         {turn.reply && (
           <div class="transcript-details">
             <h3>The interviewer's answer</h3>

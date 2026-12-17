@@ -136,7 +136,7 @@ export function SoFar(props: { data: Checkpoint; keepsFillers: boolean }) {
         </section>
       )}
 
-      <AggregatePanel answers={report.answers} />
+      <AggregatePanel answers={report.answers} keepsFillers={props.keepsFillers} />
 
       {report.fixes.length > 0 && (
         <section class="card fixes">
@@ -168,7 +168,7 @@ export function SoFar(props: { data: Checkpoint; keepsFillers: boolean }) {
 
       <h2 class="section-title">Your answers so far</h2>
       {data.turns.map((t, i) => (
-        <AnswerCard key={t.id} interviewId={data.report.interviewId} turn={t} fb={report.answers.find((a) => a.turnId === t.id)}
+        <AnswerCard key={t.id} interviewId={data.report.interviewId} audioUrl={api.audioUrl(data.report.interviewId, t.id)} turn={t} fb={report.answers.find((a) => a.turnId === t.id)}
           label={labels.get(t.id)!} keepsFillers={props.keepsFillers} open={i === 0} />
       ))}
     </div>

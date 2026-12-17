@@ -10,7 +10,7 @@ export function Help() {
       </ol>
 
       <h2>Practice or Interview?</h2>
-      <p><strong>Practice</strong> is for learning at your own pace. <strong>Interview</strong> is like the real thing. The questions and the report are the same kind in both. Curious what a report looks like? <a href="/sample-report">Read a whole sample report</a>, from a made-up candidate named Riley.</p>
+      <p><strong>Practice</strong> is for learning at your own pace. <strong>Interview</strong> is like the real thing. The questions and the report are the same kind in both. Curious what a report looks like? <a href="/sample-report">Read a whole sample report</a>: a real practice interview, with its recordings.</p>
       <table class="table">
         <thead><tr><th></th><th>Practice</th><th>Interview</th></tr></thead>
         <tbody>

@@ -6,8 +6,6 @@ import {
   type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
-import { renderSharePage, renderSamplePage, renderShareProblem } from './share-page.ts';
-import { SAMPLE_REPORT } from './sample-report.ts';
 
 export interface AppDeps {
   sim: Simulator;
@@ -23,6 +21,8 @@ export interface AppDeps {
   devPassword?: string | null;
   /** Names (never values) of the configuration variables that are set, for the dev page. */
   envKeys?: string[];
+  /** The interview /sample-report shows, whole (SAMPLE_INTERVIEW_ID). Null: no sample. */
+  sampleInterviewId?: string | null;
 }
 
 type Env = { Variables: { account: Account; token: string } };
@@ -506,36 +506,48 @@ export function createApp(d: AppDeps) {
   // ---- Report links ------------------------------------------------------
 
   api.post('/interviews/:id/shares', async (c) => {
-    const { days } = await jsonBody<{ days?: number }>(c);
-    return c.json(await d.sim.sharing.createShare(me(c), c.req.param('id'), days), 201);
+    const { days, parts } = await jsonBody<{ days?: number; parts?: unknown }>(c);
+    return c.json(await d.sim.sharing.createShare(me(c), c.req.param('id'), days, parts), 201);
   });
   api.get('/interviews/:id/shares', async (c) => c.json({ shares: await d.sim.sharing.listShares(me(c), c.req.param('id')) }));
   api.delete('/shares/:id', async (c) => { await d.sim.sharing.revokeShare(me(c), c.req.param('id')); return c.json({ ok: true }); });
 
-  // The one page anyone can open without signing in. It answers in HTML even when
-  // the link is dead, since the reader is a person with a browser.
-  app.get('/share/:token', async (c) => {
+  // The only data anyone can read without signing in: a shared report and the
+  // sample. Registered on the app before the API guard, so no session is asked
+  // for. The page itself is the ordinary app (the worker serves it for /share/*
+  // and /sample-report); it fetches these.
+  const publicHeaders = (c: Context) => {
     c.header('cache-control', 'no-store');
     c.header('x-robots-tag', 'noindex');
     c.header('referrer-policy', 'no-referrer');
+  };
+  const audioResponse = (a: { bytes: Uint8Array; mime: string }) => new Response(a.bytes as BodyInit, {
+    headers: { 'content-type': a.mime, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer' },
+  });
+  app.get('/api/share/:token', async (c) => {
+    publicHeaders(c);
     const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
     const hour = new Date();
     hour.setUTCMinutes(0, 0, 0);
     if (!(await d.repo.hit(`share:${ip}`, SHARE_VIEWS_PER_HOUR, hour.toISOString()))) {
-      return c.html(renderShareProblem('Too many tries from your network. Please try again in an hour.'), 429);
+      return c.json({ error: { code: 'rate_limited', message: 'Too many tries from your network. Please try again in an hour.' } }, 429);
     }
-    try {
-      return c.html(renderSharePage(await d.sim.sharing.sharedReport(c.req.param('token')), d.sttKeepsFillers));
-    } catch (e) {
-      if (isDomainError(e) && e.code === 'not_found') return c.html(renderShareProblem(e.message), 404);
-      throw e;
-    }
+    return c.json({ view: await d.sim.sharing.sharedView(c.req.param('token')), keepsFillers: d.sttKeepsFillers });
   });
+  // Audio is not counted: one page plays many answers, and each still needs a live link that shares recordings.
+  app.get('/api/share/:token/turns/:turnId/audio', async (c) =>
+    audioResponse(await d.sim.sharing.sharedAudio(c.req.param('token'), c.req.param('turnId'))));
 
-  // The sample report (idea 2): a whole report for a made-up candidate, for
-  // anyone deciding whether to try the app. Same page a share link uses, and
-  // safe for search engines to keep.
-  app.get('/sample-report', (c) => c.html(renderSamplePage(SAMPLE_REPORT, d.sttKeepsFillers)));
+  const noSample = (c: Context) => c.json({ error: { code: 'not_found', message: 'There is no sample report right now.' } }, 404);
+  app.get('/api/sample', async (c) => {
+    publicHeaders(c);
+    if (!d.sampleInterviewId) return noSample(c);
+    return c.json({ view: await d.sim.sharing.sampleView(d.sampleInterviewId), keepsFillers: d.sttKeepsFillers });
+  });
+  app.get('/api/sample/turns/:turnId/audio', async (c) => {
+    if (!d.sampleInterviewId) return noSample(c);
+    return audioResponse(await d.sim.sharing.sampleAudio(d.sampleInterviewId, c.req.param('turnId')));
+  });
 
   app.route('/api', api);
   app.get('/healthz', (c) => c.json({ ok: true }));

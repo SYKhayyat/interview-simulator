@@ -31,7 +31,7 @@ export function evidenceNumbers(m: Measures, keepsFillers: boolean): EvidenceNum
   }
   if (m.wordsPerMinute != null) out.push({ label: 'Pace', value: `${m.wordsPerMinute} wpm`, flagged: !!m.flags.tooFast || !!m.flags.tooSlow });
   const pause = (m.pauses ?? []).reduce<{ ms: number; after: string } | null>((a, b) => (!a || b.ms > a.ms ? b : a), null);
-  if (pause) out.push({ label: 'Longest pause', value: `${Math.round(pause.ms / 1000)} s`, sub: `after “${pause.after}”`, flagged: !!m.flags.longPause });
+  if (pause) out.push({ label: 'Longest pause', value: `${Math.round(pause.ms / 1000)} s`, ...(pause.after ? { sub: `after “${pause.after}”` } : {}), flagged: !!m.flags.longPause });
   if (m.repeats?.length) out.push({ label: 'Repeats', value: String(m.repeats.length), flagged: !!m.flags.repeats });
   return out;
 }
@@ -51,10 +51,12 @@ export function verifiedQuotes(quotes: string[], transcript: string): string[] {
  * report from before a number was measured has one fewer number.
  */
 export function Evidence(props: { m?: Measures; quotes: string[]; transcript: string; keepsFillers: boolean;
+  /** Checked already (a shared link's are, on the server); keep them all. */
+  trusted?: boolean;
   /** What follows a quote: the link that plays it, when its moment is known. */
   after?: (quote: string) => ComponentChildren }) {
   const numbers = props.m ? evidenceNumbers(props.m, props.keepsFillers) : [];
-  const quotes = verifiedQuotes(props.quotes, props.transcript);
+  const quotes = props.trusted ? props.quotes : verifiedQuotes(props.quotes, props.transcript);
   if (quotes.length === 0 && numbers.length === 0) return null;
   return (
     <div class="evidence">

@@ -4,12 +4,12 @@ import { useEffect, useState } from 'preact/hooks';
 import { rewriteDelta } from '@isim/core';
 import { interviewLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { verdictBand } from '@isim/core/verdict';
-import { api, ApiError, isStaff, type InterviewView, type TalkBackResult } from '../api.ts';
+import { api, ApiError, isStaff, type InterviewView, type Report, type TalkBackResult } from '../api.ts';
 import { ErrorBox, Link, Loading, Steps } from '../components.tsx';
 import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
-import { AnswerCard } from './report/answer-card.tsx';
+import { AnswerCard, type AnswerTalkBack } from './report/answer-card.tsx';
 import { LastTime } from './report/last-time.tsx';
 import { HearIt } from './report/hear-it.tsx';
 import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
@@ -79,19 +79,6 @@ export function ReportScreen(props: { id: string }) {
   const answered = turns.filter((t) => t.answer);
   const owner = interview.ownerId === me.account.id;
   const labels = turnLabels(turns);
-  const overall = report?.status === 'ready' ? overallScore(report.answers) : null;
-  // The one praise line at the top (idea 17): what worked, from the answer that did it best.
-  const worked = report?.status === 'ready'
-    ? report.answers.filter((a) => a.good).sort((x, y) => (y.score ?? 0) - (x.score ?? 0))[0] ?? null
-    : null;
-  // Each answer's "you could say" wording shows once: under the first fix for
-  // that answer (owner only), and then its answer card leaves it out.
-  const saidAbove = new Map<string, number>();
-  if (report?.status === 'ready' && owner) {
-    report.fixes.forEach((f, n) => {
-      if (!saidAbove.has(f.turnId) && report.answers.some((a) => a.turnId === f.turnId && a.say)) saidAbove.set(f.turnId, n);
-    });
-  }
   // Talking back (§4.2): the owner's own score, objections and the replies, kept in this view.
   const onTalkBack = (r: TalkBackResult) => setView((v) => (v ? withChangedFeedback(v, r) : v));
   const talkBack = report?.status === 'ready' && owner ? { reportId: report.id, feedback: view.feedback, onSaved: onTalkBack } : undefined;
@@ -134,119 +121,157 @@ export function ReportScreen(props: { id: string }) {
       )}
 
       {report?.status === 'ready' && rl.kind !== 'generating' && (
-        <>
-          {interview.drillTurnId && <DrillComparisonCard interviewId={interview.id} />}
-          {(report.verdict || overall !== null) && (
-            <section class={`card verdict ${overall !== null ? 'report-hero' : ''}`}>
-              {overall !== null && <ScoreRing score={overall} />}
-              <div>
-                <h2>How you did</h2>
-                {/* One word for the score, worked out here: a stored band may carry an older scale's word. */}
-                {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
-                <p class="band muted">{verdictBand(report.answers).band.reason}</p>
-                {worked?.good && <p class="worked-line">What worked: {worked.good} <a class="fix-ref" href={`#a-${worked.turnId}`}>{labels.get(worked.turnId) ?? 'Answer'}</a></p>}
-                {report.verdict && <p class="verdict-text">{report.verdict}</p>}
-                {report.confidence && <p class="small muted">Confidence: {report.confidence.level}. {report.confidence.reason}</p>}
-              </div>
-            </section>
-          )}
-
-          {/* The "Did you fix that?" card (idea 1): from the second report on. */}
-          {owner && report.lastTime && <LastTime lastTime={report.lastTime} />}
-
-          <nav class="jump" aria-label="Jump to">
-            {report.fixes.length > 0 && <a href="#fixes">What to work on</a>}
-            {report.sample && <a href="#sample">A stronger answer</a>}
-            {!!report.skills?.length && <a href="#skills">What the job asks for</a>}
-            <a href="#answers">Your answers</a>
-            {owner && <a href="#next">Practice again</a>}
-          </nav>
-
-          <AggregatePanel answers={report.answers} />
-          <GoalLine goal={report.goal} keepsFillers={me.config.sttKeepsFillers} />
-
-          {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
-
-          <section class="card fixes" id="fixes">
-            <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
-            <ol>
-              {report.fixes.map((f, n) => {
-                // The cheap version of "next time" examples (idea 16): the fix's own
-                // answer already has a wording they could reuse — show it under the
-                // first fix for that answer, and the answer card leaves it out.
-                const say = owner && saidAbove.get(f.turnId) === n ? report.answers.find((a) => a.turnId === f.turnId)?.say ?? null : null;
-                return (
-                  <li key={`${f.turnId}-${n}`}>
-                    <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
-                    {f.model && labels.has(f.model) && <> <a href={`#a-${f.model}`} class="fix-ref">like {labels.get(f.model)}</a></>}
-                    {say && <p class="fix-say small muted">Next time, you could say: “{say}”</p>}
-                    {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
-                    {owner && (
-                      <ObjectionForm id={interview.id} target={{ kind: 'fix', reportId: report.id, index: n }} turnId={f.turnId}
-                        feedback={view.feedback} onSaved={onTalkBack} />
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-
-          {report.sample && (() => {
-            const sample = report.sample!;
-            const original = answered.find((t) => t.id === sample.turnId)?.answer?.transcript ?? '';
-            const d = original ? rewriteDelta(original, sample.text) : null;
-            const changes = d ? [d.switchesToI, d.addsNumber, d.addsPlaceholder].filter(Boolean).length : 0;
-            return (
-              <section class="card sample" id="sample">
-                <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
-                <div class="diff">
-                  {original && <div class="diff-col"><h3>You said</h3><p class="transcript">{original}</p></div>}
-                  <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote><HearIt text={sample.text} /></div>
-                </div>
-                {changes > 0 && d && (
-                  <ul class="small muted what-changed">
-                    {d.switchesToI && <li>Switches from “we” ({d.weCount}×) to “I” for your own actions.</li>}
-                    {d.addsNumber && <li>Adds a concrete number or result.</li>}
-                    {d.addsPlaceholder && <li>Marks a real detail to fill in, shown in [brackets].</li>}
-                  </ul>
-                )}
-                <p class="small muted">Replace anything in [brackets] with your own real details.</p>
-              </section>
-            );
-          })()}
-
-          {/* The first answer is open, to show what is inside; the rest open with a click. */}
-          <h2 class="section-title" id="answers">Your answers</h2>
-          {answered.map((t, i) => {
-            const fb = report.answers.find((a) => a.turnId === t.id);
-            return <AnswerCard key={t.id} interviewId={interview.id} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} again={owner} talkBack={talkBack} sayAbove={saidAbove.has(t.id)} />;
-          })}
-
-          {owner && <SharePanel id={interview.id} />}
-
-          {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
-
-          {owner && (
-            <section class="card next-card" id="next">
-              <h2>Ready for another round?</h2>
-              <p class="muted">Pick one thing from “Work on these next” and try it on a fresh question.</p>
-              <div class="actions">
-                <Link to="/" class="btn btn-primary btn-lg">Practice again</Link>
-                <Link to="/history" class="btn btn-lg">See my history</Link>
-              </div>
-            </section>
-          )}
-        </>
+        <ReportBody view={view} report={report} owner={owner} keepsFillers={me.config.sttKeepsFillers}
+          audioUrl={(turnId) => api.audioUrl(interview.id, turnId)} onTalkBack={onTalkBack} talkBack={talkBack} />
       )}
 
       {report?.status !== 'ready' && rl.kind !== 'generating' && answered.length > 0 && (
         <>
           <h2 class="section-title">Your answers</h2>
-          {answered.map((t, i) => <AnswerCard key={t.id} interviewId={interview.id} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} talkBack={talkBack} />)}
+          {answered.map((t, i) => <AnswerCard key={t.id} interviewId={interview.id} audioUrl={api.audioUrl(interview.id, t.id)} turn={t} label={labels.get(t.id)!} keepsFillers={me.config.sttKeepsFillers} open={i === 0} talkBack={talkBack} />)}
         </>
       )}
 
       {staff && <TracePanel id={interview.id} />}
     </div>
+  );
+}
+
+/**
+ * A ready report's sections. The owner's screen and a shared link (or the
+ * sample) both lay it out; `owner` adds what only the owner can do, and
+ * `reader` words it for someone else reading it.
+ */
+export function ReportBody(props: {
+  view: Pick<InterviewView, 'interview' | 'turns' | 'feedback' | 'rating'>;
+  report: Report;
+  owner: boolean;
+  reader?: boolean;
+  keepsFillers: boolean;
+  audioUrl: (turnId: string) => string;
+  onTalkBack?: (r: TalkBackResult) => void;
+  talkBack?: AnswerTalkBack;
+}) {
+  const { view, report, owner, keepsFillers, talkBack } = props;
+  const reader = !!props.reader;
+  const { interview, turns } = view;
+  const onTalkBack = props.onTalkBack ?? (() => {});
+  const answered = turns.filter((t) => t.answer);
+  const labels = turnLabels(turns);
+  const overall = overallScore(report.answers);
+  // The one praise line at the top (idea 17): what worked, from the answer that did it best.
+  const worked = report.answers.filter((a) => a.good).sort((x, y) => (y.score ?? 0) - (x.score ?? 0))[0] ?? null;
+  // Each answer's "you could say" wording shows once: under the first fix for
+  // that answer (owner only), and then its answer card leaves it out.
+  const saidAbove = new Map<string, number>();
+  if (owner) {
+    report.fixes.forEach((f, n) => {
+      if (!saidAbove.has(f.turnId) && report.answers.some((a) => a.turnId === f.turnId && a.say)) saidAbove.set(f.turnId, n);
+    });
+  }
+  return (
+    <>
+      {!reader && interview.drillTurnId && <DrillComparisonCard interviewId={interview.id} />}
+      {(report.verdict || overall !== null) && (
+        <section class={`card verdict ${overall !== null ? 'report-hero' : ''}`}>
+          {overall !== null && <ScoreRing score={overall} />}
+          <div>
+            <h2>{reader ? 'How it went' : 'How you did'}</h2>
+            {/* One word for the score, worked out here: a stored band may carry an older scale's word. */}
+            {overall !== null && <p class="verdict-grade"><Grade score={overall} /></p>}
+            {overall !== null && <p class="band muted">{verdictBand(report.answers).band.reason}</p>}
+            {worked?.good && <p class="worked-line">What worked: {worked.good} <a class="fix-ref" href={`#a-${worked.turnId}`}>{labels.get(worked.turnId) ?? 'Answer'}</a></p>}
+            {report.verdict && <p class="verdict-text">{report.verdict}</p>}
+            {report.confidence && <p class="small muted">Confidence: {report.confidence.level}. {report.confidence.reason}</p>}
+          </div>
+        </section>
+      )}
+
+      {/* The "Did you fix that?" card (idea 1): from the second report on. */}
+      {owner && report.lastTime && <LastTime lastTime={report.lastTime} />}
+
+      <nav class="jump" aria-label="Jump to">
+        {report.fixes.length > 0 && <a href="#fixes">What to work on</a>}
+        {report.sample && <a href="#sample">A stronger answer</a>}
+        {!!report.skills?.length && <a href="#skills">What the job asks for</a>}
+        <a href="#answers">{reader ? 'The answers' : 'Your answers'}</a>
+        {owner && <a href="#next">Practice again</a>}
+      </nav>
+
+      <AggregatePanel answers={report.answers} keepsFillers={keepsFillers} />
+      <GoalLine goal={report.goal} keepsFillers={keepsFillers} />
+
+      {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
+
+      {report.fixes.length > 0 && <section class="card fixes" id="fixes">
+        <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
+        <ol>
+          {report.fixes.map((f, n) => {
+            // The cheap version of "next time" examples (idea 16): the fix's own
+            // answer already has a wording they could reuse — show it under the
+            // first fix for that answer, and the answer card leaves it out.
+            const say = owner && saidAbove.get(f.turnId) === n ? report.answers.find((a) => a.turnId === f.turnId)?.say ?? null : null;
+            return (
+              <li key={`${f.turnId}-${n}`}>
+                <a href={`#a-${f.turnId}`} class="fix-ref">{labels.get(f.turnId) ?? 'Answer'}</a> {f.text}
+                {f.model && labels.has(f.model) && <> <a href={`#a-${f.model}`} class="fix-ref">like {labels.get(f.model)}</a></>}
+                {say && <p class="fix-say small muted">Next time, you could say: “{say}”</p>}
+                {owner && <AnswerAgain interviewId={interview.id} turnId={f.turnId} small />}
+                {owner && (
+                  <ObjectionForm id={interview.id} target={{ kind: 'fix', reportId: report.id, index: n }} turnId={f.turnId}
+                    feedback={view.feedback} onSaved={onTalkBack} />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </section>}
+
+      {report.sample && (() => {
+        const sample = report.sample!;
+        const original = answered.find((t) => t.id === sample.turnId)?.answer?.transcript ?? '';
+        const d = original ? rewriteDelta(original, sample.text) : null;
+        const changes = d ? [d.switchesToI, d.addsNumber, d.addsPlaceholder].filter(Boolean).length : 0;
+        return (
+          <section class="card sample" id="sample">
+            <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
+            <div class="diff">
+              {original && <div class="diff-col"><h3>{reader ? 'What was said' : 'You said'}</h3><p class="transcript">{original}</p></div>}
+              <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote><HearIt text={sample.text} /></div>
+            </div>
+            {changes > 0 && d && (
+              <ul class="small muted what-changed">
+                {d.switchesToI && <li>Switches from “we” ({d.weCount}×) to “I” for your own actions.</li>}
+                {d.addsNumber && <li>Adds a concrete number or result.</li>}
+                {d.addsPlaceholder && <li>Marks a real detail to fill in, shown in [brackets].</li>}
+              </ul>
+            )}
+            <p class="small muted">Replace anything in [brackets] with your own real details.</p>
+          </section>
+        );
+      })()}
+
+      {/* The first answer is open, to show what is inside; the rest open with a click. */}
+      <h2 class="section-title" id="answers">{reader ? 'The answers' : 'Your answers'}</h2>
+      {answered.map((t, i) => {
+        const fb = report.answers.find((a) => a.turnId === t.id);
+        return <AnswerCard key={t.id} interviewId={interview.id} audioUrl={t.answer?.audioKey ? props.audioUrl(t.id) : null} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={keepsFillers} open={i === 0} again={owner} talkBack={talkBack} trustQuotes={reader} sayAbove={saidAbove.has(t.id)} />;
+      })}
+
+      {owner && <SharePanel id={interview.id} />}
+
+      {owner && <Rating id={interview.id} report={report} initial={view.rating?.score ?? null} initialComment={view.rating?.comment ?? ''} />}
+
+      {owner && (
+        <section class="card next-card" id="next">
+          <h2>Ready for another round?</h2>
+          <p class="muted">Pick one thing from “Work on these next” and try it on a fresh question.</p>
+          <div class="actions">
+            <Link to="/" class="btn btn-primary btn-lg">Practice again</Link>
+            <Link to="/history" class="btn btn-lg">See my history</Link>
+          </div>
+        </section>
+      )}
+    </>
   );
 }

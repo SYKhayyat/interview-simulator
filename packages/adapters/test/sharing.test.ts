@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Account, DomainError, hashShareToken, SHARE_DAYS_DEFAULT, SHARE_DAYS_MAX } from '@isim/core';
+import { type Account, ALL_SHARE_PARTS, DomainError, hashShareToken, OLD_LINK_PARTS, SHARE_DAYS_DEFAULT, SHARE_DAYS_MAX } from '@isim/core';
 import { createNodeSimulator } from '../src/node.ts';
 
 class TestClock {
@@ -88,18 +88,48 @@ describe('shareable reports — creation', () => {
 });
 
 describe('shareable reports — the public read', () => {
-  it('shows the first name and role and the report, and nothing else', async () => {
+  it('shows the first name and what the owner chose, and nothing that points back', async () => {
     const { sim } = setup();
     const owner = await user(sim, 'sam@example.edu');
     const id = await interviewWithReport(sim, owner);
     const share = await sim.sharing.createShare(owner, id);
-    const shared = await sim.sharing.sharedReport(tokenOf(share));
-    expect(shared.owner).toEqual({ firstName: 'sam', role: 'Data analyst' });
+    const shared = await sim.sharing.sharedView(tokenOf(share));
+    expect(shared.owner).toEqual({ firstName: 'sam' });
+    expect(shared.parts).toEqual(ALL_SHARE_PARTS);
+    expect(shared.interview.targetRole).toBe('Data analyst');
     expect(shared.report?.answers.length).toBeGreaterThan(0);
+    expect(shared.turns.some((t) => t.answer?.transcript)).toBe(true);
     const flat = JSON.stringify(shared);
-    for (const banned of ['email', 'example.edu', 'audio', 'ownerId', 'interviewId', 'turnId', 'strategies', 'cost', 'grade']) {
-      expect(flat).not.toContain(banned);
-    }
+    for (const banned of ['example.edu', owner.id, id, share.id, '"cost', 'grade']) expect(flat).not.toContain(banned);
+  });
+
+  it('keeps the parts the owner picked, and an old link without any shows scores and feedback only', async () => {
+    const { sim, driver } = setup();
+    const owner = await user(sim, 'sam@example.edu');
+    const id = await interviewWithReport(sim, owner);
+    const share = await sim.sharing.createShare(owner, id, 7, { scores: true, feedback: false, transcripts: false, recordings: false });
+    const listed = (await sim.sharing.listShares(owner, id)).find((s) => s.id === share.id)!;
+    expect(listed.parts).toEqual({ scores: true, feedback: false, transcripts: false, recordings: false });
+    const v = await sim.sharing.sharedView(tokenOf(share));
+    expect(v.turns.every((t) => !t.answer || t.answer.transcript === '')).toBe(true);
+    expect(v.report!.fixes).toEqual([]);
+    expect(await errCode(sim.sharing.sharedAudio(tokenOf(share), v.turns[0]!.id))).toBe('not_found');
+
+    await driver.run('UPDATE report_shares SET parts = NULL', []);
+    const old = await sim.sharing.sharedView(tokenOf(share));
+    expect(old.parts).toEqual(OLD_LINK_PARTS);
+  });
+
+  it('the sample is an interview shown whole, and goes when it is hidden', async () => {
+    const { sim } = setup();
+    const owner = await user(sim, 'sam@example.edu');
+    const id = await interviewWithReport(sim, owner);
+    const v = await sim.sharing.sampleView(id);
+    expect(v.parts).toEqual(ALL_SHARE_PARTS);
+    expect(v.report).not.toBeNull();
+    expect(await errCode(sim.sharing.sampleView('nope'))).toBe('not_found');
+    await sim.delete(owner, id);
+    expect(await errCode(sim.sharing.sampleView(id))).toBe('not_found');
   });
 
   it('wrong, expired and revoked links give the same not-found', async () => {
@@ -107,17 +137,17 @@ describe('shareable reports — the public read', () => {
     const owner = await user(sim, 'sam@example.edu');
     const id = await interviewWithReport(sim, owner);
     const share = await sim.sharing.createShare(owner, id);
-    const wrong = await errMsg(sim.sharing.sharedReport('not-a-real-token'));
+    const wrong = await errMsg(sim.sharing.sharedView('not-a-real-token'));
     await sim.sharing.revokeShare(owner, share.id);
-    const revoked = await errMsg(sim.sharing.sharedReport(tokenOf(share)));
+    const revoked = await errMsg(sim.sharing.sharedView(tokenOf(share)));
     expect(revoked).toBe(wrong);
     // Expired: a second link, advanced past its expiry.
     clock.advance(8 * 86_400_000);
     const other = await sim.sharing.createShare(owner, id, 1);
     clock.advance(2 * 86_400_000);
-    const expired = await errMsg(sim.sharing.sharedReport(tokenOf(other)));
+    const expired = await errMsg(sim.sharing.sharedView(tokenOf(other)));
     expect(expired).toBe(wrong);
-    expect(await errCode(sim.sharing.sharedReport('x'))).toBe('not_found');
+    expect(await errCode(sim.sharing.sharedView('x'))).toBe('not_found');
   });
 
   it('hiding or deleting the interview, or erasing the account, kills the link', async () => {
@@ -128,7 +158,7 @@ describe('shareable reports — the public read', () => {
       const id = await interviewWithReport(sim, owner);
       const share = await sim.sharing.createShare(owner, id);
       await sim.delete(owner, id); // hide from history
-      expect(await errCode(sim.sharing.sharedReport(tokenOf(share)))).toBe('not_found');
+      expect(await errCode(sim.sharing.sharedView(tokenOf(share)))).toBe('not_found');
     }
     // Deleted for good.
     {
@@ -137,7 +167,7 @@ describe('shareable reports — the public read', () => {
       const id = await interviewWithReport(sim, owner);
       const share = await sim.sharing.createShare(owner, id);
       await sim.deletePermanently(owner, id);
-      expect(await errCode(sim.sharing.sharedReport(tokenOf(share)))).toBe('not_found');
+      expect(await errCode(sim.sharing.sharedView(tokenOf(share)))).toBe('not_found');
     }
     // Account erased.
     {
@@ -146,7 +176,7 @@ describe('shareable reports — the public read', () => {
       const id = await interviewWithReport(sim, owner);
       const share = await sim.sharing.createShare(owner, id);
       await sim.erase(owner);
-      expect(await errCode(sim.sharing.sharedReport(tokenOf(share)))).toBe('not_found');
+      expect(await errCode(sim.sharing.sharedView(tokenOf(share)))).toBe('not_found');
       expect((await driver.all('SELECT * FROM report_shares'))).toHaveLength(0);
     }
   });

@@ -90,7 +90,7 @@ export function MeasureTiles(props: { m: Measures; keepsFillers: boolean; onSeek
 
 function longestPause(pauses: NonNullable<Measures['pauses']>): string {
   const p = pauses.reduce((a, b) => (b.ms > a.ms ? b : a));
-  return `Longest ${Math.round(p.ms / 1000)} s, after “${p.after}”`;
+  return p.after ? `Longest ${Math.round(p.ms / 1000)} s, after “${p.after}”` : `Longest ${Math.round(p.ms / 1000)} s`;
 }
 
 function topFillers(m: Measures): string {

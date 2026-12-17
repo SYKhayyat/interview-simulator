@@ -7,6 +7,7 @@ import type {
   Account, AiCall, Answer, CapGuard, DevSettings, EvalRun, FinishInterview, Grade, Interview, InterviewFilter, Report, ReportShare, Repository,
   TraceEvent, TraceParts, Turn,
 } from '@isim/core';
+import { cleanShareParts } from '@isim/core';
 
 export type SqlValue = string | number | null;
 export interface SqlStatement { sql: string; params?: SqlValue[] }
@@ -102,6 +103,7 @@ const gradeStatement = (g: Grade): SqlStatement => ({
 const toShare = (r: Row): ReportShare => ({
   id: String(r.id), interviewId: String(r.interview_id), ownerId: String(r.owner_id), tokenHash: String(r.token_hash),
   createdAt: String(r.created_at), expiresAt: String(r.expires_at), revokedAt: s(r.revoked_at),
+  parts: r.parts ? cleanShareParts(JSON.parse(String(r.parts))) : null,
 });
 const toAiCall = (r: Row): AiCall => ({
   id: String(r.id), interviewId: s(r.interview_id), step: r.step as AiCall['step'], provider: String(r.provider),
@@ -495,8 +497,8 @@ export class SqlRepository implements Repository {
 
   async createShare(x: ReportShare) {
     await this.db.run(
-      `INSERT INTO report_shares (id, interview_id, owner_id, token_hash, created_at, expires_at, revoked_at) VALUES (${marks(7)})`,
-      [x.id, x.interviewId, x.ownerId, x.tokenHash, x.createdAt, x.expiresAt, x.revokedAt],
+      `INSERT INTO report_shares (id, interview_id, owner_id, token_hash, created_at, expires_at, revoked_at, parts) VALUES (${marks(8)})`,
+      [x.id, x.interviewId, x.ownerId, x.tokenHash, x.createdAt, x.expiresAt, x.revokedAt, x.parts ? JSON.stringify(x.parts) : null],
     );
   }
   async getShareByTokenHash(hash: string) {

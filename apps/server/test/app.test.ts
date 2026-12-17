@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '@isim/core';
 import { createNodeSimulator } from '@isim/adapters/node';
 import { createApp, SHARE_VIEWS_PER_HOUR } from '../src/app.ts';
-import { renderSharePage } from '../src/share-page.ts';
 import { configFromEnv } from '../src/config.ts';
 
 function makeApp(extra: Record<string, string> = {}) {
@@ -374,62 +373,87 @@ describe('Report links', () => {
     const app = makeApp();
     const { c, id } = await withReport(app);
     const share = await c.call('POST', `/api/interviews/${id}/shares`, {});
-    const res = await app.request(share.body.url);
+    const token = share.body.url.slice('/share/'.length);
+    const res = await app.request(`/api/share/${token}`);
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(res.headers.get('content-security-policy')).toBeTruthy(); // the global headers still apply
-    const html = await res.text();
-    expect(html).toContain('sam'); // first name
-    expect(html).toContain('Data analyst'); // role
-    expect(html).not.toContain('sam@example.edu'); // never the email
-    expect(html).not.toContain(id); // no interview id
-    expect(html).not.toContain('audio'); // no audio link
+    const text = await res.text();
+    const { view } = JSON.parse(text);
+    expect(view.owner.firstName).toBe('sam');
+    expect(view.interview.targetRole).toBe('Data analyst');
+    expect(text).not.toContain('sam@example.edu'); // never the email
+    expect(text).not.toContain(id); // no interview id
+    expect(text).not.toContain('audio/'); // no storage key
+    // Everything was ticked, so the recordings play, by turn, with no sign-in.
+    const turn = view.turns.find((t: any) => t.answer?.audioKey);
+    const audio = await app.request(`/api/share/${token}/turns/${turn.id}/audio`);
+    expect(audio.status).toBe(200);
+    expect(audio.headers.get('cache-control')).toContain('no-store');
+  });
+
+  it('a link without recordings plays none', async () => {
+    const app = makeApp();
+    const { c, id } = await withReport(app);
+    const share = await c.call('POST', `/api/interviews/${id}/shares`, { parts: { recordings: false } });
+    const token = share.body.url.slice('/share/'.length);
+    const { view } = await (await app.request(`/api/share/${token}`)).json() as any;
+    expect(view.parts).toEqual({ scores: true, feedback: true, transcripts: true, recordings: false });
+    expect(view.turns.every((t: any) => !t.answer?.audioKey)).toBe(true);
+    expect((await app.request(`/api/share/${token}/turns/${view.turns[0].id}/audio`)).status).toBe(404);
   });
 
   it('wrong and revoked tokens are the same 404', async () => {
     const app = makeApp();
     const { c, id } = await withReport(app);
     const share = await c.call('POST', `/api/interviews/${id}/shares`, {});
-    const wrong = await app.request('/share/nope123');
+    const token = share.body.url.slice('/share/'.length);
+    const wrong = await app.request('/api/share/nope123');
     expect(wrong.status).toBe(404);
     await c.call('DELETE', `/api/shares/${share.body.id}`);
-    const revoked = await app.request(share.body.url);
+    const revoked = await app.request(`/api/share/${token}`);
     expect(revoked.status).toBe(404);
-    const text = await wrong.text();
-    expect(text).toBe(await revoked.text()); // a guess learns nothing
-    expect(text).toContain('<h1>'); // a page, not an error code
-    expect(text).toContain('not valid or has expired');
+    const body = await wrong.json() as any;
+    expect(await revoked.json()).toEqual(body); // a guess learns nothing
+    expect(body.error.message).toContain('not valid or has expired');
   });
 
   it('rate limits the public route per client IP', async () => {
     const app = makeApp();
     const headers = { 'cf-connecting-ip': '203.0.113.7' };
     for (let i = 0; i < SHARE_VIEWS_PER_HOUR; i++) {
-      expect((await app.request('/share/whatever', { headers })).status).toBe(404); // wrong token, but within the limit
+      expect((await app.request('/api/share/whatever', { headers })).status).toBe(404); // wrong token, but within the limit
     }
-    expect((await app.request('/share/whatever', { headers })).status).toBe(429);
+    expect((await app.request('/api/share/whatever', { headers })).status).toBe(429);
   });
 
-  it('only /share/:token is public; the management routes need sign-in', async () => {
+  it('only a share link and the sample are public; the management routes need sign-in', async () => {
     const app = makeApp();
     expect((await app.request('/api/interviews/x/shares')).status).toBe(401);
     expect((await app.request('/api/interviews/x/shares', { method: 'POST', headers: { 'x-requested-with': 'isim' } })).status).toBe(401);
-    expect((await app.request('/share/bad')).status).toBe(404); // public: 404 on a bad token, not 401
+    expect((await app.request('/api/share/bad')).status).toBe(404); // public: 404 on a bad token, not 401
+    expect((await app.request('/api/sample')).status).toBe(404); // no sample set
   });
 
-  it('escapes what the candidate typed', () => {
-    const html = renderSharePage({
-      owner: { firstName: '<b>Sam', role: '<script>x</script>' },
-      interview: { startedAt: '2026-12-01T10:00:00.000Z', kind: 'Practice', questions: 1 }, report: null,
-    }, true);
-    expect(html).not.toContain('<script>');
-    expect(html).not.toContain('<b>Sam');
+  it('shows the configured interview as the sample, whole', async () => {
+    const env = { LLM_PROVIDER: 'mock', STT_PROVIDER: 'mock', AUTH_DEV: '1' };
+    const { sim, repo, strategies } = createNodeSimulator({ env });
+    const plain = createApp({ sim, repo, ...configFromEnv(env, strategies) });
+    const { id } = await withReport(plain);
+    const app = createApp({ sim, repo, ...configFromEnv({ ...env, SAMPLE_INTERVIEW_ID: id }, strategies) });
+    const res = await app.request('/api/sample');
+    expect(res.status).toBe(200);
+    const { view } = await res.json() as any;
+    expect(view.parts).toEqual({ scores: true, feedback: true, transcripts: true, recordings: true });
+    const turn = view.turns.find((t: any) => t.answer?.audioKey);
+    expect((await app.request(`/api/sample/turns/${turn.id}/audio`)).status).toBe(200);
   });
 
-  it('Cloudflare hands share links to the server instead of the app shell', () => {
+  it('Cloudflare runs the worker for share links, so it can add their headers', () => {
     const config = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
     expect(config).toMatch(/run_worker_first = .*"\/share\/\*"/);
+    expect(config).toMatch(/SAMPLE_INTERVIEW_ID = "/);
   });
 });

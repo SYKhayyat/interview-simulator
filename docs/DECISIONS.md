@@ -115,8 +115,12 @@ The limit is enforced in the browser; the server enforces the upload size.
   write stories is a different product from practising an interview.
 - **A report can be shared by link or printed** (decided 2026-12-15). A link works for
   7 days unless the owner picks 1 or 30, and can be turned off at any time. The
-  reader needs no account. The page has the report, a first name and the role,
-  and never the recording, the full transcript or the email address.
+  reader needs no account. Since 2026-12-17 the owner chooses what a link carries:
+  scores and verdict, feedback and coaching, full transcripts, recordings (all
+  ticked by default; a recording brings its transcript). The reader gets the real
+  report screen, read-only, with the first name, the role and the questions, and
+  never the email address or any id. Links made before then (no choice stored)
+  show scores and feedback only.
 - **No classes and no review list.** Cohorts with join codes and assignments, and a
   staff list of reports to check, were built in the instructor branch and taken
   out: running a course is a different product from practising an interview.
@@ -196,9 +200,11 @@ The limit is enforced in the browser; the server enforces the upload size.
     top fix, from the owner's interviews including drills. A reply whose quote
     is not word for word is dropped, never repaired; evals and replays pass
     nothing. The analyzer prompt is `analyzer-v14`.
-  - *The sample report* (`/sample-report`) is Riley's, a made-up candidate, and
-    its scores obey the app's own rules (3.5 is "Almost there"). No recording:
-    share pages never had one, and none was made for the sample.
+  - *The sample report* (`/sample-report`) is one of the owner's own real
+    interviews, shown whole on the real report screen with its recordings (decided
+    2026-12-17; it replaced Riley, a made-up candidate whose page did not look like
+    the app). Which one is the `SAMPLE_INTERVIEW_ID` variable in `wrangler.toml`;
+    hiding or deleting that interview takes the sample down.
   - *Not built, on purpose*: the Deepgram comparison (paid API calls for
     research) and camera self-view (owner chose to skip both "Later" items).
   - *The analyzer prompt changed* (v14): evals were not rerun — that spends the

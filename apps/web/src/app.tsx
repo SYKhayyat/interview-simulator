@@ -15,6 +15,7 @@ import { History } from './screens/history.tsx';
 import { Watch } from './screens/watch.tsx';
 import { Team } from './screens/team.tsx';
 import { Help } from './screens/help.tsx';
+import { SharedReport } from './screens/shared-report.tsx';
 import { Dev } from './screens/dev.tsx';
 import { EvalScreen } from './screens/eval.tsx';
 
@@ -41,6 +42,11 @@ export function App() {
     navigate('/', { replace: true });
   }, []);
 
+  // A shared link and the sample need no account: they show before (and whatever) /api/me says.
+  const shared = match('/share/:token', path);
+  const me0 = load.kind === 'ok' ? load.me : undefined;
+  if (shared) return <Shell me={me0} onSignOut={signOut}><SharedReport source={{ token: shared.token! }} /></Shell>;
+  if (path === '/sample-report') return <Shell me={me0} onSignOut={signOut}><SharedReport source={{ sample: true }} /></Shell>;
   if (load.kind === 'loading') return <Shell><Loading /></Shell>;
   if (load.kind === 'error') return <Shell><ErrorBox message={load.message} onRetry={() => void refresh()} /></Shell>;
   if (path === '/help') return <Shell me={load.kind === 'ok' ? load.me : undefined} onSignOut={signOut}><Help /></Shell>;
@@ -94,7 +100,7 @@ function Shell(props: { me?: Me; onSignOut?: () => void; children: preact.Compon
             <button class="btn-link" onClick={props.onSignOut}>Sign out</button>
           </nav>
         )}
-        {!me && path === '/help' && <nav class="nav"><Link to="/" class="nav-cta">Sign in</Link></nav>}
+        {!me && (path === '/help' || path === '/sample-report' || path.startsWith('/share/')) && <nav class="nav"><Link to="/" class="nav-cta">Sign in</Link></nav>}
       </header>
       <main class="main">{props.children}</main>
     </>

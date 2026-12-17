@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildSharedReport, clampShareDays, firstNameOf, hashShareToken, newShareToken, SHARE_DAYS_DEFAULT, SHARE_DAYS_MAX,
+  ALL_SHARE_PARTS, buildSharedView, cleanShareParts, clampShareDays, OLD_LINK_PARTS, firstNameOf, hashShareToken, newShareToken, SHARE_DAYS_DEFAULT, SHARE_DAYS_MAX,
   SHARE_TOKEN_BYTES,
 } from '../src/sharing.ts';
 import type { Interview, Report, Turn } from '../src/types.ts';
@@ -13,7 +13,12 @@ const interview = (o: Partial<Interview> = {}): Interview => ({
 
 const turn = (id: string, prompt: string, mainIndex = 0): Turn => ({
   id, interviewId: 'i1', index: 0, kind: 'question', mainIndex, prompt, askedAt: '2026-12-01T10:00:00.000Z',
-  answer: { transcript: 'Well, a quote from me.' } as Turn['answer'],
+  reply: 'We use Postgres.',
+  answer: {
+    transcript: 'Well, a quote from me.', words: [{ text: 'Well', startMs: 0, endMs: 300 }], audioKey: 'audio/u1/i1/t1.webm', audioMime: 'audio/webm',
+    timeToStartMs: 900, answerLengthMs: 60_000, durationMs: 61_000, submittedAt: '2026-12-01T10:01:00.000Z', timedOut: false,
+    pitch: null, lostAudio: null, prosody: null,
+  } as Turn['answer'],
 });
 
 const measures = (o: Record<string, unknown> = {}) => ({
@@ -82,39 +87,65 @@ describe('firstNameOf', () => {
   });
 });
 
-describe('buildSharedReport', () => {
+describe('share parts', () => {
+  it('counts anything but an explicit false as shared, and a recording brings its transcript', () => {
+    expect(cleanShareParts(undefined)).toEqual(ALL_SHARE_PARTS);
+    expect(cleanShareParts({ scores: false, feedback: 'yes', transcripts: false, recordings: false }))
+      .toEqual({ scores: false, feedback: true, transcripts: false, recordings: false });
+    expect(cleanShareParts({ transcripts: false, recordings: true })).toMatchObject({ transcripts: true, recordings: true });
+    expect(OLD_LINK_PARTS).toEqual({ scores: true, feedback: true, transcripts: false, recordings: false });
+  });
+});
+
+describe('buildSharedView', () => {
   const input = { interview: interview(), turns: [turn('t1', 'Tell me about a project.')], report: report(), firstName: 'Jordan' };
 
-  it('holds exactly the allowed fields', () => {
-    expect(buildSharedReport(input)).toEqual({
-      owner: { firstName: 'Jordan', role: 'Data analyst' },
-      interview: { startedAt: '2026-12-01T10:00:00.000Z', kind: 'Practice mode', questions: 3 },
-      report: {
-        verdict: 'Good overall.', band: { label: 'Strong', reason: 'The answers were clear and specific.' }, confidence: { level: 'medium', reason: 'r' }, overall: 4,
-        fixes: [{ label: 'Q1', text: 'State the outcome.' }],
-        sample: { label: 'Q1', text: 'A stronger answer.' },
-        skills: [
-          { name: 'SQL', status: 'shown', label: 'Q1', quote: 'a quote' },
-          { name: 'Excel', status: 'not_asked', label: null, quote: null },
-        ],
-        answers: [{
-          label: 'Q1', question: 'Tell me about a project.', note: 'A clear note.', score: 4, good: 'Specific.',
-          improve: 'Reach a result.', say: 'I said…',
-          quotes: ['a quote'], // the one that is not in the transcript is dropped
-          fillerCount: 2, wordsPerMinute: 140, wordCount: 120, rambling: false,
-        }],
-      },
-    });
+  it('shares everything when asked, with no id or storage key that points anywhere', () => {
+    const v = buildSharedView({ ...input, parts: ALL_SHARE_PARTS });
+    expect(v.owner).toEqual({ firstName: 'Jordan' });
+    expect(v.interview).toMatchObject({ id: '', ownerId: '', targetRole: 'Data analyst', mode: 'practice', questions: 3 });
+    const a = v.turns[0]!.answer!;
+    expect(a.transcript).toBe('Well, a quote from me.');
+    expect(a.words).toHaveLength(1);
+    expect(a.audioKey).toBe('shared');
+    expect(v.turns[0]!.reply).toBe('We use Postgres.');
+    const r = v.report!;
+    expect(r.id).toBe('');
+    expect(r.answers[0]).toMatchObject({ note: 'A clear note.', score: 4, say: 'I said…' });
+    expect(r.answers[0]!.quotes).toEqual(['a quote']); // the one not in the transcript is dropped
+    expect(r.fixes).toHaveLength(1);
+    expect(r.lastTime).toBeNull();
+    expect(JSON.stringify(v)).not.toContain('u1');
+    expect(JSON.stringify(v)).not.toContain('audio/u1');
   });
 
-  it('names the one-way format, and copes with a report from before skills', () => {
-    const built = buildSharedReport({ ...input, interview: interview({ format: 'one_way' }), report: report({ skills: undefined }) });
-    expect(built.interview.kind).toMatch(/one-way/i);
-    expect(built.report!.skills).toEqual([]);
+  it('leaves out what the owner unticked', () => {
+    const v = buildSharedView({ ...input, parts: { scores: false, feedback: true, transcripts: false, recordings: false } });
+    const a = v.turns[0]!.answer!;
+    expect(a.transcript).toBe('');
+    expect(a.words).toEqual([]);
+    expect(a.audioKey).toBeNull();
+    expect(v.turns[0]!.reply).toBeNull();
+    const r = v.report!;
+    expect(r.answers[0]!.score).toBeNull();
+    expect(r.band).toBeNull();
+    expect(r.answers[0]!.note).toBe('A clear note.');
+    expect(r.answers[0]!.quotes).toEqual(['a quote']);
+
+    const bare = buildSharedView({ ...input, parts: { scores: true, feedback: false, transcripts: false, recordings: false } }).report!;
+    expect(bare.answers[0]).toMatchObject({ note: '', good: null, improve: null, say: null, quotes: [] });
+    expect(bare.fixes).toEqual([]);
+    expect(bare.verdict).toBeNull();
+    expect(bare.sample).toBeNull();
+    expect(bare.answers[0]!.score).toBe(4);
+  });
+
+  it('copes with a report from before skills', () => {
+    expect(buildSharedView({ ...input, report: report({ skills: undefined }), parts: ALL_SHARE_PARTS }).report!.skills).toEqual([]);
   });
 
   it('has no report until one is ready', () => {
-    expect(buildSharedReport({ ...input, report: null }).report).toBeNull();
-    expect(buildSharedReport({ ...input, report: report({ status: 'failed' }) }).report).toBeNull();
+    expect(buildSharedView({ ...input, report: null, parts: ALL_SHARE_PARTS }).report).toBeNull();
+    expect(buildSharedView({ ...input, report: report({ status: 'failed' }), parts: ALL_SHARE_PARTS }).report).toBeNull();
   });
 });
