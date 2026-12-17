@@ -32,7 +32,7 @@ export function SignIn(props: { onSignedIn: () => Promise<void> }) {
       <section class="landing">
         <div>
           <span class="eyebrow"><span class="live-dot" aria-hidden="true" />Free behavioral interview practice</span>
-          <h1 class="hero-title">Walk into your next interview <span class="grad-text">already warmed up.</span></h1>
+          <h1 class="hero-title">Walk into your next interview already warmed up.</h1>
           <p class="hero-sub">
             An AI interviewer asks you real behavioral questions out loud, follows up on what you actually said,
             and hands you a clear report: what landed, what to fix, and a stronger way to say it.
