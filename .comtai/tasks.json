@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 34,
+  "next_id": 35,
   "tasks": [
     {
       "id": 1,
@@ -461,7 +461,23 @@
       "closed_by": "a7517b531935252b652a6d941ca23512d38f4b35",
       "created": "2026-12-18T01:46:00.227309900Z",
       "updated": "2026-12-18T01:52:18.802098528Z"
+    },
+    {
+      "id": 34,
+      "title": "role level sets the questions (themes) and the grading bar",
+      "state": "done",
+      "branch": "level-and-followups",
+      "location": {
+        "file": "packages/core/src/question-plan.ts",
+        "line": 55
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "ab3213b72a1014a703ca6a20de4c9445844ac67f",
+      "created": "2026-12-18T02:24:01.298825321Z",
+      "updated": "2026-12-18T02:27:37.206842588Z"
     }
   ],
-  "last_commit": "a7517b531935252b652a6d941ca23512d38f4b35"
+  "last_commit": "ab3213b72a1014a703ca6a20de4c9445844ac67f"
 }
