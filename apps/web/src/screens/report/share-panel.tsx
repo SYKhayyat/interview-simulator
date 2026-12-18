@@ -1,5 +1,5 @@
 // Share or print a report. Only the owner sees this.
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { ALL_SHARE_PARTS, SHARE_DAYS_DEFAULT } from '@isim/core';
 import { api, ApiError, type ShareListing, type ShareParts } from '../../api.ts';
 import { dateTime } from '../../lib/format.ts';
@@ -28,21 +28,6 @@ export function withPart(p: ShareParts, key: keyof ShareParts, on: boolean): Sha
   return next;
 }
 
-/** Opens every answer for printing, so the whole report is on paper, and closes them again after. */
-function useOpenAnswersWhenPrinting() {
-  useEffect(() => {
-    let opened: Element[] = [];
-    const before = () => {
-      opened = [...document.querySelectorAll('details.answer:not([open])')];
-      opened.forEach((d) => d.setAttribute('open', ''));
-    };
-    const after = () => { opened.forEach((d) => d.removeAttribute('open')); opened = []; };
-    window.addEventListener('beforeprint', before);
-    window.addEventListener('afterprint', after);
-    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); };
-  }, []);
-}
-
 export function SharePanel(props: { id: string }) {
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState(SHARE_DAYS_DEFAULT);
@@ -52,7 +37,6 @@ export function SharePanel(props: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useOpenAnswersWhenPrinting();
 
   /** Runs one request, then shows the links as they are now. */
   const run = async (work: () => Promise<void>, failed: string) => {

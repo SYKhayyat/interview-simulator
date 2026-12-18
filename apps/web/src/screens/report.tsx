@@ -1,7 +1,7 @@
 // The interview report. This file loads the interview and lays the sections
 // out; each section lives in its own file under ./report/.
 import { useEffect, useState } from 'preact/hooks';
-import { rewriteDelta } from '@isim/core';
+import { aggregate, rewriteDelta } from '@isim/core';
 import { interviewLabel, overallScore, questionCount, turnLabels } from '@isim/core/labels';
 import { verdictBand } from '@isim/core/verdict';
 import { api, ApiError, isStaff, type InterviewView, type Report, type TalkBackResult } from '../api.ts';
@@ -10,6 +10,7 @@ import { dateTime, STATUS_LABEL } from '../lib/format.ts';
 import { useSession } from '../session.ts';
 import { AggregatePanel } from './report/aggregate.tsx';
 import { AnswerCard, type AnswerTalkBack } from './report/answer-card.tsx';
+import { MoreDetail, OpensOnDemand } from './report/more-detail.tsx';
 import { LastTime } from './report/last-time.tsx';
 import { HearIt } from './report/hear-it.tsx';
 import { ObjectionForm, QuickSelfRating, selfScoreOf, withChangedFeedback } from './report/talk-back.tsx';
@@ -169,8 +170,16 @@ export function ReportBody(props: {
       if (!saidAbove.has(f.turnId) && report.answers.some((a) => a.turnId === f.turnId && a.say)) saidAbove.set(f.turnId, n);
     });
   }
+  const habits = aggregate(report.answers);
+  const inMore = [
+    habits.answers > 0 && 'the numbers',
+    habits.answers > 0 && habits.delivery.length > 0 && (reader ? 'how it sounded' : 'how you sounded'),
+    !!report.skills?.length && 'what the job asks for',
+    !!report.sample && 'a stronger answer',
+  ].filter((x) => x !== false);
   return (
     <>
+      <OpensOnDemand />
       {!reader && interview.drillTurnId && <DrillComparisonCard interviewId={interview.id} />}
       {(report.verdict || overall !== null) && (
         <section class={`card verdict ${overall !== null ? 'report-hero' : ''}`}>
@@ -192,16 +201,10 @@ export function ReportBody(props: {
 
       <nav class="jump" aria-label="Jump to">
         {report.fixes.length > 0 && <a href="#fixes">What to work on</a>}
-        {report.sample && <a href="#sample">A stronger answer</a>}
-        {!!report.skills?.length && <a href="#skills">What the job asks for</a>}
         <a href="#answers">{reader ? 'The answers' : 'Your answers'}</a>
+        {inMore.length > 0 && <a href="#more">More detail</a>}
         {owner && <a href="#next">Practice again</a>}
       </nav>
-
-      <AggregatePanel answers={report.answers} keepsFillers={keepsFillers} />
-      <GoalLine goal={report.goal} keepsFillers={keepsFillers} />
-
-      {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
 
       {report.fixes.length > 0 && <section class="card fixes" id="fixes">
         <h2>Work on these {report.fixes.length === 3 ? '3 things' : ''} next</h2>
@@ -227,36 +230,42 @@ export function ReportBody(props: {
         </ol>
       </section>}
 
-      {report.sample && (() => {
-        const sample = report.sample!;
-        const original = answered.find((t) => t.id === sample.turnId)?.answer?.transcript ?? '';
-        const d = original ? rewriteDelta(original, sample.text) : null;
-        const changes = d ? [d.switchesToI, d.addsNumber, d.addsPlaceholder].filter(Boolean).length : 0;
-        return (
-          <section class="card sample" id="sample">
-            <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
-            <div class="diff">
-              {original && <div class="diff-col"><h3>{reader ? 'What was said' : 'You said'}</h3><p class="transcript">{original}</p></div>}
-              <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote><HearIt text={sample.text} /></div>
-            </div>
-            {changes > 0 && d && (
-              <ul class="small muted what-changed">
-                {d.switchesToI && <li>Switches from “we” ({d.weCount}×) to “I” for your own actions.</li>}
-                {d.addsNumber && <li>Adds a concrete number or result.</li>}
-                {d.addsPlaceholder && <li>Marks a real detail to fill in, shown in [brackets].</li>}
-              </ul>
-            )}
-            <p class="small muted">Replace anything in [brackets] with your own real details.</p>
-          </section>
-        );
-      })()}
-
-      {/* The first answer is open, to show what is inside; the rest open with a click. */}
+      {/* All closed: the question, the grade and the flags show, and a click opens the rest. */}
       <h2 class="section-title" id="answers">{reader ? 'The answers' : 'Your answers'}</h2>
-      {answered.map((t, i) => {
+      {answered.map((t) => {
         const fb = report.answers.find((a) => a.turnId === t.id);
-        return <AnswerCard key={t.id} interviewId={interview.id} audioUrl={t.answer?.audioKey ? props.audioUrl(t.id) : null} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={keepsFillers} open={i === 0} again={owner} talkBack={talkBack} trustQuotes={reader} sayAbove={saidAbove.has(t.id)} />;
+        return <AnswerCard key={t.id} interviewId={interview.id} audioUrl={t.answer?.audioKey ? props.audioUrl(t.id) : null} turn={t} fb={fb} label={labels.get(t.id)!} keepsFillers={keepsFillers} open={false} again={owner} talkBack={talkBack} trustQuotes={reader} sayAbove={saidAbove.has(t.id)} />;
       })}
+
+      {/* Nothing is left out of the report, only tucked away: these wait behind one click. */}
+      <MoreDetail names={inMore}>
+        <AggregatePanel answers={report.answers} keepsFillers={keepsFillers} />
+        <GoalLine goal={report.goal} keepsFillers={keepsFillers} />
+        {!!report.skills?.length && <SkillsCard skills={report.skills} labels={labels} />}
+        {report.sample && (() => {
+          const sample = report.sample!;
+          const original = answered.find((t) => t.id === sample.turnId)?.answer?.transcript ?? '';
+          const d = original ? rewriteDelta(original, sample.text) : null;
+          const changes = d ? [d.switchesToI, d.addsNumber, d.addsPlaceholder].filter(Boolean).length : 0;
+          return (
+            <section class="card sample" id="sample">
+              <h2>Example of a strong answer to <a href={`#a-${sample.turnId}`} class="fix-ref">{labels.get(sample.turnId) ?? 'Answer'}</a></h2>
+              <div class="diff">
+                {original && <div class="diff-col"><h3>{reader ? 'What was said' : 'You said'}</h3><p class="transcript">{original}</p></div>}
+                <div class="diff-col"><h3>A stronger version</h3><blockquote>{sample.text}</blockquote><HearIt text={sample.text} /></div>
+              </div>
+              {changes > 0 && d && (
+                <ul class="small muted what-changed">
+                  {d.switchesToI && <li>Switches from “we” ({d.weCount}×) to “I” for your own actions.</li>}
+                  {d.addsNumber && <li>Adds a concrete number or result.</li>}
+                  {d.addsPlaceholder && <li>Marks a real detail to fill in, shown in [brackets].</li>}
+                </ul>
+              )}
+              <p class="small muted">Replace anything in [brackets] with your own real details.</p>
+            </section>
+          );
+        })()}
+      </MoreDetail>
 
       {owner && <SharePanel id={interview.id} />}
 

@@ -329,6 +329,13 @@ textarea { resize: vertical; margin-top: .75rem; }
 .answer > summary::-webkit-details-marker { display: none; }
 .answer > summary::before { content: '▸'; color: var(--ink-2); transition: transform .15s; }
 .answer[open] > summary::before { transform: rotate(90deg); }
+.report-more { margin-top: 1.5rem; }
+.report-more > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
+.report-more > summary::-webkit-details-marker { display: none; }
+.report-more > summary::before { content: '▸'; color: var(--ink-2); transition: transform .15s; }
+.report-more[open] > summary::before { transform: rotate(90deg); }
+.report-more-title { font-family: var(--font-display); font-weight: 650; font-size: 1.15rem; }
+.report-more:hover > summary .report-more-title { color: var(--blue-d); }
 .answer-label { font-weight: 700; color: var(--blue-d); white-space: nowrap; }
 .answer-q { font-weight: 600; flex: 1 1 18rem; }
 .flag-count { font-size: .75rem; border-radius: 999px; padding: 0 .5rem; white-space: nowrap; }
@@ -656,8 +663,8 @@ mark { background: #fde68a; border-radius: 3px; padding: 0 2px; }
   .checkpoint-head .btn, .checkpoint-foot .btn { width: 100%; }
 }
 
-/* A printed report: the words, without the controls. The share panel opens every
-   answer before printing. */
+/* A printed report: the words, without the controls. The report opens every
+   answer, and More detail, before printing. */
 @media print {
   .topbar, .steps, .jump, .share-panel, .rating, .next-card, .gen-card, .trace, .report .btn, .report audio,
   .hear-it, .answer-again, .answer-again-row, .talk-back, .answer-more { display: none !important; }

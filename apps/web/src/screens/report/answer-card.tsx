@@ -82,11 +82,12 @@ export function AnswerCard(props: { interviewId: string; /** Where its recording
       {/* The recording and the marked transcript in the open (idea 12): a Play
           button, the words as they were said, and a timeline strip. Answers
           without a recording keep their filler marks; answers without word
-          timings keep a plain transcript. */}
-      {seen && (url || (m && hasWords)) && (
+          timings keep a plain transcript. The words are there while the card is
+          closed, so a printed report has them; only the recording waits. */}
+      {(url || (m && hasWords)) && (
         <TranscriptPlayer
           transcript={a.transcript}
-          url={url}
+          url={seen ? url : null}
           words={a.words}
           m={m}
           quotes={fb?.quotes ?? []}

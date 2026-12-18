@@ -248,3 +248,11 @@ The limit is enforced in the browser; the server enforces the upload size.
   anything. The interviewer prompt is `interviewer-v6`, the analyzer
   `analyzer-v16`, the judge `judge-v3`. An unknown level is dropped, not stored;
   a drill copies its source's level.
+- **The report opens short** (decided 2026-12-18). A tester found it "a little
+  overwhelming". It now shows the score and verdict, what to work on, and the
+  answers, every one closed. The numbers, how you sounded, the goal line, the
+  job's skills and the stronger example answer sit in one closed "More detail"
+  section below the answers, which names what is inside. Nothing was taken out. A
+  link to something in a closed section opens it, and printing opens them all.
+  Shared links and the sample report use the same layout; the mid-interview
+  check-in keeps its numbers in the open.
