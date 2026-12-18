@@ -402,7 +402,7 @@
     {
       "id": 30,
       "title": "a line between answers: decision codes, our words",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "packages/core/src/decide.ts"
@@ -410,9 +410,10 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "2c9833fcb5dcbb3c63644848942391357c4bc1f1",
       "created": "2026-12-16T02:28:35.428202651Z",
-      "updated": "2026-12-16T02:28:35.428202651Z"
+      "updated": "2026-12-16T02:28:47.303905451Z"
     }
   ],
-  "last_commit": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837"
+  "last_commit": "2c9833fcb5dcbb3c63644848942391357c4bc1f1"
 }
