@@ -7,7 +7,7 @@ import type {
   Account, AiCall, Answer, CapGuard, DevSettings, EvalRun, FinishInterview, Grade, Interview, InterviewFilter, Report, ReportShare, Repository,
   TraceEvent, TraceParts, Turn,
 } from '@isim/core';
-import { cleanShareParts } from '@isim/core';
+import { cleanShareParts, isRoleLevel } from '@isim/core';
 
 export type SqlValue = string | number | null;
 export interface SqlStatement { sql: string; params?: SqlValue[] }
@@ -43,6 +43,8 @@ const toAccount = (r: Row): Account => ({
 
 const toInterview = (r: Row): Interview => ({
   id: String(r.id), ownerId: String(r.owner_id), targetRole: s(r.target_role),
+  // Absent before 0012, and when the candidate did not say.
+  level: isRoleLevel(r.role_level) ? r.role_level : null,
   mode: r.mode as Interview['mode'],
   // Written before formats existed: those were all standard interviews.
   format: (s(r.format) as Interview['format']) ?? 'standard', questions: Number(r.questions), mix: r.mix ? json(r.mix) : null,
@@ -82,11 +84,19 @@ const toEvent = (r: Row): TraceEvent => ({
 
 // Columns are appended in merge order (drill, then the interview formats), so old rows and
 // every branch's own additions stay in the same order.
-const INTERVIEW_COLUMNS = 'id, owner_id, target_role, mode, questions, length, status, started_at, ended_at, last_activity_at, deleted_by_user, failure_reason, strategies, drill_interview_id, drill_turn_id, format, mix, competencies';
+const INTERVIEW_COLUMNS = [
+  'id', 'owner_id', 'target_role', 'mode', 'questions', 'length', 'status', 'started_at', 'ended_at', 'last_activity_at',
+  'deleted_by_user', 'failure_reason', 'strategies', 'drill_interview_id', 'drill_turn_id', 'format', 'mix', 'competencies',
+  // Appended after the formats: the role level (0012).
+  'role_level',
+].join(', ');
+/** One placeholder per column above, counted from that list so the two cannot drift apart. */
+const INTERVIEW_SLOTS = marks(INTERVIEW_COLUMNS.split(', ').length);
 const interviewValues = (i: Interview): SqlValue[] => [
   i.id, i.ownerId, i.targetRole, i.mode, i.questions, 'custom', i.status, i.startedAt, i.endedAt, i.lastActivityAt, i.deletedByUser ? 1 : 0, i.failureReason, JSON.stringify(i.strategies),
   i.drillInterviewId ?? null, i.drillTurnId ?? null, i.format, i.mix ? JSON.stringify(i.mix) : null,
   i.competencies?.length ? JSON.stringify(i.competencies) : null,
+  i.level ?? null,
 ];
 /** A day's total carried over from interviews deleted for good (see deleteInterview). Params: key, day start. */
 const CARRIED = 'COALESCE((SELECT count FROM rate_limits WHERE key = ? AND window_start >= ?), 0)';
@@ -173,7 +183,7 @@ export class SqlRepository implements Repository {
 
   async createInterview(i: Interview, cap: CapGuard | null) {
     if (!cap) {
-      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${marks(18)})`, interviewValues(i));
+      await this.db.run(`INSERT INTO interviews (${INTERVIEW_COLUMNS}) VALUES (${INTERVIEW_SLOTS})`, interviewValues(i));
       return true;
     }
     // Count and insert in one statement, so parallel starts cannot all see room.
@@ -181,7 +191,7 @@ export class SqlRepository implements Repository {
     // Same window as questionsUsed (AUDIT-REFRESH §7): an idle in-progress interview
     // counts only the questions it actually asked, so the UI's `remaining` matches.
     const { changes } = await this.db.run(
-      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${marks(18)}
+      `INSERT INTO interviews (${INTERVIEW_COLUMNS}) SELECT ${INTERVIEW_SLOTS}
        WHERE (SELECT COALESCE(SUM(CASE WHEN i.status = 'in_progress' AND i.last_activity_at > ? THEN i.questions ELSE ${ASKED} END), 0)
               FROM interviews i WHERE i.owner_id = ? AND i.started_at >= ? AND i.status != 'failed')
              + ${CARRIED} + ? <= ?`,

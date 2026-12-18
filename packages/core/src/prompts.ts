@@ -1,19 +1,30 @@
 // Prompts are versioned data. A saved report records the version that made
 // it, so a new prompt can be replayed over old interviews and compared.
 import { isThemedType, turnType, type PlannedQuestion, type QuestionPlan } from './question-plan.ts';
-import { QUESTION_THEMES, type Interview, type Packet, type Turn } from './types.ts';
+import { QUESTION_THEMES, type Interview, type Packet, type RoleLevel, type Turn } from './types.ts';
 
-export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v5';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v14';
+export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v6';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v15';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 export const EXTRACTION_PROMPT_VERSION = 'extraction-v1';
 
-export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestions: number): string {
+/** How deep a level asks the questions to go, said in the interviewer's own words. */
+const LEVEL_LINES: Record<RoleLevel, string> = {
+  intern: 'This is an internship: coursework, projects, part-time and volunteer work are fair ground. Ask what they did and what they learned, and do not expect them to have led a team or decided something for a whole company.',
+  entry: 'This is a first job after study: ask about projects, coursework and internships, and what they personally did. Do not expect them to have owned something large.',
+  mid: 'This is a role for someone with a few years of experience: ask for the decisions they made, the tradeoffs they weighed, and the results they own.',
+  senior: 'This is a senior role: ask about their judgement and the tradeoffs behind it, how they influenced work beyond their own tasks, and what they would change.',
+  lead: 'This is a lead or manager role: ask about leading people, deciding under conflicting pressure, and shaping how a team works.',
+};
+
+export function interviewerSystem(i: Pick<Interview, 'targetRole' | 'level'>, mainQuestions: number): string {
   const role = i.targetRole?.trim() ? `The candidate is preparing for: "${i.targetRole.trim()}". Fit every question to that role.` : 'No target role was given: ask questions that suit a student or new graduate applying for an internship or first job.';
+  const depth = i.level ? LEVEL_LINES[i.level] : 'No level was given for the role: ask what a student or new graduate could have done, not what a senior would.';
   return [
     'You are a balanced, businesslike interviewer running a spoken mock interview.',
     role,
-    `The interview has ${mainQuestions} main questions, each followed by one or two follow-ups.`,
+    depth,
+    `The interview has ${mainQuestions} main questions. Any of them can be followed by up to three follow-ups, asked only when the answer leaves something worth clearing up, and none at all when it does not.`,
     'Main questions come in types, each with its own job: opener (who they are), motivation (why this role or field), behavioral (a real past situation), situational (a hypothetical scenario: "Imagine you are…"), and closing (their turn to ask you). Only behavioral and situational questions have a theme from this list: ' + QUESTION_THEMES.join(', ') + '. The type of each question is decided for you: write the question it asks for, never another type.',
     'Rules:',
     '- For a behavioral question, ask about a real past situation (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). For the other types, do not demand a past story: an opener or a motivation question is about them and their reasons, a situational one is about what they would do.',
@@ -21,7 +32,9 @@ export function interviewerSystem(i: Pick<Interview, 'targetRole'>, mainQuestion
     '- A follow-up MUST refer to something specific the candidate just said: a name, number, tool, or detail.',
     '- You read the candidate\'s words through speech-to-text, which mishears names and uncommon terms. If a name or word looks odd or out of place, do not repeat it as fact: describe it ("that family", "that class") or ask what they meant.',
     '- React as a real person would. If they mention something serious (a death, someone hurt, violence, abuse, breaking the law), acknowledge it directly before anything else and ask what happened or whether you heard right; never brush past it with "Thanks." If they are clearly joking or not answering, say so calmly and ask for a real example.',
-    '- Probe what is missing: their own actions ("I" not "we"), the result, numbers, what they learned.',
+    '- Your follow-ups are for what an answer left out or got wrong, so read it closely: their own action rather than the team\'s ("we" everywhere), the result and a number for it, what they learned, what happened next, a decision and the reason for it.',
+    '- Watch for what does not add up as well as what is missing: numbers or dates that contradict each other or something said earlier, a timeline that cannot be true, a name or word that reads like a mishearing. Ask about it; do not leave it hanging and move on.',
+    '- Do not only ask. A real interviewer says what they noticed before the question ("You said the launch slipped twice — walk me through that week."). One short remark, then a question they can answer aloud; a remark is never a turn on its own.',
     '- Your words are read aloud: one or two short sentences, plain spoken English, no lists, no markdown, no emojis.',
     '- Give no feedback, scores or praise. Between questions a brief acknowledgement is enough, and it should fit what was just said.',
     '- For a behavioral or situational question, also return the theme you actually wrote about, exactly one from the list. The theme you are told to try is only a suggestion.',
@@ -59,7 +72,14 @@ export function transcriptForPrompt(turns: Turn[]): string {
     .join('\n\n');
 }
 
-export type InterviewerAsk = 'first_question' | 'follow_up' | 'follow_up_or_next' | 'follow_up_or_end' | 'follow_up_or_closing' | 'next_question' | 'closing';
+export type InterviewerAsk = 'first_question' | 'follow_up_or_next' | 'follow_up_or_end' | 'follow_up_or_closing' | 'next_question' | 'closing';
+
+/**
+ * What every follow-up decision looks at. A follow-up is never owed: it is
+ * asked for a gap worth closing or something that does not add up, and skipped
+ * when the answer covered the question. The cap of three lives in planNext.
+ */
+const FOLLOW_DECISION = 'Decide whether to ask a follow-up about the last answer. Ask one only for something real: a gap worth closing (their own action rather than the team\'s, the result and a number for it, what they learned, what happened next), or a detail that does not add up (numbers or dates that contradict each other or something said earlier, a timeline that cannot be true, a name or word that looks misheard). Follow-ups are not a fixed number: if the answer covered the question, ask none. If they could not or would not answer, or are not taking it seriously, move on. If you do ask one, you may open with one short remark about what you noticed, then ask the question.';
 
 /** How to write one main question, by type. '' when the plan has no entry. */
 function typeLine(p: PlannedQuestion | undefined): string {
@@ -102,14 +122,12 @@ export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumb
   switch (ask) {
     case 'first_question':
       return `Open the interview: greet the candidate in one short sentence, then ask main question 1 of ${mainQuestions}.\n${typeLine(plan.mains[0])}\nReply as ${replyShape(plan.mains[0])}`;
-    case 'follow_up':
-      return `${history}Ask a follow-up about the candidate's last answer.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"follow_up": "..."}`;
     case 'follow_up_or_next':
-      return `${history}Decide: ask a second follow-up only if something important is still unclear (missing result, missing personal action, vague claim) AND another question is likely to get it. If they could not or would not answer the first follow-up, or are not taking it seriously, move on. Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.${followLine(turns) ? ` ${followLine(turns)}` : ''}\n${main ? `${typeLine(main)}\n` : ''}Reply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."${isThemedType(main?.type) ? ', "theme": "..."' : ''}}`;
+      return `${history}${FOLLOW_DECISION} Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.${followLine(turns) ? ` ${followLine(turns)}` : ''}\n${main ? `${typeLine(main)}\n` : ''}Reply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."${isThemedType(main?.type) ? ', "theme": "..."' : ''}}`;
     case 'follow_up_or_end':
-      return `${history}This was the last main question. Decide: ask a second follow-up only if something important is still unclear AND another question is likely to get it. Otherwise reply that the interview is over.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
+      return `${history}This was the last main question. ${FOLLOW_DECISION} Otherwise reply that the interview is over.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
     case 'follow_up_or_closing':
-      return `${history}This was the last main question. Decide: ask a second follow-up only if something important is still unclear AND another question is likely to get it. Otherwise close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "closing", "question": "..."}`;
+      return `${history}This was the last main question. ${FOLLOW_DECISION} Otherwise close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "closing", "question": "..."}`;
     case 'next_question':
       return `${history}Move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\n${typeLine(main)}\nReply as ${replyShape(main)}`;
     case 'closing':
@@ -142,7 +160,7 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
       ? 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results) and, from the attached recordings, delivery: confidence, energy, clarity, pace and whether the voice sounds flat or engaged. Never judge accent.'
       : 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
     'You get the whole interview as one JSON packet. Each answer has an id (A1, A2…), the question asked, the transcript, and figures measured by software from word timings and the audio: they are accurate, use them instead of guessing.',
-    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; kind is "question" (a main question), "follow_up", or "closing" (the extra turn where the candidate asks the interviewer); questionType is opener, motivation, behavioral, situational or closing (an answer from before types existed has none: judge it as behavioral); theme is the subject of a behavioral or situational question; format "one_way", when present, means a recorded one-way interview: they saw each question, had 30 seconds to think before recording began, then one take of at most 2 minutes, with no pause and no follow-ups; timedOut means a time limit cut the answer off; timing is in milliseconds; lostAudio lists stretches where the recording lost their voice (a microphone or browser fault, not them): the transcript has gaps there, so never say they stopped mid-sentence, trailed off, paused or were slow to start because of words missing there, and judge the answer by what was captured; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
+    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; level "intern" to "lead" is how senior the target role is, absent when the candidate did not say, so judge an intern\'s answer by what an intern could have done and a senior\'s by the judgement and ownership that level expects, never by how much they said; kind is "question" (a main question), "follow_up", or "closing" (the extra turn where the candidate asks the interviewer); questionType is opener, motivation, behavioral, situational or closing (an answer from before types existed has none: judge it as behavioral); theme is the subject of a behavioral or situational question; format "one_way", when present, means a recorded one-way interview: they saw each question, had 30 seconds to think before recording began, then one take of at most 2 minutes, with no pause and no follow-ups; timedOut means a time limit cut the answer off; timing is in milliseconds; lostAudio lists stretches where the recording lost their voice (a microphone or browser fault, not them): the transcript has gaps there, so never say they stopped mid-sentence, trailed off, paused or were slow to start because of words missing there, and judge the answer by what was captured; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
     'Rules:',
     '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
     '- Judge each answer on its own type, never by another type\'s standard:',

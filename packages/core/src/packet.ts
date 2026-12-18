@@ -5,7 +5,7 @@ import { measureTurn } from './measures.ts';
 import { isThemedType, planInterview, turnType } from './question-plan.ts';
 import type { Interview, InterviewFormat, Packet, PacketAnswer, PacketSkill, Turn } from './types.ts';
 
-export const PACKET_VERSION = 'packet-v4';
+export const PACKET_VERSION = 'packet-v5';
 
 /** Packet ids: A1, A2… in answer order. */
 export const answerIds = (turns: Turn[]) => turns.map((_, i) => `A${i + 1}`);
@@ -25,7 +25,7 @@ function packetSkills(i: Partial<Pick<Interview, 'id' | 'mix' | 'format' | 'comp
  * attached. `partial`: a mid-interview check-in, which reads the answers so far
  * and is never stored, so it needs no packet version of its own.
  */
-export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | 'questions'> & { format?: InterviewFormat } & Partial<Pick<Interview, 'id' | 'mix' | 'competencies'>>, turns: Turn[], withAudio: Set<string> = new Set(), partial = false, lastTime: { fix: string } | null = null): Packet {
+export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | 'questions'> & { format?: InterviewFormat } & Partial<Pick<Interview, 'id' | 'mix' | 'competencies' | 'level'>>, turns: Turn[], withAudio: Set<string> = new Set(), partial = false, lastTime: { fix: string } | null = null): Packet {
   const ids = answerIds(turns);
   const skills = packetSkills(interview, turns, ids);
   return {
@@ -33,6 +33,8 @@ export function buildPacket(interview: Pick<Interview, 'targetRole' | 'mode' | '
     targetRole: interview.targetRole?.trim() || null,
     mode: interview.mode,
     ...(interview.format === 'one_way' ? { format: interview.format } : {}),
+    // Only when it was said: an absent level means "not told", judged as early career.
+    ...(interview.level ? { level: interview.level } : {}),
     questions: interview.questions,
     ...(partial ? { partial: true as const } : {}),
     ...(skills.length ? { skills } : {}),

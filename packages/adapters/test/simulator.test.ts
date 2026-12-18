@@ -64,6 +64,16 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect(turns).toBe(all.length);
   });
 
+  it('keeps the level it was given, and drops one it does not know', async () => {
+    const { sim, repo } = setup();
+    const a = await user(sim);
+    const { interview } = await sim.start(a, { targetRole: 'Data analyst', level: 'senior', questions: 1 });
+    expect(interview.level).toBe('senior');
+    expect((await repo.getInterview(interview.id))!.level).toBe('senior');
+    const guessed = await sim.start(a, { targetRole: 'Data analyst', level: 'principal', questions: 1 });
+    expect(guessed.interview.level).toBeNull();
+  });
+
   it('writes a report: a note, a verbatim quote and measures per answer, exactly 3 fixes', async () => {
     const { sim } = setup();
     const a = await user(sim);

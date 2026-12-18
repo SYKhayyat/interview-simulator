@@ -6,6 +6,7 @@ import { InterviewController, type InterviewState } from '../interview/controlle
 import { OneWayPanel } from '../interview/one-way.tsx';
 import { LastAnswerTip } from '../interview/tip.tsx';
 import { formatLabel } from '@isim/core/formats';
+import { ROLE_LEVEL_LABELS } from '@isim/core';
 import { duration } from '../lib/format.ts';
 import { keepScreenOn } from '../lib/wake-lock.ts';
 import { aidOn, mobile, setAid, type PracticeAid } from '../lib/practice-aids.ts';
@@ -188,6 +189,7 @@ export function Live(props: { id: string }) {
           )}
           {practice && s.turn.kind === 'follow_up' && ' · follow-up'}
           {s.interview.targetRole && ` · ${s.interview.targetRole}`}
+          {s.interview.level && ` · ${ROLE_LEVEL_LABELS[s.interview.level]}`}
         </span>
         {/* The display toggles live here, out of the way (idea 7): one quiet menu,
             so the interview screen keeps a single main button and a few quiet ones. */}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { interviewLabel, questionCount, themeLabel } from '@isim/core/labels';
+import { ROLE_LEVEL_LABELS } from '@isim/core';
 import { pitchWords } from '@isim/core/prosody';
 import { api, ApiError, type HistorySummary, type Interview, type ThemeTrend, type TrendPoint } from '../api.ts';
 import { ErrorBox, Link, Loading } from '../components.tsx';
@@ -80,7 +81,7 @@ export function History() {
           {list.map((i) => (
             <li key={i.id} class="card hist-item">
               <div class="hist-main">
-                <p class="hist-title">{i.targetRole ?? 'Behavioral interview'}{isDrill(i) && <DrillTag />}</p>
+                <p class="hist-title">{i.targetRole ?? 'Behavioral interview'}{i.level && <span class="muted"> · {ROLE_LEVEL_LABELS[i.level]}</span>}{isDrill(i) && <DrillTag />}</p>
                 <p class="hist-meta">
                   {dateTime(i.startedAt)} · {interviewLabel(i)}, {questionCount(i.questions)} ·{' '}
                   <span class={`status status-${i.status}`}>{STATUS_LABEL[i.status]}</span>

@@ -6,10 +6,18 @@ import {
 import type { QuestionType, Turn } from './types.ts';
 
 /**
- * The flow rules, kept out of any model: each main question gets one
- * required follow-up and one optional one, then the next main question,
- * until the length runs out. When the plan has a closing turn it follows the
- * last one: the candidate asks the questions, and the interviewer answers.
+ * Most follow-ups one main question may get. The number asked is not fixed and
+ * not owed: the interviewer decides after each answer whether there is
+ * something worth clearing up, and this is where that stops.
+ */
+export const MAX_FOLLOW_UPS = 3;
+
+/**
+ * The flow rules, kept out of any model: after every answer the interviewer is
+ * asked whether it has a follow-up (none when the answer was complete), up to
+ * MAX_FOLLOW_UPS for that main question, then the next main question, until the
+ * length runs out. When the plan has a closing turn it follows the last one:
+ * the candidate asks the questions, and the interviewer answers.
  */
 export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; nextMain: number; plan: QuestionPlan } {
   const { turns, mainQuestions, interview } = ctx;
@@ -30,8 +38,9 @@ export function planNext(ctx: InterviewContext): { ask: InterviewerAsk | 'end'; 
   const followUps = turns.filter((t) => t.mainIndex === last.mainIndex && t.kind === 'follow_up').length;
   const nextMain = last.mainIndex + 1;
   const isLastMain = nextMain >= mainQuestions;
-  if (followUps === 0) return { ask: 'follow_up', nextMain, plan };
-  if (followUps === 1) return { ask: isLastMain ? (plan.closing ? 'follow_up_or_closing' : 'follow_up_or_end') : 'follow_up_or_next', nextMain, plan };
+  // Asked after every answer, first one included: the decision is the model's,
+  // the limit is ours.
+  if (followUps < MAX_FOLLOW_UPS) return { ask: isLastMain ? (plan.closing ? 'follow_up_or_closing' : 'follow_up_or_end') : 'follow_up_or_next', nextMain, plan };
   if (!isLastMain) return { ask: 'next_question', nextMain, plan };
   return plan.closing ? { ask: 'closing', nextMain, plan } : { ask: 'end', nextMain, plan };
 }
@@ -72,7 +81,7 @@ export class LlmInterviewer implements InterviewerStrategy {
       temperature: 0.7,
       signal: ctx.signal,
       meta: {
-        step: ask === 'follow_up' || ask === 'follow_up_or_next' || ask === 'follow_up_or_end' ? 'follow_up' : 'question',
+        step: ask === 'follow_up_or_next' || ask === 'follow_up_or_end' ? 'follow_up' : 'question',
         interviewId: ctx.interview.id,
         promptVersion: this.promptVersion,
       },
@@ -89,9 +98,6 @@ export class LlmInterviewer implements InterviewerStrategy {
       case 'closing':
         if (!question) throw new Error('interviewer reply had no "question"');
         return { kind: 'closing', text: question };
-      case 'follow_up':
-        if (!followUp) throw new Error('interviewer reply had no "follow_up"');
-        return { kind: 'follow_up', text: followUp };
       case 'follow_up_or_next':
         if (obj.decision === 'follow_up' && followUp) return { kind: 'follow_up', text: followUp };
         if (question) return { kind: 'question', text: question, theme };
@@ -196,7 +202,17 @@ export class ScriptedInterviewer implements InterviewerStrategy {
     switch (ask) {
       case 'first_question':
         return { kind: 'question', text: `Thanks for joining me today. Let's begin. ${q(plan.mains[0]?.type ?? 'behavioral', 0)}` };
-      case 'follow_up': {
+      // No model to judge the answer, so the rule is the detail it named: one
+      // follow-up per main question, then on.
+      case 'follow_up_or_next':
+      case 'follow_up_or_end':
+      case 'follow_up_or_closing': {
+        const asked = ctx.turns.filter((t) => t.mainIndex === last?.mainIndex && t.kind === 'follow_up').length;
+        if (asked > 0) {
+          if (ask === 'follow_up_or_closing') return { kind: 'closing', text: CLOSING_BANK[0]! };
+          if (ask === 'follow_up_or_end') return { kind: 'end' };
+          return { kind: 'question', text: `Thanks. Next question. ${q(planned?.type ?? 'behavioral', nextMain)}` };
+        }
         const detail = salientDetail(last?.answer?.transcript ?? '');
         return {
           kind: 'follow_up',
@@ -205,12 +221,9 @@ export class ScriptedInterviewer implements InterviewerStrategy {
             : 'What was the result, and what did you personally do to get there?',
         };
       }
-      case 'follow_up_or_next':
       case 'next_question':
         return { kind: 'question', text: `Thanks. Next question. ${q(planned?.type ?? 'behavioral', nextMain)}` };
       case 'closing':
-        return { kind: 'closing', text: CLOSING_BANK[0]! };
-      case 'follow_up_or_closing':
         return { kind: 'closing', text: CLOSING_BANK[0]! };
       default:
         return { kind: 'end' };

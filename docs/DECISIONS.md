@@ -214,3 +214,21 @@ The limit is enforced in the browser; the server enforces the upload size.
     research) and camera self-view (owner chose to skip both "Later" items).
   - *The analyzer prompt changed* (v14): evals were not rerun — that spends the
     AI allowance and waits for a yes.
+- **A follow-up is decided, never owed** (decided 2026-12-17). A main question no
+  longer owes one follow-up and then one more: after every answer, the first one
+  included, the interviewer is asked whether there is something worth clearing up,
+  and `planNext` stops it at three (`MAX_FOLLOW_UPS`). The prompt says to ask only
+  for a gap (their own action, the result and a number, what they learned, what
+  happened next) or a detail that does not add up (numbers or dates that
+  contradict, a timeline that cannot be true, a word that looks misheard), and to
+  say what it noticed before the question when that is how a person would put it.
+  A complete answer goes straight on. The interviewer prompt is `interviewer-v6`.
+- **Role level** (decided 2026-12-17). Setup asks how senior the role is (intern,
+  entry, mid, senior, lead, or not sure), stored as `interviews.role_level`
+  (migration `0012`). It is a separate question from the role text, because the
+  text can say anything and the level is what sets depth: the interviewer is told
+  what that level can fairly be asked, and the report packet carries it (since
+  `packet-v5`) so the coach judges an intern's answer by what an intern could
+  have done and a senior's by the judgement that level expects. It never changes
+  the expected length in words. The analyzer prompt is `analyzer-v15`. An unknown
+  level is dropped, not stored; a drill copies its source's level.

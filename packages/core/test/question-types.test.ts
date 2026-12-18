@@ -159,12 +159,30 @@ describe('question plan', () => {
 
 describe('planNext with question types', () => {
   const ctx = (mode: Interview['mode'], questions: number, turns: Turn[]) => ({ interview: interview({ mode, questions }), turns, mainQuestions: questions });
-  const lastMain = [turn({ id: 'q3', kind: 'question', mainIndex: 2 }), turn({ id: 'f1', kind: 'follow_up', mainIndex: 2 }), turn({ id: 'f2', kind: 'follow_up', mainIndex: 2 })];
+  // A last main question with its three follow-ups: the cap.
+  const lastMain = [
+    turn({ id: 'q3', kind: 'question', mainIndex: 2 }),
+    turn({ id: 'f1', kind: 'follow_up', mainIndex: 2 }), turn({ id: 'f2', kind: 'follow_up', mainIndex: 2 }), turn({ id: 'f3', kind: 'follow_up', mainIndex: 2 }),
+  ];
 
-  it('offers the closing turn after the last main question in interview mode of 3 or more', () => {
+  it('offers the closing turn once the last main question has had its three follow-ups', () => {
     expect(planNext(ctx('interview', 3, lastMain)).ask).toBe('closing');
-    const oneFollowUp = lastMain.slice(0, 2);
-    expect(planNext(ctx('interview', 3, oneFollowUp)).ask).toBe('follow_up_or_closing');
+  });
+
+  it('lets the interviewer decide after every answer, from the first one, up to three', () => {
+    // No follow-up is owed: after the first answer the decision is already open.
+    expect(planNext(ctx('interview', 3, [lastMain[0]!])).ask).toBe('follow_up_or_closing');
+    expect(planNext(ctx('interview', 3, lastMain.slice(0, 2))).ask).toBe('follow_up_or_closing');
+    expect(planNext(ctx('interview', 3, lastMain.slice(0, 3))).ask).toBe('follow_up_or_closing');
+    // The fourth is one too many.
+    expect(planNext(ctx('interview', 3, lastMain)).ask).not.toBe('follow_up_or_closing');
+  });
+
+  it('stops at three follow-ups and moves on to the next main question', () => {
+    const q1 = turn({ id: 'q1', kind: 'question', mainIndex: 0 });
+    const f = (id: string) => turn({ id, kind: 'follow_up', mainIndex: 0 });
+    expect(planNext(ctx('practice', 3, [q1, f('a'), f('b')])).ask).toBe('follow_up_or_next');
+    expect(planNext(ctx('practice', 3, [q1, f('a'), f('b'), f('c')])).ask).toBe('next_question');
   });
 
   it('ends after the closing turn', () => {
@@ -179,7 +197,9 @@ describe('planNext with question types', () => {
   it('does not add a closing turn when it was not picked, or in an interview of 1 or 2', () => {
     const c = ctx('practice', 3, lastMain);
     expect(planNext({ ...c, interview: { ...c.interview, mix: ['behavioral'] } }).ask).toBe('end');
-    expect(planNext(ctx('interview', 2, [turn({ kind: 'question', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 })])).ask).toBe('end');
+    // The last of two questions, after its third follow-up.
+    const short = [turn({ kind: 'question', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 }), turn({ kind: 'follow_up', mainIndex: 1 })];
+    expect(planNext(ctx('interview', 2, short)).ask).toBe('end');
   });
 
   it('still plans an interview whose old turns have no type', () => {

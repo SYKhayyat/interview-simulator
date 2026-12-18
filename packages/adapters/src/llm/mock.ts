@@ -35,10 +35,16 @@ export class MockLlm implements LlmStrategy {
     if (prompt.startsWith('Open the interview')) return { question: `Thanks for joining. ${QUESTION_BANK[0]}` };
     if (prompt.includes('Reply as {"reply"')) return { reply: 'Good question. It depends on the company, but for a role like this you would usually join a small team and have someone to guide you. Thank you for your time today, and goodbye.' };
     if (prompt.includes('Close the interview')) return { question: 'Before we finish, what would you like to ask me about the role or the team?' };
-    if (prompt.includes('Reply as {"follow_up"')) return { follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
-    if (prompt.includes('"decision": "closing"')) return { decision: 'closing', question: 'Before we finish, what would you like to ask me about the role or the team?' };
-    if (prompt.includes('{"decision": "end"}')) return { decision: 'end' };
-    if (prompt.includes('"decision": "next"')) return { decision: 'next', question: `Thanks. Next: ${q}` };
+    // Every answer is followed by a decision, not by a fixed follow-up. This mock
+    // asks one per main question, so both branches run with no model at all.
+    if (prompt.includes('"decision": "follow_up"')) {
+      const mains = (prompt.match(/Interviewer \(main question /g) ?? []).length;
+      const followUps = (prompt.match(/Interviewer \(follow-up\)/g) ?? []).length;
+      if (followUps < mains) return { decision: 'follow_up', follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
+      if (prompt.includes('"decision": "closing"')) return { decision: 'closing', question: 'Before we finish, what would you like to ask me about the role or the team?' };
+      if (prompt.includes('{"decision": "end"}')) return { decision: 'end' };
+      return { decision: 'next', question: `Thanks. Next: ${q}` };
+    }
     if (prompt.includes('Reply as {"question"')) return { question: `Thanks. Next: ${q}` };
     const first = req.messages[0];
     if (prompt.startsWith('The question they were asked:')) return this.talkBack(prompt);

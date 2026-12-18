@@ -5,7 +5,7 @@ export function Help() {
       <ol class="help-steps">
         <li><strong>Set up.</strong> Optionally type the role you're preparing for, choose a mode and a length (Short is 3 questions, Standard is 5, Custom is 1 to 10), and test your microphone if you like.</li>
         <li><strong>Interview.</strong> The interviewer reads each question aloud. Answer out loud and take your time: a pause never ends your turn. Press <em>Done answering</em> when you finish. An answer stops at 10 minutes.</li>
-        <li><strong>Follow-ups.</strong> After each answer the interviewer asks one or two follow-ups about something you actually said.</li>
+        <li><strong>Follow-ups.</strong> After each answer the interviewer decides whether to follow up: one about something you actually said, when part of it is missing or does not add up, and up to three of them. An answer that covers the question gets none.</li>
         <li><strong>Report.</strong> When the interview ends you get an overall score, the top 3 things to work on, and for each answer: what went well, what to change, and a way to say it. Open <em>Details</em> under an answer for the measurements and the recording.</li>
       </ol>
 

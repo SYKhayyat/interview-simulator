@@ -83,6 +83,19 @@ export const INTERVIEW_MODES: InterviewMode[] = ['practice', 'interview'];
  */
 export type InterviewFormat = 'standard' | 'one_way';
 
+/**
+ * How senior the target role is, chosen at setup. It sets how deep a question
+ * goes and what the report expects of an answer. Absent means it was not said,
+ * and the role is judged as an early-career one.
+ */
+export type RoleLevel = 'intern' | 'entry' | 'mid' | 'senior' | 'lead';
+export const ROLE_LEVELS: RoleLevel[] = ['intern', 'entry', 'mid', 'senior', 'lead'];
+/** The level's name on screen; the stored value is the id. */
+export const ROLE_LEVEL_LABELS: Record<RoleLevel, string> = {
+  intern: 'Intern', entry: 'Entry level', mid: 'Mid level', senior: 'Senior', lead: 'Lead or manager',
+};
+export const isRoleLevel = (v: unknown): v is RoleLevel => typeof v === 'string' && (ROLE_LEVELS as string[]).includes(v);
+
 /** Most main questions one interview can have. */
 export const MAX_QUESTIONS = 10;
 export const DEFAULT_QUESTIONS = 3;
@@ -136,6 +149,8 @@ export interface Interview {
   mix?: QuestionMix | null;
   /** Skills read from a pasted job posting, which some questions aim at; null: no posting was given. */
   competencies?: string[] | null;
+  /** How senior the target role is; absent or null: not said, judged as early career. */
+  level?: RoleLevel | null;
   status: InterviewStatus;
   startedAt: string;
   endedAt: string | null;
@@ -565,6 +580,8 @@ export interface Packet {
   mode?: InterviewMode;
   /** Since packet-v3, and only when it is not the standard format. */
   format?: InterviewFormat;
+  /** Since packet-v5, and only when the candidate said how senior the role is. */
+  level?: RoleLevel;
   questions?: number;
   length?: InterviewLength;
   /** Only on a mid-interview check-in: the answers so far, and no final score yet. Never stored. */

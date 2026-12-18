@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { CompetencyExtraction, InterviewFormat, InterviewMode, QuestionType } from '@isim/core';
+import { ROLE_LEVEL_LABELS, ROLE_LEVELS, type CompetencyExtraction, type InterviewFormat, type InterviewMode, type QuestionType, type RoleLevel } from '@isim/core';
 import { questionCount } from '@isim/core/labels';
 import { defaultKinds, extraKinds, fitKinds, kindsIn, KINDS_FROM, planQuestionTypes, roomForKinds } from '@isim/core/question-plan';
 import { OneWayNote } from '../interview/one-way.tsx';
@@ -64,6 +64,8 @@ export function Setup() {
   const { me, refresh } = useSession();
   const sup = support();
   const [role, setRole] = useState('');
+  /** How senior the role is, which sets how deep the questions go; '' means not said. */
+  const [roleLevel, setRoleLevel] = useState<RoleLevel | ''>('');
   /** What a pasted job posting asks for; null without one. */
   const [aim, setAim] = useState<CompetencyExtraction | null>(null);
   const [reading, setReading] = useState(false);
@@ -161,6 +163,7 @@ export function Setup() {
       const asked = dev?.mainQuestions ?? count;
       const r = await api.start({
         targetRole: role.trim(), mode, questions: count, format, mix: choosing && picks && asked >= KINDS_FROM ? kindsFor(asked) : undefined,
+        level: roleLevel || null,
         ...(aim ? { competencies: skills, roleTitle: aim.roleTitle } : {}),
       });
       stopMeter.current?.();
@@ -226,6 +229,15 @@ export function Setup() {
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (canStart) void start(); else void tryDev(); } }} />
           <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Questions are tuned to the role if you give one.</span>
         </label>
+        {/* The level is a separate question, so it has its own label: the role text can be anything. */}
+        <label class="field">
+          <span class="field-label">How senior is it? <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></span>
+          <select value={roleLevel} onChange={(e) => setRoleLevel((e.target as HTMLSelectElement).value as RoleLevel | '')}>
+            <option value="">Not sure</option>
+            {ROLE_LEVELS.map((l) => <option key={l} value={l}>{ROLE_LEVEL_LABELS[l]}</option>)}
+          </select>
+          <span class="muted small" style={{ display: 'block', marginTop: '.4rem' }}>Sets how deep the questions go, and what the report expects of an answer.</span>
+        </label>
         <PostingBox value={aim} reading={reading} onChange={(v) => { setAim(v); setLeft([]); }} onReading={setReading} />
 
         <fieldset class="field">
@@ -265,7 +277,7 @@ export function Setup() {
                   </div>
                 )}
               </div>
-              {format === 'standard' && <p class="muted small">Each question also gets 1–2 follow-ups, which don't count.</p>}
+              {format === 'standard' && <p class="muted small">A question also gets follow-ups when your answer leaves something to clear up, up to 3 of them, and they don't count.</p>}
             </>
           )}
         </fieldset>

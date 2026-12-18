@@ -18,7 +18,7 @@ import {
   cleanComment, DISAGREEMENT_METRIC, parseTalkBackKind, parseTalkBackTarget, REPLY_METRIC, REPLIES_PER_REPORT, selfScore,
   SELF_SCORE_METRIC, talkBackKey, type ReplyStrategy, type TalkBackTarget,
 } from './talk-back.ts';
-import { planNext, STOCK_REPLY } from './interviewers.ts';
+import { MAX_FOLLOW_UPS, planNext, STOCK_REPLY } from './interviewers.ts';
 import { extraKinds, fitKinds, isThemedType, KINDS_FROM, nextTurnPlan, planInterview, roomForKinds, turnType } from './question-plan.ts';
 import type {
   AnalyzerStrategy, AudioInput, BlobStore, Clock, CompetencyExtraction, CompetencyExtractor, PageFetcher, DeciderStrategy, IdGenerator, InterviewerStrategy, JudgeStrategy, ReportDraft, Repository,
@@ -30,9 +30,9 @@ import { goalMark, goalResult } from './goal.ts';
 import { HINT_QUESTIONS, hintFor } from './decide.ts';
 import { dayBounds } from './time.ts';
 import {
-  DEFAULT_QUESTIONS, INTERVIEW_MODES, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES, QUESTION_TYPES,
+  DEFAULT_QUESTIONS, INTERVIEW_MODES, isRoleLevel, MAIN_QUESTIONS, MAX_QUESTIONS, QUESTION_THEMES, QUESTION_TYPES,
   type Account, type AnswerFeedback, type Checkpoint, type Grade, type GradeTarget, type HistorySummary, type Interview, type InterviewFormat, type InterviewLength, type InterviewMode,
-  type Hint, type QuestionMix, type QuestionTheme, type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
+  type Hint, type QuestionMix, type QuestionTheme, type RoleLevel, type Report, type ThemePoint, type ThemeTrend, type TrendPoint, type PitchTrack, type Trace, type TraceEvent, type Turn, type Word,
 } from './types.ts';
 
 export type { TeamRow, TeamSummary } from './team.ts';
@@ -141,6 +141,8 @@ function vocabularyRole(i: Interview): string | null {
 
 export interface StartOptions {
   targetRole?: string | null;
+  /** How senior the role is, chosen at setup. Anything that is not one of ROLE_LEVELS reads as "not said". */
+  level?: unknown;
   /** Skills the setup screen read from a job posting; cleaned again here, never trusted. */
   competencies?: unknown;
   /** The role the posting named, used when none was typed. */
@@ -368,13 +370,15 @@ export class Simulator {
     const questions = drill ? 1 : (account.dev?.mainQuestions ?? asked);
     // The source's role is copied: the same question is about the same job.
     const role = drill ? drill.interview.targetRole : (((opts.targetRole ?? '').trim() || cleanRoleTitle(opts.roleTitle) || '').slice(0, 120) || null);
+    // A level we do not know is dropped, never stored: it only changes how deep a question goes.
+    const level: RoleLevel | null = drill ? (drill.interview.level ?? null) : (isRoleLevel(opts.level) ? opts.level : null);
     // A drill repeats one question, so it keeps only the skill that question aimed at.
     const aimed = drill ? planInterview(drill.interview, drill.interview.questions).mains[drill.turn.mainIndex]?.competency : null;
     const competencies = drill ? (aimed ? [aimed] : []) : cleanCompetencies(opts.competencies);
     const mix = drill ? null : checkedMix(opts.mix, questions, format);
     const now = this.now();
     const interview: Interview = {
-      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, mode, format, questions, mix,
+      id: this.deps.ids.next(), ownerId: account.id, targetRole: role, level, mode, format, questions, mix,
       competencies: competencies.length ? competencies : null, status: 'in_progress',
       startedAt: now, endedAt: null, lastActivityAt: now, deletedByUser: false, failureReason: null,
       strategies: {
@@ -1080,9 +1084,9 @@ export class Simulator {
     }
   }
 
-  /** How long a report run may hold its claim: sized for every question having two follow-ups. */
+  /** How long a report run may hold its claim: sized for every question having three follow-ups. */
   private reportStaleMs(i: Interview): number {
-    return 2 * reportTimeout(this.config.reportTimeoutMs, i.questions * 3) + 10_000;
+    return 2 * reportTimeout(this.config.reportTimeoutMs, i.questions * (1 + MAX_FOLLOW_UPS)) + 10_000;
   }
 
   /**
