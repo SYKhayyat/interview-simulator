@@ -66,7 +66,7 @@ describe('what the interviewer is told about follow-ups', () => {
     for (const ask of ['follow_up_or_end', 'follow_up_or_closing'] as const) {
       const user = interviewerUser(ask, [], 3, 3);
       expect(user).toContain('This was the last main question. Decide whether to ask a follow-up');
-      expect(user).toContain('Ask one only for something real');
+      expect(user).toContain('ask one only for something real');
     }
   });
 });

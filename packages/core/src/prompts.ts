@@ -1,7 +1,7 @@
 // Prompts are versioned data. A saved report records the version that made
 // it, so a new prompt can be replayed over old interviews and compared.
 import { isThemedType, turnType, type PlannedQuestion, type QuestionPlan } from './question-plan.ts';
-import { QUESTION_THEMES, type Interview, type Packet, type RoleLevel, type Turn } from './types.ts';
+import { QUESTION_THEMES, type Interview, type Packet, ROLE_LEVELS, type RoleLevel, type Turn } from './types.ts';
 
 export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v6';
 export const ANALYZER_PROMPT_VERSION = 'analyzer-v16';
@@ -9,6 +9,15 @@ export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 export const EXTRACTION_PROMPT_VERSION = 'extraction-v1';
 
 /** How deep a level asks the questions to go, said in the interviewer's own words. */
+/** What "specific and convincing" means at each level, for the analyzer's quality score. */
+export const QUALITY_BARS: Record<RoleLevel, string> = {
+  intern: 'specific is a real thing they did (coursework, a project, a part-time or volunteer job) and what came of it. Never mark down a missing number, a team of their own, or a decision bigger than that: an honest small story can be a 5.',
+  entry: 'as intern, with their own part clear and a result they can point to. A whole company or a large system is not expected of them.',
+  mid: 'specific is their own decisions and the tradeoffs they weighed, with a result they own. A tidy account of the tasks they were given tops out at 3.',
+  senior: 'specific is judgement (what they chose and what they gave up), influence beyond their own tasks, and a measured outcome. A good answer missing one of those is a 4; only tasks done is a 3.',
+  lead: 'specific is leading people, deciding under conflicting pressure, and shaping how a team works, with an outcome. Leading activity with no judgement or result is a 3.',
+};
+
 const LEVEL_LINES: Record<RoleLevel, string> = {
   intern: 'This is an internship: coursework, projects, part-time and volunteer work are fair ground. Ask what they did and what they learned. Every theme is fair, leadership included, at their scale: leading a class project, a club or a shift counts. Expect less scope, not other topics.',
   entry: 'This is a first job after study: ask about projects, coursework and internships, and what they personally did. Every theme is fair, leadership included, at their scale; do not expect them to have owned something large.',
@@ -85,7 +94,7 @@ export type InterviewerAsk = 'first_question' | 'follow_up_or_next' | 'follow_up
 /** Added to the first decision on a main question: lean towards one follow-up. */
 const FIRST_FOLLOW_UP = 'No follow-up has been asked on this question yet. Lean towards asking one: most answers leave something worth a follow-up, so move on now only when this answer was complete and specific, or they could not or would not answer.';
 
-const FOLLOW_DECISION = 'Decide whether to ask a follow-up about the last answer. Ask one only for something real: a gap worth closing (their own action rather than the team\'s, the result and a number for it, what they learned, what happened next), or a detail that does not add up (numbers or dates that contradict each other or something said earlier, a timeline that cannot be true, a name or word that looks misheard). Follow-ups are not a fixed number: if the answer covered the question, ask none. If they could not or would not answer, or are not taking it seriously, move on. If you do ask one, you may open with one short remark about what you noticed, then ask the question.';
+const FOLLOW_DECISION = 'Decide whether to ask a follow-up about the last answer. First check that it answered the question you asked: if it told a story about something else (you asked about pushing back on someone and heard about fixing a bug), the follow-up says so in a few words and asks for an example that fits the question; do not dig into the story they told instead. Otherwise ask one only for something real: a gap worth closing (their own action rather than the team\'s, the result and a number for it, what they learned, what happened next), or a detail that does not add up (numbers or dates that contradict each other or something said earlier, a timeline that cannot be true, a name or word that looks misheard). Follow-ups are not a fixed number: if the answer covered the question, ask none. If they could not recall a detail, you may ask once for it another way (how they knew it worked, what changed for users) or for the part of your question they skipped; if they still cannot say, would not answer, or are not taking it seriously, move on. If you do ask one, you may open with one short remark about what you noticed, then ask the question.';
 
 /** How to write one main question, by type. '' when the plan has no entry. */
 function typeLine(p: PlannedQuestion | undefined): string {
@@ -196,11 +205,7 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
     '  - Judge a follow_up only on what it asked: never mark it down for lacking a whole story or repeating less of what they already said. An honest, reasoned answer can score well even if it is not the flattering one.',
     '  - The score must match your own words: an answer you praise with only a small change to make is a 4, not a 3, and an answer you call the strongest should not sit below what you say about it.',
     '  - The packet\'s level sets what counts as specific and convincing; the scale itself does not move (a thin answer is a 3 at every level). When there is no level, use the bar below that targetRole points to, and the student or first-job bar when it points to none.',
-    '    - intern: specific is a real thing they did (coursework, a project, a part-time or volunteer job) and what came of it. Never mark down a missing number, a team of their own, or a decision bigger than that: an honest small story can be a 5.',
-    '    - entry: as intern, with their own part clear and a result they can point to. A whole company or a large system is not expected of them.',
-    '    - mid: specific is their own decisions and the tradeoffs they weighed, with a result they own. A tidy account of the tasks they were given tops out at 3.',
-    '    - senior: specific is judgement (what they chose and what they gave up), influence beyond their own tasks, and a measured outcome. A good answer missing one of those is a 4; only tasks done is a 3.',
-    '    - lead: specific is leading people, deciding under conflicting pressure, and shaping how a team works, with an outcome. Leading activity with no judgement or result is a 3.',
+    ...ROLE_LEVELS.map((l) => `    - ${l}: ${QUALITY_BARS[l]}`),
     '  - The level never changes how long an answer should be: a good intern story is still a whole story, and expected_length follows the question, not the level. It changes the scope and judgement expected, never the volume of words.',
     '  - "star" scores the story structure the same way at every level: an intern is never docked for a small situation, and a senior is never credited for a long answer without one.',
     '- "star" scores the answer structure 0 to 3 for each part: situation (a specific real event with stakes), task (YOUR own responsibility, not the team\'s), action (concrete steps you personally took), result (a measured outcome tied to those actions). 0 = absent, 3 = clear and specific. Score it only for a behavioral answer (and its follow-ups); for every other questionType reply "star": null, and never mark an answer down for a missing situation or result when its type does not call for one.',
@@ -234,6 +239,8 @@ export function analyzerUser(packet: Packet, listens = false): string {
     '```json',
     JSON.stringify(packet, null, 1),
     '```',
+    // The bars sit in a long system prompt; the one that applies is said again where it is used.
+    ...(packet.level ? ['', `The level is ${packet.level}. Hold every "quality" to the ${packet.level} bar: ${QUALITY_BARS[packet.level]}`] : []),
     ...(listens ? ['', `The recording of each answer is attached after this message, each labelled with its id (${ids.join(', ')}).`] : []),
     '',
     `Reply with exactly this shape:`,

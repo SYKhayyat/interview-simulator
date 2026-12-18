@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyzerSystem, interviewerSystem } from '../src/prompts.ts';
+import { analyzerSystem, analyzerUser, interviewerSystem, QUALITY_BARS } from '../src/prompts.ts';
+import { buildPacket } from '../src/packet.ts';
 import { planInterview } from '../src/question-plan.ts';
 import type { Interview } from '../src/types.ts';
 
@@ -54,5 +55,12 @@ describe('the role level in the grading prompt', () => {
   it('says the level never changes the length expected, and that STAR stays the same', () => {
     expect(system).toContain('The level never changes how long an answer should be');
     expect(system).toContain('scores the story structure the same way at every level');
+  });
+
+  it('says the bar for the packet\'s level again beside the interview, and none without a level', () => {
+    const base = { targetRole: 'Software engineer', mode: 'practice', questions: 1 } as const;
+    const intern = analyzerUser(buildPacket({ ...base, level: 'intern' }, []));
+    expect(intern).toContain(`Hold every "quality" to the intern bar: ${QUALITY_BARS.intern}`);
+    expect(analyzerUser(buildPacket(base, []))).not.toContain('Hold every "quality"');
   });
 });

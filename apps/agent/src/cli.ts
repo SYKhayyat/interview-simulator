@@ -7,6 +7,8 @@ import { DEFAULT_QUESTIONS, DomainError, MAIN_QUESTIONS, MAX_QUESTIONS, question
 import { openLocal } from './local.ts';
 import { interviewLine, renderReport } from './format.ts';
 import { evaluate, parseTraces, summarize } from './eval.ts';
+import { buildLlm } from '@isim/adapters';
+import { formatPair, formatScenario, GRADE_PAIRS, runPair, runScenario, SCENARIOS, summarizeRuns, withRateLimit } from './interviewer-eval.ts';
 
 const HELP = `isim — AI Interview Simulator, terminal edition
 
@@ -17,6 +19,9 @@ const HELP = `isim — AI Interview Simulator, terminal edition
   isim replay <id> [--save]         Rerun the analyzer; compare with the stored report.
   isim export [file.jsonl]          Every interview as a trace (JSON Lines).
   isim eval <file.jsonl> [--json]   Score the current analyzer on exported traces.
+  isim eval-interviewer [--only name,...] [--runs n] [--verbose] [--json]
+      Scripted candidates against the configured interviewer; a judge model
+      (EVAL_* env, else the main LLM) checks what it asked. Grading pairs too.
 
 Providers come from env / .env / .dev.vars exactly as for the server
 (LLM_PROVIDER, GEMINI_API_KEY, ANALYZER, ...). With no keys, everything is mock.
@@ -26,7 +31,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     role: { type: 'string' }, level: { type: 'string' }, length: { type: 'string' }, questions: { type: 'string' }, json: { type: 'boolean' },
-    again: { type: 'boolean' }, save: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+    again: { type: 'boolean' }, save: { type: 'boolean' }, only: { type: 'string' }, runs: { type: 'string' }, verbose: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [cmd, arg] = positionals;
@@ -46,6 +51,8 @@ async function main() {
     const summary = summarize(rows);
     return console.log(values.json ? JSON.stringify({ analyzer: strategies.analyzer.id, summary, rows }, null, 2) : summary);
   }
+
+  if (cmd === 'eval-interviewer') return evalInterviewer();
 
   const { sim, account, strategies } = await openLocal();
 
@@ -134,6 +141,31 @@ async function interview(sim: Awaited<ReturnType<typeof openLocal>>['sim'], acco
     if (e instanceof DomainError && e.code === 'conflict') return console.log(e.message);
     throw e;
   }
+}
+
+async function evalInterviewer() {
+  const { sim, account, strategies } = await openLocal({ memory: true });
+  const env = { ...process.env, EVAL_REASONING: process.env.EVAL_REASONING ?? process.env.LLM_REASONING };
+  const judge = buildLlm(env, 'EVAL');
+  const only = values.only?.split(',').map((x) => x.trim()).filter(Boolean);
+  const pick = <T extends { name: string }>(xs: T[]) => (only ? xs.filter((x) => only.includes(x.name)) : xs);
+  const runs = Math.max(1, Number(values.runs) || 1);
+  console.error(`Interviewer ${strategies.interviewer.id}, judge ${judge.provider}/${judge.model}, ${runs} run(s)…`);
+  const scenarios = [], pairs = [];
+  for (let i = 0; i < runs; i++) {
+    for (const s of pick(SCENARIOS)) {
+      const r = await withRateLimit(() => runScenario({ sim, account, judge }, s));
+      scenarios.push(r);
+      if (!values.json) console.log(formatScenario(r, values.verbose));
+    }
+    for (const p of pick(GRADE_PAIRS)) {
+      const r = await withRateLimit(() => runPair({ sim, account, judge }, p));
+      pairs.push(r);
+      if (!values.json) console.log(formatPair(r));
+    }
+  }
+  const summary = summarizeRuns(scenarios, pairs);
+  console.log(values.json ? JSON.stringify({ interviewer: strategies.interviewer.id, judge: judge.model, summary, scenarios, pairs }, null, 2) : summary);
 }
 
 main().catch((e) => {
