@@ -2,7 +2,7 @@
 // each main question is, which theme it tries, and whether a closing turn
 // follows. Pure and deterministic, so it is fully testable.
 import {
-  QUESTION_THEMES, QUESTION_TYPES, type Interview, type InterviewFormat, type QuestionMix, type QuestionTheme, type QuestionType, type Turn,
+  QUESTION_THEMES, QUESTION_TYPES, type Interview, type InterviewFormat, type QuestionMix, type QuestionTheme, type QuestionType, type RoleLevel, type Turn,
 } from './types.ts';
 
 /** One main question's kind and, for behavioral or situational, its theme. */
@@ -50,14 +50,24 @@ export const kindsIn = (format: InterviewFormat | undefined): QuestionType[] =>
 const ROTATION = QUESTION_THEMES.filter((t) => t !== 'other');
 
 /**
- * Where an interview starts in the rotation, from its id: the same for every
- * turn of one interview, different between interviews, so a short practice
- * does not bring the same three themes every time.
+ * The themes a role level can fairly be asked about. "Leadership" is planned
+ * from mid up: an intern or a first-job candidate has rarely led a team, so the
+ * plan does not put that question to them. Without a level, every theme is fair.
  */
-export function themeStart(interviewId: string): number {
+export function themePool(level?: RoleLevel | null): QuestionTheme[] {
+  return level === 'intern' || level === 'entry' ? ROTATION.filter((t) => t !== 'leadership') : ROTATION;
+}
+
+/**
+ * Where an interview starts in its themes' rotation, from its id: the same for
+ * every turn of one interview, different between interviews, so a short practice
+ * does not bring the same three themes every time. Where an interview starts
+ * within its level's pool (themePool), so a shorter pool still starts anywhere.
+ */
+export function themeStart(interviewId: string, level?: RoleLevel | null): number {
   let h = 0;
   for (const c of interviewId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return h % ROTATION.length;
+  return h % themePool(level).length;
 }
 
 /** A turn's type: an older turn, saved before types existed, is behavioral. */
@@ -90,10 +100,12 @@ export function normalizeTheme(v: unknown): QuestionTheme | null {
  * `start` is the place in the theme rotation to begin from (see themeStart).
  * `skills`, from a job posting, are each aimed at once, in order, by the stories
  * and situations; one in three of those stays an ordinary question, so the
- * interview does not read like the posting.
+ * interview does not read like the posting. `level` narrows the themes to those
+ * the level can fairly be asked (themePool).
  */
-export function planQuestionTypes(questions: number, mix: QuestionMix | null | undefined = null, start = 0, skills: string[] = []): QuestionPlan {
+export function planQuestionTypes(questions: number, mix: QuestionMix | null | undefined = null, start = 0, skills: string[] = [], level: RoleLevel | null = null): QuestionPlan {
   const kinds = fitKinds(mix ?? defaultKinds(questions), questions);
+  const pool = themePool(level);
   const mains: PlannedQuestion[] = [];
   if (kinds.includes('opener')) mains.push({ type: 'opener', theme: null });
   if (kinds.includes('motivation')) mains.push({ type: 'motivation', theme: null });
@@ -106,15 +118,16 @@ export function planQuestionTypes(questions: number, mix: QuestionMix | null | u
     const situational = kinds.includes('situational') && i % 3 === at;
     const type = situational ? 'situational' : 'behavioral';
     const competency = ordinary(i) ? undefined : skills[next++];
-    mains.push(competency ? { type, theme: null, competency } : { type, theme: ROTATION[(start + i) % ROTATION.length] ?? null });
+    mains.push(competency ? { type, theme: null, competency } : { type, theme: pool[(start + i) % pool.length] ?? null });
   }
   return { mains, closing: kinds.includes('closing') };
 }
 
-/** One interview's plan, from what was stored when it started: its kinds, its format and its own place in the rotation. */
-export function planInterview(i: Pick<Interview, 'id' | 'mix' | 'format' | 'competencies'>, questions: number): QuestionPlan {
+/** One interview's plan, from what was stored when it started: its kinds, its format, its level and its own place in the rotation. */
+export function planInterview(i: Pick<Interview, 'id' | 'mix' | 'format' | 'competencies' | 'level'>, questions: number): QuestionPlan {
   const offered = kindsIn(i.format);
-  return planQuestionTypes(questions, i.mix?.filter((k) => offered.includes(k)) ?? defaultKinds(questions, i.format), themeStart(i.id), i.competencies ?? []);
+  const level = i.level ?? null;
+  return planQuestionTypes(questions, i.mix?.filter((k) => offered.includes(k)) ?? defaultKinds(questions, i.format), themeStart(i.id, level), i.competencies ?? [], level);
 }
 
 /**
@@ -124,7 +137,7 @@ export function planInterview(i: Pick<Interview, 'id' | 'mix' | 'format' | 'comp
  * closing turn is its own.
  */
 export function nextTurnPlan(
-  interview: Pick<Interview, 'id' | 'questions' | 'mix' | 'format' | 'competencies'>,
+  interview: Pick<Interview, 'id' | 'questions' | 'mix' | 'format' | 'competencies' | 'level'>,
   turns: Turn[],
   kind: 'question' | 'follow_up' | 'closing',
 ): PlannedQuestion {

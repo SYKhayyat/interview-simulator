@@ -4,7 +4,7 @@ import { isThemedType, turnType, type PlannedQuestion, type QuestionPlan } from 
 import { QUESTION_THEMES, type Interview, type Packet, type RoleLevel, type Turn } from './types.ts';
 
 export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v6';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v15';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v16';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 export const EXTRACTION_PROMPT_VERSION = 'extraction-v1';
 
@@ -160,7 +160,7 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
       ? 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results) and, from the attached recordings, delivery: confidence, energy, clarity, pace and whether the voice sounds flat or engaged. Never judge accent.'
       : 'Be specific, honest and kind. Judge content (did it answer the question, STAR structure, personal actions, concrete results), not accent or tone.',
     'You get the whole interview as one JSON packet. Each answer has an id (A1, A2…), the question asked, the transcript, and figures measured by software from word timings and the audio: they are accurate, use them instead of guessing.',
-    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; level "intern" to "lead" is how senior the target role is, absent when the candidate did not say, so judge an intern\'s answer by what an intern could have done and a senior\'s by the judgement and ownership that level expects, never by how much they said; kind is "question" (a main question), "follow_up", or "closing" (the extra turn where the candidate asks the interviewer); questionType is opener, motivation, behavioral, situational or closing (an answer from before types existed has none: judge it as behavioral); theme is the subject of a behavioral or situational question; format "one_way", when present, means a recorded one-way interview: they saw each question, had 30 seconds to think before recording began, then one take of at most 2 minutes, with no pause and no follow-ups; timedOut means a time limit cut the answer off; timing is in milliseconds; lostAudio lists stretches where the recording lost their voice (a microphone or browser fault, not them): the transcript has gaps there, so never say they stopped mid-sentence, trailed off, paused or were slow to start because of words missing there, and judge the answer by what was captured; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
+    'Field guide: mode "practice" means they saw the question on screen and could pause, "interview" means they only heard it; questions is how many main questions were planned; level "intern" to "lead" is how senior the target role is, absent when the candidate did not say: it sets the bar in the quality scale above, never the length expected; kind is "question" (a main question), "follow_up", or "closing" (the extra turn where the candidate asks the interviewer); questionType is opener, motivation, behavioral, situational or closing (an answer from before types existed has none: judge it as behavioral); theme is the subject of a behavioral or situational question; format "one_way", when present, means a recorded one-way interview: they saw each question, had 30 seconds to think before recording began, then one take of at most 2 minutes, with no pause and no follow-ups; timedOut means a time limit cut the answer off; timing is in milliseconds; lostAudio lists stretches where the recording lost their voice (a microphone or browser fault, not them): the transcript has gaps there, so never say they stopped mid-sentence, trailed off, paused or were slow to start because of words missing there, and judge the answer by what was captured; measured.pauses are silences mid-answer with the words just before; prosody.pitchRange is how far the pitch moves within a phrase in semitones (under about 2 sounds flat or monotone), prosody.phrases are stretches of speech between pauses with their own speed (wpm) and pitch range. Never quote a semitone figure to the candidate; say it in everyday words (their voice stayed flat, or rose and fell).',
     'Rules:',
     '- Every quote MUST be copied word for word from that answer\'s transcript (a short phrase of 3 to 15 words). Never paraphrase inside a quote.',
     '- Judge each answer on its own type, never by another type\'s standard:',
@@ -179,7 +179,7 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
     '- "good" is one or two sentences on what really worked, pointing at something they said or did. null if nothing did.',
     '- "improve" is one or two sentences with the single change that would help this answer most, as something to do next time. null only if the answer needs no change.',
     '- "say" shows that change: one to three sentences in the first person that they could say out loud, sounding like natural speech. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets], such as [how many people]. Never invent facts: how often it happened, when, how many, what others said or did next, and how it turned out are all facts. If their transcripts do not say it, it goes in [brackets]. null when "improve" is null.',
-    '- "quality" is a whole number from 1 to 5. Use the whole scale, and judge as a fair interviewer hiring at the level of targetRole would (a student or first-job level when no role is given), not against a perfect answer:',
+    '- "quality" is a whole number from 1 to 5. Use the whole scale, and judge as a fair interviewer hiring for this role would — a student or first-job level when the packet has no level — not against a perfect answer:',
     '  - 1: it did not answer the question, or was not a serious attempt.',
     '  - 2: it touches the question but leaves the interviewer with little to use.',
     '  - 3: it answers the question, but is thin, vague, or missing something the question clearly asked for.',
@@ -187,6 +187,14 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
     '  - 5: excellent: full, specific and convincing, with how it turned out where the question calls for that. It need not be perfect.',
     '  - Judge a follow_up only on what it asked: never mark it down for lacking a whole story or repeating less of what they already said. An honest, reasoned answer can score well even if it is not the flattering one.',
     '  - The score must match your own words: an answer you praise with only a small change to make is a 4, not a 3, and an answer you call the strongest should not sit below what you say about it.',
+    '  - The packet\'s level sets what counts as specific and convincing; the scale itself does not move (a thin answer is a 3 at every level). When there is no level, use the student or first-job bar above.',
+    '    - intern: specific is a real thing they did (coursework, a project, a part-time or volunteer job) and what came of it. Never mark down a missing number, a team of their own, or a decision bigger than that: an honest small story can be a 5.',
+    '    - entry: as intern, with their own part clear and a result they can point to. A whole company or a large system is not expected of them.',
+    '    - mid: specific is their own decisions and the tradeoffs they weighed, with a result they own. A tidy account of the tasks they were given tops out at 3.',
+    '    - senior: specific is judgement (what they chose and what they gave up), influence beyond their own tasks, and a measured outcome. A good answer missing one of those is a 4; only tasks done is a 3.',
+    '    - lead: specific is leading people, deciding under conflicting pressure, and shaping how a team works, with an outcome. Leading activity with no judgement or result is a 3.',
+    '  - The level never changes how long an answer should be: a good intern story is still a whole story, and expected_length follows the question, not the level. It changes the scope and judgement expected, never the volume of words.',
+    '  - "star" scores the story structure the same way at every level: an intern is never docked for a small situation, and a senior is never credited for a long answer without one.',
     '- "star" scores the answer structure 0 to 3 for each part: situation (a specific real event with stakes), task (YOUR own responsibility, not the team\'s), action (concrete steps you personally took), result (a measured outcome tied to those actions). 0 = absent, 3 = clear and specific. Score it only for a behavioral answer (and its follow-ups); for every other questionType reply "star": null, and never mark an answer down for a missing situation or result when its type does not call for one.',
     ...(listens ? ['- "delivery" is one or two sentences on how the answer sounded, from its recording: what worked and what to change. Point to a moment by quoting its words where you can.'] : []),
     '- Exactly 3 fixes, the most important first. Each fix is one or two sentences, concrete (what to do differently next time), and its "id" is the answer it comes from; do not write ids such as A1 in any text, the candidate never sees them. When one of their other answers already shows how to do it, say so in the fix ("the way you walked through the outage story is exactly this") and put that answer\'s id in the fix\'s "model" field, so the report can link to it; null when none does.',
@@ -227,14 +235,14 @@ export function analyzerUser(packet: Packet, listens = false): string {
   ].join('\n');
 }
 
-export const JUDGE_PROMPT_VERSION = 'judge-v2';
+export const JUDGE_PROMPT_VERSION = 'judge-v3';
 
 export function judgeSystem(): string {
   return [
     'You evaluate an AI interview coach. You get a mock behavioral interview (questions asked by an AI interviewer, the candidate\'s transcribed answers and measured figures) and the feedback report the coach wrote about it.',
     'Grade strictly, from 1 (wrong or useless) to 5 (accurate, specific and useful). Feedback that is generic, contradicts the transcript, misses the answer\'s main problem or praises a weak answer scores low. So does feedback a student would not understand or could not act on, and a suggested wording ("say") with facts the candidate never gave.',
     '"quality" is the coach\'s own 1 to 5 score for the answer.',
-    'Also grade the interviewer: were the main questions clear and fitting the target role, did each follow-up refer to something specific the candidate said, did it react sensibly to odd or serious answers.',
+    'Also grade the interviewer: were the main questions clear and fitting the target role and its level, did each follow-up refer to something specific the candidate said, did it react sensibly to odd or serious answers.',
     'Reply with JSON only.',
   ].join('\n');
 }

@@ -225,10 +225,19 @@ The limit is enforced in the browser; the server enforces the upload size.
   A complete answer goes straight on. The interviewer prompt is `interviewer-v6`.
 - **Role level** (decided 2026-12-17). Setup asks how senior the role is (intern,
   entry, mid, senior, lead, or not sure), stored as `interviews.role_level`
-  (migration `0012`). It is a separate question from the role text, because the
-  text can say anything and the level is what sets depth: the interviewer is told
-  what that level can fairly be asked, and the report packet carries it (since
-  `packet-v5`) so the coach judges an intern's answer by what an intern could
-  have done and a senior's by the judgement that level expects. It never changes
-  the expected length in words. The analyzer prompt is `analyzer-v15`. An unknown
-  level is dropped, not stored; a drill copies its source's level.
+  (migration `0012`), and it decides both the questions and the grading:
+  - *The questions.* The interviewer is told what each level can fairly be
+    asked, and the plan leaves the `leadership` theme out for intern and entry
+    (`themePool`), so nobody is asked about leading a team before their first
+    job. Every other level rotates through all six themes.
+  - *The grading.* The report packet carries the level (since `packet-v5`) and
+    the analyzer's quality scale spells out what "specific and convincing"
+    means at each level: an honest small intern story can be a 5, while a mid
+    answer that only lists the tasks they were given tops out at 3 and a senior
+    one needs judgement, scope beyond their own tasks and an outcome. The scale
+    itself, STAR and the expected length in words do not move with the level:
+    the level changes the scope and judgement expected, never the volume.
+  It is a separate question from the role text, because the text can say
+  anything. The interviewer prompt is `interviewer-v6`, the analyzer
+  `analyzer-v16`, the judge `judge-v3`. An unknown level is dropped, not stored;
+  a drill copies its source's level.

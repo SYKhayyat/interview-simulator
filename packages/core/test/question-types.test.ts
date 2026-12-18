@@ -110,7 +110,7 @@ describe('question plan', () => {
 
   it('interviews start at different themes, and one interview keeps its own start', () => {
     const ids = Array.from({ length: 60 }, (_, k) => `interview-${k}`);
-    expect(new Set(ids.map(themeStart)).size).toBe(6);
+    expect(new Set(ids.map((id) => themeStart(id))).size).toBe(6);
     const i = interview({ id: ids.find((id) => themeStart(id) === 4)!, mix: ['behavioral'] });
     const { plan } = planNext({ interview: i, turns: [], mainQuestions: 3 });
     expect(plan.mains.map((m) => m.theme)).toEqual(['pressure', 'achievement', 'conflict']);
