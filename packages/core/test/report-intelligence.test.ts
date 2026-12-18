@@ -6,6 +6,7 @@ import { deliverySignals, interviewDelivery } from '../src/delivery.ts';
 import type { AnswerFeedback, Measures, ProsodySummary } from '../src/types.ts';
 import { gradeWords, overallScore } from '../src/labels.ts';
 import { rewriteDelta } from '../src/rewrite.ts';
+import { pitchWords } from '../src/prosody.ts';
 import { flagCount } from '../src/measures.ts';
 import { meanStar, normalizeStar, starFromRules } from '../src/star.ts';
 import { verdictBand } from '../src/verdict.ts';
@@ -89,6 +90,23 @@ describe('delivery signals', () => {
   it('summarises the dominant interview signal', () => {
     const nervous = deliverySignals(measures({ fillerCount: 6, fillerPerMinute: 6, pauses: [{ ms: 2000, after: 'a' }, { ms: 2000, after: 'b' }, { ms: 2000, after: 'c' }] }), prosody(4));
     expect(interviewDelivery([{ signals: nervous }, { signals: nervous }])[0]!.kind).toBe('nervous');
+  });
+  const voiced = (...ranges: number[]) => ranges.map((st) => fb({ pitchRangeST: st, signals: deliverySignals(measures(), prosody(st)) }));
+  it('does not call a lively interview flat over one flat answer', () => {
+    const a = aggregate(voiced(5, 1.5, 4.8, 5.2));
+    expect(pitchWords(a.pitchRangeST!)).toBe('Lively');
+    expect(a.delivery).toEqual([]);
+  });
+  it('never says flat unless the voice variety tile does too', () => {
+    const ranges = [1, 1.9, 2.4, 5, 9];
+    for (const x of ranges) for (const y of ranges) for (const z of ranges) for (const set of [[x], [x, y], [x, y, z], [x, y, z, x]]) {
+      const a = aggregate(voiced(...set));
+      if (a.delivery.some((s) => s.kind === 'flat')) expect(pitchWords(a.pitchRangeST!)).toBe('Flat');
+    }
+    expect(aggregate(voiced(1, 1.5, 5)).delivery[0]).toMatchObject({ kind: 'flat', detail: 'Your voice stayed on nearly the same note in 2 of 3 answers.' });
+  });
+  it('does not call a lively voice even when it is settled', () => {
+    for (const s of [...deliverySignals(measures(), prosody(5)), ...aggregate(voiced(5, 5)).delivery]) expect(s.detail).not.toMatch(/even|steady/i);
   });
 });
 
