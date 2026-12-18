@@ -81,7 +81,7 @@ export class LlmInterviewer implements InterviewerStrategy {
       temperature: 0.7,
       signal: ctx.signal,
       meta: {
-        step: ask === 'follow_up_or_next' || ask === 'follow_up_or_end' ? 'follow_up' : 'question',
+        step: ask === 'follow_up_or_next' || ask === 'follow_up_or_end' || ask === 'follow_up_or_closing' ? 'follow_up' : 'question',
         interviewId: ctx.interview.id,
         promptVersion: this.promptVersion,
       },

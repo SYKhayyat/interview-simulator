@@ -12,9 +12,9 @@ describe('what the interviewer is told about the role level', () => {
     expect(interviewerSystem(level('lead'), 3)).toContain('This is a lead or manager role');
   });
 
-  it('falls back to an early-career role when no level was given', () => {
+  it('reads the level from the role title when no level was given', () => {
     const system = interviewerSystem(level(null), 3);
-    expect(system).toContain('No level was given for the role');
+    expect(system).toContain('read how senior the role is from its title');
     expect(system).not.toContain('This is a senior role');
   });
 });
@@ -29,9 +29,10 @@ describe('the level in the report packet', () => {
 describe('what the interviewer is told about follow-ups', () => {
   const system = interviewerSystem(level('mid'), 3);
 
-  it('says the number is not fixed, and caps it at three', () => {
-    expect(system).toContain('up to three follow-ups');
-    expect(system).toContain('none at all when it does not');
+  it('says the number is not fixed, leans towards one, and caps it at three', () => {
+    expect(system).toContain('Most main questions get at least one follow-up');
+    expect(system).toContain('none only when its answer was complete and specific');
+    expect(system).toContain('Never more than three');
   });
 
   it('says to look for what is missing and for what does not add up', () => {
@@ -51,6 +52,14 @@ describe('what the interviewer is told about follow-ups', () => {
     expect(user).toContain('Follow-ups are not a fixed number');
     expect(user).toContain('"decision": "follow_up"');
     expect(user).toContain('"decision": "next"');
+  });
+
+  it('leans towards a first follow-up, and not towards a second', () => {
+    const t = (kind: 'question' | 'follow_up') => ({ id: kind, interviewId: 'i', index: 0, kind, mainIndex: 0, prompt: 'q', askedAt: '', answer: null });
+    expect(system).toContain('Most main questions get at least one follow-up');
+    expect(interviewerUser('follow_up_or_next', [t('question')], 2, 3)).toContain('Lean towards asking one');
+    expect(interviewerUser('follow_up_or_end', [t('question')], 2, 2)).toContain('Lean towards asking one');
+    expect(interviewerUser('follow_up_or_next', [t('question'), t('follow_up')], 2, 3)).not.toContain('Lean towards asking one');
   });
 
   it('asks the same of the last main question, before it closes or ends', () => {

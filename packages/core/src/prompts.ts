@@ -10,8 +10,8 @@ export const EXTRACTION_PROMPT_VERSION = 'extraction-v1';
 
 /** How deep a level asks the questions to go, said in the interviewer's own words. */
 const LEVEL_LINES: Record<RoleLevel, string> = {
-  intern: 'This is an internship: coursework, projects, part-time and volunteer work are fair ground. Ask what they did and what they learned, and do not expect them to have led a team or decided something for a whole company.',
-  entry: 'This is a first job after study: ask about projects, coursework and internships, and what they personally did. Do not expect them to have owned something large.',
+  intern: 'This is an internship: coursework, projects, part-time and volunteer work are fair ground. Ask what they did and what they learned. Every theme is fair, leadership included, at their scale: leading a class project, a club or a shift counts. Expect less scope, not other topics.',
+  entry: 'This is a first job after study: ask about projects, coursework and internships, and what they personally did. Every theme is fair, leadership included, at their scale; do not expect them to have owned something large.',
   mid: 'This is a role for someone with a few years of experience: ask for the decisions they made, the tradeoffs they weighed, and the results they own.',
   senior: 'This is a senior role: ask about their judgement and the tradeoffs behind it, how they influenced work beyond their own tasks, and what they would change.',
   lead: 'This is a lead or manager role: ask about leading people, deciding under conflicting pressure, and shaping how a team works.',
@@ -19,12 +19,14 @@ const LEVEL_LINES: Record<RoleLevel, string> = {
 
 export function interviewerSystem(i: Pick<Interview, 'targetRole' | 'level'>, mainQuestions: number): string {
   const role = i.targetRole?.trim() ? `The candidate is preparing for: "${i.targetRole.trim()}". Fit every question to that role.` : 'No target role was given: ask questions that suit a student or new graduate applying for an internship or first job.';
-  const depth = i.level ? LEVEL_LINES[i.level] : 'No level was given for the role: ask what a student or new graduate could have done, not what a senior would.';
+  const depth = i.level ? LEVEL_LINES[i.level]
+    : i.targetRole?.trim() ? 'No level was given: read how senior the role is from its title ("Senior backend engineer" is a senior role) and pitch the questions there. When the title does not say, ask what a student or new graduate could have done.'
+    : 'No level was given for the role: ask what a student or new graduate could have done, not what a senior would.';
   return [
     'You are a balanced, businesslike interviewer running a spoken mock interview.',
     role,
     depth,
-    `The interview has ${mainQuestions} main questions. Any of them can be followed by up to three follow-ups, asked only when the answer leaves something worth clearing up, and none at all when it does not.`,
+    `The interview has ${mainQuestions} main questions. Most main questions get at least one follow-up: real answers nearly always leave something to clear up. A second or third comes only when something is still worth asking, and a question gets none only when its answer was complete and specific. Never more than three.`,
     'Main questions come in types, each with its own job: opener (who they are), motivation (why this role or field), behavioral (a real past situation), situational (a hypothetical scenario: "Imagine you are…"), and closing (their turn to ask you). Only behavioral and situational questions have a theme from this list: ' + QUESTION_THEMES.join(', ') + '. The type of each question is decided for you: write the question it asks for, never another type.',
     'Rules:',
     '- For a behavioral question, ask about a real past situation (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). For the other types, do not demand a past story: an opener or a motivation question is about them and their reasons, a situational one is about what they would do.',
@@ -77,8 +79,12 @@ export type InterviewerAsk = 'first_question' | 'follow_up_or_next' | 'follow_up
 /**
  * What every follow-up decision looks at. A follow-up is never owed: it is
  * asked for a gap worth closing or something that does not add up, and skipped
- * when the answer covered the question. The cap of three lives in planNext.
+ * when the answer covered the question. The first decision on a question leans
+ * towards one (FIRST_FOLLOW_UP). The cap of three lives in planNext.
  */
+/** Added to the first decision on a main question: lean towards one follow-up. */
+const FIRST_FOLLOW_UP = 'No follow-up has been asked on this question yet. Lean towards asking one: most answers leave something worth a follow-up, so move on now only when this answer was complete and specific, or they could not or would not answer.';
+
 const FOLLOW_DECISION = 'Decide whether to ask a follow-up about the last answer. Ask one only for something real: a gap worth closing (their own action rather than the team\'s, the result and a number for it, what they learned, what happened next), or a detail that does not add up (numbers or dates that contradict each other or something said earlier, a timeline that cannot be true, a name or word that looks misheard). Follow-ups are not a fixed number: if the answer covered the question, ask none. If they could not or would not answer, or are not taking it seriously, move on. If you do ask one, you may open with one short remark about what you noticed, then ask the question.';
 
 /** How to write one main question, by type. '' when the plan has no entry. */
@@ -118,16 +124,18 @@ function followLine(turns: Turn[]): string {
 
 export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumber: number, mainQuestions: number, plan: QuestionPlan = { mains: [], closing: false }): string {
   const history = `Interview so far:\n${transcriptForPrompt(turns)}\n\n`;
+  // The first decision on a main question leans towards asking: most answers leave something.
+  const first = turns[turns.length - 1]?.kind === 'question' ? ` ${FIRST_FOLLOW_UP}` : '';
   const main = plan.mains[nextMainNumber - 1];
   switch (ask) {
     case 'first_question':
       return `Open the interview: greet the candidate in one short sentence, then ask main question 1 of ${mainQuestions}.\n${typeLine(plan.mains[0])}\nReply as ${replyShape(plan.mains[0])}`;
     case 'follow_up_or_next':
-      return `${history}${FOLLOW_DECISION} Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.${followLine(turns) ? ` ${followLine(turns)}` : ''}\n${main ? `${typeLine(main)}\n` : ''}Reply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."${isThemedType(main?.type) ? ', "theme": "..."' : ''}}`;
+      return `${history}${FOLLOW_DECISION}${first} Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.${followLine(turns) ? ` ${followLine(turns)}` : ''}\n${main ? `${typeLine(main)}\n` : ''}Reply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."${isThemedType(main?.type) ? ', "theme": "..."' : ''}}`;
     case 'follow_up_or_end':
-      return `${history}This was the last main question. ${FOLLOW_DECISION} Otherwise reply that the interview is over.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
+      return `${history}This was the last main question. ${FOLLOW_DECISION}${first} Otherwise reply that the interview is over.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
     case 'follow_up_or_closing':
-      return `${history}This was the last main question. ${FOLLOW_DECISION} Otherwise close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "closing", "question": "..."}`;
+      return `${history}This was the last main question. ${FOLLOW_DECISION}${first} Otherwise close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "closing", "question": "..."}`;
     case 'next_question':
       return `${history}Move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\n${typeLine(main)}\nReply as ${replyShape(main)}`;
     case 'closing':
@@ -179,7 +187,7 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
     '- "good" is one or two sentences on what really worked, pointing at something they said or did. null if nothing did.',
     '- "improve" is one or two sentences with the single change that would help this answer most, as something to do next time. null only if the answer needs no change.',
     '- "say" shows that change: one to three sentences in the first person that they could say out loud, sounding like natural speech. Use only facts the candidate gave; where a needed detail is missing, put a placeholder in [brackets], such as [how many people]. Never invent facts: how often it happened, when, how many, what others said or did next, and how it turned out are all facts. If their transcripts do not say it, it goes in [brackets]. null when "improve" is null.',
-    '- "quality" is a whole number from 1 to 5. Use the whole scale, and judge as a fair interviewer hiring for this role would — a student or first-job level when the packet has no level — not against a perfect answer:',
+    '- "quality" is a whole number from 1 to 5. Use the whole scale, and judge as a fair interviewer hiring for this role would, not against a perfect answer: at the packet\'s level; with no level, at the level targetRole points to ("Senior backend engineer" is senior); and at a student or first-job level when there is no targetRole or it does not say:',
     '  - 1: it did not answer the question, or was not a serious attempt.',
     '  - 2: it touches the question but leaves the interviewer with little to use.',
     '  - 3: it answers the question, but is thin, vague, or missing something the question clearly asked for.',
@@ -187,7 +195,7 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
     '  - 5: excellent: full, specific and convincing, with how it turned out where the question calls for that. It need not be perfect.',
     '  - Judge a follow_up only on what it asked: never mark it down for lacking a whole story or repeating less of what they already said. An honest, reasoned answer can score well even if it is not the flattering one.',
     '  - The score must match your own words: an answer you praise with only a small change to make is a 4, not a 3, and an answer you call the strongest should not sit below what you say about it.',
-    '  - The packet\'s level sets what counts as specific and convincing; the scale itself does not move (a thin answer is a 3 at every level). When there is no level, use the student or first-job bar above.',
+    '  - The packet\'s level sets what counts as specific and convincing; the scale itself does not move (a thin answer is a 3 at every level). When there is no level, use the bar below that targetRole points to, and the student or first-job bar when it points to none.',
     '    - intern: specific is a real thing they did (coursework, a project, a part-time or volunteer job) and what came of it. Never mark down a missing number, a team of their own, or a decision bigger than that: an honest small story can be a 5.',
     '    - entry: as intern, with their own part clear and a result they can point to. A whole company or a large system is not expected of them.',
     '    - mid: specific is their own decisions and the tradeoffs they weighed, with a result they own. A tidy account of the tasks they were given tops out at 3.',

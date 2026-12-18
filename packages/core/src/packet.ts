@@ -11,9 +11,9 @@ export const PACKET_VERSION = 'packet-v5';
 export const answerIds = (turns: Turn[]) => turns.map((_, i) => `A${i + 1}`);
 
 /** Each skill of the posting, with the answers to the main question planned for it and its follow-ups. */
-function packetSkills(i: Partial<Pick<Interview, 'id' | 'mix' | 'format' | 'competencies' | 'level'>> & Pick<Interview, 'questions'>, turns: Turn[], ids: string[]): PacketSkill[] {
+function packetSkills(i: Partial<Pick<Interview, 'id' | 'mix' | 'format' | 'competencies'>> & Pick<Interview, 'questions'>, turns: Turn[], ids: string[]): PacketSkill[] {
   if (!i.competencies?.length) return [];
-  const { mains } = planInterview({ id: i.id ?? '', mix: i.mix, format: i.format ?? 'standard', competencies: i.competencies, level: i.level ?? null }, i.questions);
+  const { mains } = planInterview({ id: i.id ?? '', mix: i.mix, format: i.format ?? 'standard', competencies: i.competencies }, i.questions);
   return i.competencies.map((name, n) => ({
     id: `S${n + 1}`, name,
     askedIn: ids.filter((_, t) => turns[t]!.kind !== 'closing' && mains[turns[t]!.mainIndex]?.competency === name),

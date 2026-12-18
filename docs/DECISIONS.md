@@ -222,14 +222,21 @@ The limit is enforced in the browser; the server enforces the upload size.
   happened next) or a detail that does not add up (numbers or dates that
   contradict, a timeline that cannot be true, a word that looks misheard), and to
   say what it noticed before the question when that is how a person would put it.
-  A complete answer goes straight on. The interviewer prompt is `interviewer-v6`.
+  A complete answer goes straight on, but the first decision on a question leans
+  towards asking one (`FIRST_FOLLOW_UP`), since most answers leave something.
+  Ending on the last main answer before it has had any follow-up counts as
+  ended early, not completed. The interviewer prompt is `interviewer-v6`.
 - **Role level** (decided 2026-12-17). Setup asks how senior the role is (intern,
   entry, mid, senior, lead, or not sure), stored as `interviews.role_level`
   (migration `0012`), and it decides both the questions and the grading:
-  - *The questions.* The interviewer is told what each level can fairly be
-    asked, and the plan leaves the `leadership` theme out for intern and entry
-    (`themePool`), so nobody is asked about leading a team before their first
-    job. Every other level rotates through all six themes.
+  - *The questions.* The level weighs the questions, it does not gate them:
+    every level rotates through all six themes, `leadership` included. The
+    interviewer is told how deep each level goes, and that an intern or entry
+    candidate is asked about leadership at their own scale (a class project, a
+    club, a shift).
+  - *No level picked.* The role title decides ("Senior backend engineer" is
+    senior), for both the questions and the grading; only with no role, or a
+    title that does not say, is it judged as early career.
   - *The grading.* The report packet carries the level (since `packet-v5`) and
     the analyzer's quality scale spells out what "specific and convincing"
     means at each level: an honest small intern story can be a 5, while a mid

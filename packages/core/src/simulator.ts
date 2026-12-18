@@ -623,13 +623,17 @@ export class Simulator {
     }
     await this.repo.touchInterview(interviewId, this.now());
     // Ending with this answer kept (idea 5): no next question is written —
-    // that would be a paid call nobody is waiting for. When the plan had
-    // nothing left but an optional follow-up, the interview ran its course and
-    // completes; otherwise it ended early. Either way it is ready for its report.
+    // that would be a paid call nobody is waiting for. When the last main
+    // question has had a follow-up and only more optional ones were left, the
+    // interview ran its course and completes; otherwise it ended early. Either way it is ready for its report.
     if (input.ending) {
       const now = this.now();
-      const left = planNext({ interview, turns: [...turns.slice(0, -1), answered], mainQuestions: interview.questions }).ask;
-      const status = left === 'end' || left === 'follow_up_or_end' ? 'completed' : 'ended_early';
+      const kept = [...turns.slice(0, -1), answered];
+      const left = planNext({ interview, turns: kept, mainQuestions: interview.questions }).ask;
+      // Only the follow-ups after the first were truly optional: ending straight
+      // after the last main answer cuts off the follow-up it would most likely get.
+      const followedUp = kept.some((t) => t.mainIndex === answered.mainIndex && t.kind === 'follow_up');
+      const status = left === 'end' || (left === 'follow_up_or_end' && followedUp) ? 'completed' : 'ended_early';
       await this.repo.finishInterview(interviewId, { status, endedAt: now, lastActivityAt: now });
       return { interview: (await this.repo.getInterview(interviewId))!, answered, next: null };
     }
