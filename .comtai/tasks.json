@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 31,
+  "next_id": 34,
   "tasks": [
     {
       "id": 1,
@@ -402,7 +402,7 @@
     {
       "id": 30,
       "title": "a line between answers: decision codes, our words",
-      "state": "todo",
+      "state": "done",
       "branch": "checkpoint-and-charts",
       "location": {
         "file": "packages/core/src/decide.ts"
@@ -410,9 +410,58 @@
       "origin": {
         "kind": "manual"
       },
+      "closed_by": "2c9833fcb5dcbb3c63644848942391357c4bc1f1",
       "created": "2026-12-16T02:28:35.428202651Z",
-      "updated": "2026-12-16T02:28:35.428202651Z"
+      "updated": "2026-12-18T01:52:18.802098528Z"
+    },
+    {
+      "id": 31,
+      "title": "role level: the setup choice, the column, and both prompts",
+      "state": "done",
+      "branch": "level-and-followups",
+      "location": {
+        "file": "packages/core/src/prompts.ts",
+        "line": 11
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "a7517b531935252b652a6d941ca23512d38f4b35",
+      "created": "2026-12-18T01:46:00.194616303Z",
+      "updated": "2026-12-18T01:52:18.802098528Z"
+    },
+    {
+      "id": 32,
+      "title": "follow-ups: no fixed count, a decision each time, capped at 3",
+      "state": "done",
+      "branch": "level-and-followups",
+      "location": {
+        "file": "packages/core/src/interviewers.ts",
+        "line": 14
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "a7517b531935252b652a6d941ca23512d38f4b35",
+      "created": "2026-12-18T01:46:00.214944999Z",
+      "updated": "2026-12-18T01:52:18.802098528Z"
+    },
+    {
+      "id": 33,
+      "title": "follow-ups: notice gaps and odd details, and allow a remark first",
+      "state": "done",
+      "branch": "level-and-followups",
+      "location": {
+        "file": "packages/core/src/prompts.ts",
+        "line": 105
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "closed_by": "a7517b531935252b652a6d941ca23512d38f4b35",
+      "created": "2026-12-18T01:46:00.227309900Z",
+      "updated": "2026-12-18T01:52:18.802098528Z"
     }
   ],
-  "last_commit": "70b0ec3ea25a1f92fdc3bc8cb20c1e811c958837"
+  "last_commit": "a7517b531935252b652a6d941ca23512d38f4b35"
 }
