@@ -6,6 +6,22 @@ A spoken mock job interview. You talk, an AI interviewer asks questions and foll
 
 Built for MCON 368. [docs/DECISIONS.md](docs/DECISIONS.md) lists where the app differs from the spec and why. [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) lists the places where the v1 spec contradicts itself or reads like AI output, and the choice made for each one.
 
+## Where the app differs from the spec
+
+Each line is a requirement changed on purpose, with the reason; the full critique is in [docs/SPEC-ISSUES.md](docs/SPEC-ISSUES.md) and the decisions table in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+- **A3, check 9:** at most 3 interviews a day → at most 10 main questions a day (`DAILY_QUESTIONS`), because a one-question interview should not cost the same as a full one; follow-ups are free and an unfinished interview holds its questions.
+- **S3:** Short (3) or Standard (5) → Short, Standard and Custom (1 to 10), so one question or a long run can be practised.
+- **I6:** 3:00 answer limit with a warning at 2:30 → 10:00 with a warning at 9:30, because a hard stop is only needed to end a forgotten recording and bound cost.
+- **Measures:** answer length flagged under 30 s or over 2 min → each question's expected length in words is set by the analyzer, because a broad question deserves a longer answer than a narrow follow-up.
+- **I1, I5:** the question and live transcript are always shown → Practice shows both, while Interview is by ear only with one repeat per question and no pause, skip, timer or count.
+- **S4, failure cases, check 12:** a working microphone is required before starting → the mic test is offered but not required, because the browser asks for permission at the first answer and returning users should not have to retest every visit.
+- **H3, A4, check 13:** Delete only hides the interview from History → two buttons, **Hide from my history** (the spec's delete) and **Delete permanently**, because a delete that erases nothing is misleading and people should be able to remove their voice recordings.
+- **D1:** everything in the table is saved → AI call logs and timeline events are purged after 90 days, because they hold copies of transcripts and grow fastest; interviews, audio and reports stay.
+- **Out of scope:** no feedback on vocal tone or delivery → pitch and speed are reported against the words as an addition, not a replacement for the spec's content feedback.
+- **Privacy:** no opt-out from AI provider training → we do not set `mip_opt_out` or `data_collection: deny`, because the owner puts cost and reliability first and the notice and privacy page say so plainly.
+- **Addition:** **Delete all my data** erases the account, interviews and audio on request.
+
 ## Features
 
 - **Voice interview.** The interviewer speaks (browser speech by default, or a Deepgram Aura or OpenAI voice; if that fails, the browser voice takes over). You answer by voice, with a live mic level. An answer stops at 10 minutes, with a warning first.

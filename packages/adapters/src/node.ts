@@ -43,7 +43,9 @@ export function loadEnvFiles(env: Record<string, string | undefined> = process.e
   for (const f of ['.env', '.dev.vars']) {
     const p = resolve(dir, f);
     if (!existsSync(p)) continue;
-    for (const line of readFileSync(p, 'utf8').split('\n')) {
+    let text: string;
+    try { text = readFileSync(p, 'utf8'); } catch { continue; }
+    for (const line of text.split('\n')) {
       const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
       if (m && env[m[1]!] === undefined) env[m[1]!] = m[2]!.replace(/^["']|["']$/g, '');
     }

@@ -16,6 +16,8 @@ export interface Account {
   dev?: DevSettings | null;
   /** Listed in ADMIN_EMAILS: may use the eval screen. Set per request; never stored. */
   admin?: boolean;
+  /** The fixed /grader test account. Set only by the /grader sign-in, never by Google. */
+  grader?: boolean;
 }
 
 /**

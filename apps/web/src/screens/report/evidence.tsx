@@ -14,12 +14,13 @@ export type EvidenceNumber = { label: string; value: string; sub?: string; flagg
  */
 export function evidenceNumbers(m: Measures, keepsFillers: boolean): EvidenceNumber[] {
   const out: EvidenceNumber[] = [];
-  out.push({
+  if (m.answerLengthMs != null) out.push({
     label: 'Answer length',
     value: duration(m.answerLengthMs),
     ...(m.wordCount != null ? { sub: `${m.wordCount} words` } : {}),
     flagged: m.flags.tooShort || m.flags.tooLong,
   });
+  else if (m.wordCount != null) out.push({ label: 'Answer length', value: `${m.wordCount} words`, flagged: m.flags.tooShort || m.flags.tooLong });
   if (m.timeToStartMs != null) out.push({ label: 'Time to start', value: seconds(m.timeToStartMs), flagged: m.flags.slowStart });
   if (keepsFillers && m.fillerCount > 0) {
     out.push({
@@ -64,7 +65,7 @@ export function Evidence(props: { m?: Measures; quotes: string[]; transcript: st
         <blockquote class="evidence-quote" key={n}>“{q}{/[.!?…]$/.test(q.trim()) ? '' : '…'}” {props.after?.(q)}</blockquote>
       ))}
       {numbers.length > 0 && (
-        <ul class="evidence-numbers" aria-label="Measured from your recording">
+        <ul class="evidence-numbers" aria-label="Measured numbers">
           {numbers.map((n) => (
             <li key={n.label} class={n.flagged ? 'ev ev-flagged' : 'ev'}>
               <span class="ev-label">{n.label}</span>

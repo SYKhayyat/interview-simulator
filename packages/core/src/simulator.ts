@@ -1,6 +1,6 @@
 // The application layer: every use case in the spec, as plain async methods.
 // HTTP, CLI and MCP adapters call these and add nothing but transport.
-import { isStaff } from './access.ts';
+import { isStaff, isUnlimited } from './access.ts';
 import { backgroundSink, loggedLlm, loggedStt, retry, withTimeout, type BackgroundSink } from './decorators.ts';
 import { DomainError, errorMessage } from './errors.ts';
 import { Sharing } from './sharing.ts';
@@ -272,7 +272,7 @@ export class Simulator {
       analyzers: { transcript: deps.evalAnalyzers?.transcript ?? deps.analyzer, audio: deps.evalAnalyzers?.audio },
       judge: deps.judge, build: this.build,
       aiTimeoutMs: this.config.aiTimeoutMs, reportTimeoutMs: this.config.reportTimeoutMs,
-      settle: (i) => this.settle(i), limit: (k, n, what) => this.limit(k, n, what),
+      settle: (i) => this.settle(i), limit: (k, n, what) => this.limit(null, k, n, what),
     });
   }
 
@@ -319,14 +319,16 @@ export class Simulator {
     return !!this.deps.roles.isAdmin?.(email);
   }
 
-  async signIn(identity: { subject: string; email: string; name: string }): Promise<Account> {
-    const role = this.deps.roles.roleFor(identity.email);
+  async signIn(identity: { subject: string; email: string; name: string }, opts: { grader?: boolean } = {}): Promise<Account> {
+    const grader = !!opts.grader;
+    // The grader account is always an ordinary user, whatever email lists say.
+    const role = grader ? 'user' : this.deps.roles.roleFor(identity.email);
     const existing = await this.repo.getAccountBySubject(identity.subject);
     const account: Account = existing
-      ? { ...existing, email: identity.email, name: identity.name || existing.name, role }
+      ? { ...existing, email: identity.email, name: identity.name || existing.name, role, grader }
       : {
         id: this.deps.ids.next(), subject: identity.subject, email: identity.email, name: identity.name || identity.email,
-        role, createdAt: this.now(), noticeAcceptedAt: null,
+        role, grader, createdAt: this.now(), noticeAcceptedAt: null,
       };
     await this.repo.upsertAccount(account);
     return account;
@@ -343,7 +345,7 @@ export class Simulator {
     const { start, next } = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const { used, held } = await this.repo.questionsUsed(account.id, start.toISOString(), this.staleBefore());
     const limit = this.config.dailyQuestions;
-    return { exempt: isStaff(account) || !!account.dev?.noCap, limit, used, held, remaining: Math.max(0, limit - used - held), resetsAt: next.toISOString() };
+    return { exempt: isUnlimited(account), limit, used, held, remaining: Math.max(0, limit - used - held), resetsAt: next.toISOString() };
   }
 
   // ---- Interview -------------------------------------------------------------
@@ -354,7 +356,7 @@ export class Simulator {
     const drill = opts.drillOf ? await this.drillSource(account, opts.drillOf) : null;
     await this.checkBudget(account);
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
-    const exempt = isStaff(account) || !!account.dev?.noCap;
+    const exempt = isUnlimited(account);
     const format = opts.format ?? 'standard';
     if (!INTERVIEW_FORMATS.includes(format)) throw new DomainError('invalid', 'The format must be "standard" or "one_way".');
     // A drill is practice: the question is on screen, because it is the same question again.
@@ -499,7 +501,7 @@ export class Simulator {
     if (!extractor) throw new DomainError('ai_unavailable', 'Reading a job posting is not enabled on this server. Start the interview without it.');
     await this.checkBudget(account);
     // A link counts against the same daily allowance, so the box cannot be used to fetch pages at will.
-    await this.limit(`posting:${account.id}`, POSTINGS_PER_DAY, 'reading job postings');
+    await this.limit(account, `posting:${account.id}`, POSTINGS_PER_DAY, 'reading job postings');
     if (link) text = await this.readPostingLink(account, link);
     try {
       const out = await withTimeout(
@@ -802,8 +804,9 @@ export class Simulator {
     }
   }
 
-  /** Counts one use against a per-day limit; refuses once it is reached. */
-  private async limit(key: string, perDay: number, what: string): Promise<void> {
+  /** Counts one use against a per-day limit; refuses once it is reached. Unlimited accounts pass. */
+  private async limit(account: Account | null | undefined, key: string, perDay: number, what: string): Promise<void> {
+    if (isUnlimited(account)) return;
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     if (!(await this.repo.hit(key, perDay, day.start.toISOString()))) {
       throw new DomainError('rate_limited', `You have reached today's limit for ${what}.`, { resetsAt: day.next.toISOString() });
@@ -812,7 +815,7 @@ export class Simulator {
 
   /** Text to speech is paid per character: a daily allowance per account. */
   async allowSpeech(account: Account, perDay = 200): Promise<void> {
-    await this.limit(`tts:${account.id}`, perDay, 'spoken questions');
+    await this.limit(account, `tts:${account.id}`, perDay, 'spoken questions');
   }
 
   /** Records a client timeline event (question spoken, warning shown, …). */
@@ -1003,7 +1006,7 @@ export class Simulator {
 
   /** Blocks a request once an account's AI spend for the day passes its cap (idea 25). */
   private async checkBudget(account: Account): Promise<void> {
-    if (isStaff(account) || account.dev?.noCap) return;
+    if (isUnlimited(account)) return;
     const day = dayBounds(this.deps.clock.now(), this.config.capTimeZone);
     const spent = await this.repo.costTodayByOwner(account.id, day.start.toISOString());
     if (spent >= this.config.dailyCostUsd) {
@@ -1042,7 +1045,7 @@ export class Simulator {
       if (latest && latest.status === 'ready' && !opts.force) return latest;
       await this.checkBudget(account);
       const key = `report:${account.id}`;
-      await this.limit(key, this.config.reportsPerDay, 'report generations');
+      await this.limit(account, key, this.config.reportsPerDay, 'report generations');
       const report = await this.produceReport(interview, this.deps.analyzer, account, onToken);
       // A failed run gave the user nothing, so it should not spend the allowance (AUDIT-REFRESH §8).
       if (report.status === 'failed') await this.repo.refund(key);
@@ -1069,7 +1072,7 @@ export class Simulator {
     if (turns.length === 0) throw new DomainError('conflict', 'Answer a question first, then you can check how it is going.');
     await this.checkBudget(account);
     const key = `checkpoint:${account.id}`;
-    await this.limit(key, this.config.checkpointsPerDay, 'check-ins');
+    await this.limit(account, key, this.config.checkpointsPerDay, 'check-ins');
     try {
       const draft = await this.analyzeTurns(interview, this.deps.analyzer, turns, account, onToken, true);
       const { band, confidence } = verdictBand(draft.answers);
@@ -1433,7 +1436,7 @@ export class Simulator {
     const before = latestReport(await this.repo.listReports(id));
     if (opts.save) {
       // A saved replay is a report run like any other, and spends the same allowance (AUDIT-REFRESH §3).
-      await this.limit(`report:${account.id}`, this.config.reportsPerDay, 'report generations');
+      await this.limit(account, `report:${account.id}`, this.config.reportsPerDay, 'report generations');
       const after = await this.exclusive(`report:${id}`, this.reportStaleMs(interview), () => this.produceReport(interview, analyzer));
       return { before, after };
     }

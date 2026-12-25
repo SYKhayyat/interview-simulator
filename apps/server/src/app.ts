@@ -3,7 +3,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError,
+  type Account, DEV_DEFAULTS, type DevSettings, type GradeTarget, type RerunKind, type Repository, type Simulator, type SpeechAudio, type SpeechStream, type StartOptions, type TtsStrategy, DomainError, isDomainError, isGrader,
 } from '@isim/core';
 import { type GoogleConfig, type Identity, googleAuthUrl, googleIdentity, randomToken } from './auth.ts';
 
@@ -23,6 +23,8 @@ export interface AppDeps {
   envKeys?: string[];
   /** The interview /sample-report shows, whole (SAMPLE_INTERVIEW_ID). Null: no sample. */
   sampleInterviewId?: string | null;
+  /** The class key for /grader (CLASS_KEY). Null: /grader signs nobody in. */
+  classKey?: string | null;
 }
 
 type Env = { Variables: { account: Account; token: string } };
@@ -94,8 +96,8 @@ export function createApp(d: AppDeps) {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!c.res.headers.has(k)) c.header(k, v);
   });
 
-  async function startSession(c: Context, identity: Identity) {
-    const account = await d.sim.signIn(identity);
+  async function startSession(c: Context, identity: Identity, opts: { grader?: boolean } = {}) {
+    const account = await d.sim.signIn(identity, opts);
     const token = randomToken();
     const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
     const now = Date.now();
@@ -109,6 +111,59 @@ export function createApp(d: AppDeps) {
     setCookie(c, SESSION, token, { httpOnly: true, secure: secure(c), sameSite: 'Lax', path: '/', expires });
     return account;
   }
+
+  // ---- Grader sign-in -------------------------------------------------------
+  // A stand-alone page (not the SPA) for the class's AI reviewer: one field for
+  // the class key from CLASS_KEY, and a fixed ordinary account with no daily
+  // limits that may type its answers. Never linked from the app.
+  const GRADER: Identity = { subject: 'grader:ai-grader', email: 'ai-grader@grader.local', name: 'AI Grader' };
+  const graderPage = (error: string | null, status: 200 | 401 | 403) => {
+    const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Grader sign-in</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#f6f7f9;color:#111}main{max-width:420px;margin:12vh auto;background:#fff;border:1px solid #dde1e7;border-radius:12px;padding:24px}label{display:block;font-weight:600;margin-bottom:8px}input{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #b8bec8;border-radius:8px}button{margin-top:16px;width:100%;font-size:16px;padding:12px;border:0;border-radius:8px;background:#1f5fbf;color:#fff;font-weight:600}p.err{color:#a11;margin:0 0 12px}p.muted{color:#555;font-size:14px}</style>
+</head><body><main>
+<h1>AI Grader sign-in</h1>
+${error ? `<p class="err" role="alert">${error}</p>` : ''}
+<form method="post" action="/grader">
+<label for="key">Class key</label>
+<input id="key" name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required autofocus>
+<button type="submit">Sign in</button>
+</form>
+<p class="muted">This signs you in as the fixed AI Grader account.</p>
+</main></body></html>`;
+    return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+  };
+  const sameClassKey = async (guess: string): Promise<boolean> => {
+    if (!d.classKey || !guess) return false;
+    const enc = new TextEncoder();
+    const [a, b] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(guess.trim())), crypto.subtle.digest('SHA-256', enc.encode(d.classKey))]);
+    const x = new Uint8Array(a), y = new Uint8Array(b);
+    let diff = 0;
+    for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
+    return diff === 0;
+  };
+
+  app.get('/grader', (c) => {
+    c.header('cache-control', 'no-store');
+    c.header('x-robots-tag', 'noindex');
+    return graderPage(null, 200);
+  });
+  app.post('/grader', async (c) => {
+    c.header('cache-control', 'no-store');
+    c.header('x-robots-tag', 'noindex');
+    const form = await c.req.formData().catch(() => null);
+    const key = typeof form?.get('key') === 'string' ? String(form.get('key')) : '';
+    if (!d.classKey) return graderPage('Sign-in is not available on this server.', 403);
+    if (!(await sameClassKey(key))) return graderPage('That class key is not right.', 401);
+    try {
+      await startSession(c, GRADER, { grader: true });
+      return c.redirect('/');
+    } catch (e) {
+      console.error('grader sign-in', e);
+      return graderPage('Sign-in failed. Please try again.', 401);
+    }
+  });
 
   // ---- Auth ------------------------------------------------------------------
 
@@ -308,6 +363,10 @@ export function createApp(d: AppDeps) {
       ? { bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type || 'audio/webm' }
       : undefined;
     if (audio && audio.bytes.length > 20 * 1024 * 1024) return c.json({ error: { code: 'invalid', message: 'Recording too large.' } }, 413);
+    // Typed answers are for the AI Grader account only; any other account must record.
+    if (!audio && typeof text === 'string' && text.trim() && !isGrader(me(c))) {
+      throw new DomainError('forbidden', 'Typed answers are only allowed for the AI Grader account.');
+    }
     const recordingMs = Number(form.get('recordingMs'));
     const pitch = form.get('pitch');
     const lostAudio = form.get('lostAudio');

@@ -18,7 +18,9 @@ export function representativeQuote(transcript: string): string {
 const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
 const longest = (m: Measures) => [...(m.pauses ?? [])].sort((a, b) => b.ms - a.ms)[0]!;
 
-const lengthSaid = (m: Measures) => (m.wordCount != null ? `${m.wordCount} words (${formatMs(m.answerLengthMs)})` : formatMs(m.answerLengthMs));
+const lengthSaid = (m: Measures) => (m.wordCount != null
+  ? `${m.wordCount} words${m.answerLengthMs != null ? ` (${formatMs(m.answerLengthMs)})` : ''}`
+  : formatMs(m.answerLengthMs));
 function lengthAllowed(m: Measures, side: 'min' | 'max'): string {
   const e = m.expectedLength;
   const words = side === 'min' ? e?.minWords : e?.maxWords;
@@ -209,15 +211,18 @@ export class HybridAnalyzer implements AnalyzerStrategy {
         const a = input.audio?.get(t.id);
         if (a) attachments.push({ label: `Recording of ${ids[i]}`, mime: a.mime, bytes: a.bytes });
       });
-      if (attachments.length === 0) throw new Error('This analyzer listens to the recordings, and none were found.');
     }
-    const packet = buildPacket(interview, turns, new Set(this.listens ? turns.filter((t) => input.audio?.has(t.id)).map((t) => t.id) : []), !!input.partial, input.lastTime ?? null);
+    // Typed answers have no recording: the analyzer judges them from the transcript
+    // alone rather than failing the whole report or inventing delivery comments.
+    const listens = this.listens && attachments.length > 0;
+    const audioIds = new Set(this.listens ? turns.filter((t) => input.audio?.has(t.id)).map((t) => t.id) : []);
+    const packet = buildPacket(interview, turns, audioIds, !!input.partial, input.lastTime ?? null);
     const step = input.step ?? 'report';
 
-    const messages: ChatMessage[] = [{ role: 'user', content: analyzerUser(packet, this.listens), ...(attachments.length ? { attachments } : {}) }];
+    const messages: ChatMessage[] = [{ role: 'user', content: analyzerUser(packet, listens), ...(attachments.length ? { attachments } : {}) }];
     let cost: number | null = 0;
     const ask = async (onDelta?: (t: string) => void) => {
-      const r = await this.ask(messages, turns.length, packet.skills?.length ?? 0, interview.id, step, !!input.partial, input.signal, onDelta, !!input.lastTime);
+      const r = await this.ask(messages, turns.length, packet.skills?.length ?? 0, interview.id, step, !!input.partial, input.signal, onDelta, !!input.lastTime, listens);
       cost = cost === null || r.costUsd === null ? null : cost + r.costUsd;
       return r;
     };
@@ -247,7 +252,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
         star: isStarType(turnType(t)) ? a?.star ?? starFromRules(transcript) : null,
         signals: deliverySignals(m, t.answer!.prosody),
         pitchRangeST: t.answer!.prosody?.pitchRange ?? null,
-        ...(this.listens ? { delivery: a?.delivery || null } : {}),
+        ...(listens && audioIds.has(t.id) ? { delivery: a?.delivery || null } : {}),
       };
     });
 
@@ -271,9 +276,9 @@ export class HybridAnalyzer implements AnalyzerStrategy {
     };
   }
 
-  private async ask(messages: ChatMessage[], count: number, skills: number, interviewId: string, step: NonNullable<AnalyzerInput['step']>, partial: boolean, signal?: AbortSignal, onDelta?: (t: string) => void, lastTime = false) {
+  private async ask(messages: ChatMessage[], count: number, skills: number, interviewId: string, step: NonNullable<AnalyzerInput['step']>, partial: boolean, signal?: AbortSignal, onDelta?: (t: string) => void, lastTime = false, listens = this.listens) {
     const req = {
-      system: analyzerSystem(this.listens, skills > 0, partial, lastTime), messages, json: true, maxTokens: (this.listens ? 3000 : 2200) + 350 * count + 80 * skills + (lastTime ? 150 : 0), temperature: 0.2, signal,
+      system: analyzerSystem(listens, skills > 0, partial, lastTime), messages, json: true, maxTokens: (this.listens ? 3000 : 2200) + 350 * count + 80 * skills + (lastTime ? 150 : 0), temperature: 0.2, signal,
       meta: { step, interviewId, promptVersion: this.promptVersion },
     };
     const res = onDelta && this.llm.completeStream

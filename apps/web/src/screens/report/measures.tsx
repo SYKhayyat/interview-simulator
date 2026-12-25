@@ -57,12 +57,13 @@ export function MeasureTiles(props: { m: Measures; keepsFillers: boolean; onSeek
         sub={props.keepsFillers
           ? (m.fillerPerMinute != null ? `${m.fillerPerMinute.toFixed(1)} per min${m.fillers.length ? ` · ${topFillers(m)}` : ''}` : '—')
           : 'This transcriber removes fillers'} />
-      <Tile label="Answer length" flagged={m.flags.tooShort || m.flags.tooLong} value={duration(m.answerLengthMs)}
-        sub={lengthNote(m)} />
+      <Tile label="Answer length" flagged={m.flags.tooShort || m.flags.tooLong}
+        value={m.answerLengthMs != null ? duration(m.answerLengthMs) : m.wordCount != null ? `${m.wordCount} words` : '—'}
+        sub={m.answerLengthMs == null ? 'Typed answer' : lengthNote(m)} />
       <Tile label="Rambling" flagged={m.rambling.flagged} value={m.rambling.flagged ? 'Yes' : 'No'}
         sub={m.rambling.flagged ? (m.rambling.quote ? `“${m.rambling.quote}”` : m.rambling.reason ?? '') : 'Reached a result'} />
-      <Tile label="Time to start" flagged={m.flags.slowStart} value={seconds(m.timeToStartMs)}
-        sub={m.flags.slowStart ? 'Over 10 s, a short pause is fine' : 'From the question to your first word'} />
+      {m.timeToStartMs != null && <Tile label="Time to start" flagged={m.flags.slowStart} value={seconds(m.timeToStartMs)}
+        sub={m.flags.slowStart ? 'Over 10 s, a short pause is fine' : 'From the question to your first word'} />}
       {m.wordsPerMinute != null && (
         <Tile label="Pace" flagged={m.flags.tooFast || m.flags.tooSlow} value={`${m.wordsPerMinute} wpm`}
           sub={m.flags.tooFast ? `Very fast, over ${THRESHOLDS.fastWordsPerMinute}` : m.flags.tooSlow ? `Very slow, under ${THRESHOLDS.slowWordsPerMinute}`

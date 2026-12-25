@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   lost: [] as { startMs: number; endMs: number }[],
-  speak: vi.fn(), stopSpeaking: vi.fn(), prepareVoice: vi.fn(), answer: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(),
+  speak: vi.fn(), stopSpeaking: vi.fn(), prepareVoice: vi.fn(), answer: vi.fn(), answerTyped: vi.fn(), view: vi.fn(), numbers: vi.fn(), event: vi.fn(), microphone: vi.fn(),
   /** Recorded time the recorder reports; a test moves it on. */
   recElapsed: 1000,
   /** What the recorder was told to do, in order. */
@@ -15,11 +15,11 @@ vi.mock('../src/api.ts', () => {
   class ApiError extends Error {
     constructor(readonly status: number, readonly code: string, message: string) { super(message); }
   }
-  return { ApiError, api: { answer: h.answer, view: h.view, answerNumbers: h.numbers, event: h.event, ttsUrl: (t: string) => t } };
+  return { ApiError, api: { answer: h.answer, answerTyped: h.answerTyped, view: h.view, answerNumbers: h.numbers, event: h.event, ttsUrl: (t: string) => t } };
 });
 vi.mock('../src/lib/media.ts', () => ({
   decodeRecording: async () => ({}), lostAudioOf: () => h.lost, pitchOf: () => 'pitch',
-  microphone: async () => ({}), speak: h.speak, stopSpeaking: h.stopSpeaking, prepareVoice: h.prepareVoice,
+  microphone: h.microphone, speak: h.speak, stopSpeaking: h.stopSpeaking, prepareVoice: h.prepareVoice,
   MicError: class extends Error {},
   LiveTranscript: class { start() { return false; } stop() {} },
   Recorder: class {
@@ -63,7 +63,8 @@ describe('InterviewController', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     h.lost = [];
-    for (const f of [h.answer, h.view, h.numbers, h.event, h.speak]) f.mockReset();
+    for (const f of [h.answer, h.answerTyped, h.view, h.numbers, h.event, h.speak, h.microphone]) f.mockReset();
+    h.microphone.mockResolvedValue({});
     h.numbers.mockResolvedValue(true);
     h.recElapsed = 1000;
     h.recCalls = [];
@@ -525,6 +526,52 @@ describe('the acknowledgement in a long wait', () => {
     expect(spoken()).toEqual(['Question t1']);
     expect(discard).toHaveBeenCalled();
     if (stop === 'skip') expect(c.state.phase).toBe('listening');
+    c.dispose();
+  });
+});
+
+describe('Typed answers (AI Grader)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    for (const f of [h.answer, h.answerTyped, h.view, h.numbers, h.event, h.speak, h.microphone]) f.mockReset();
+    h.speak.mockResolvedValue({ ok: true });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('asks for no microphone, sends the typed text, and advances to the next question', async () => {
+    const typedInterview = { id: 'i', mode: 'interview', status: 'in_progress', questions: 2 } as never;
+    const c = new InterviewController(typedInterview, turn('t1'), 0, {
+      config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 600_000, warnAtMs: 570_000 }, liveTranscript: false, typedAnswers: true,
+    });
+    await c.ask();
+    expect(c.state.phase).toBe('listening');
+    expect(c.state.typed).toBe(true);
+    expect(c.state.showQuestion).toBe(true);
+    expect(h.microphone).not.toHaveBeenCalled();
+    c.setTypedText('I led the migration and cut costs by 30 percent.');
+    h.answerTyped.mockResolvedValue({ interview: typedInterview, answered: { transcript: 'x' }, next: turn('t2'), hint: null });
+    void c.done();
+    await flush();
+    expect(h.answerTyped).toHaveBeenCalledWith('i', expect.objectContaining({ turnId: 't1', text: 'I led the migration and cut costs by 30 percent.' }));
+    expect(h.answer).not.toHaveBeenCalled();
+    expect(c.state.turn.id).toBe('t2');
+    expect(c.state.phase).toBe('listening');
+    c.dispose();
+  });
+
+  it('finishes without any recording and keeps a typed answer sent on ending early', async () => {
+    const typedInterview = { id: 'i', mode: 'practice', status: 'in_progress', questions: 2 } as never;
+    const c = new InterviewController(typedInterview, turn('t1'), 0, {
+      config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 600_000, warnAtMs: 570_000 }, liveTranscript: false, typedAnswers: true,
+    });
+    await c.ask();
+    c.setTypedText('My typed answer kept on end.');
+    h.answerTyped.mockResolvedValue({ interview: { ...typedInterview, status: 'ended_early' }, answered: { transcript: 'x' }, next: null });
+    await c.end();
+    await flush();
+    expect(h.answerTyped).toHaveBeenCalledWith('i', expect.objectContaining({ text: 'My typed answer kept on end.', ending: true }));
+    expect(c.state.phase).toBe('finished');
+    expect(h.microphone).not.toHaveBeenCalled();
     c.dispose();
   });
 });

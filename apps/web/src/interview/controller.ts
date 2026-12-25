@@ -10,7 +10,7 @@
 // Practice mode can pause while listening. Interview mode cannot, and never
 // shows the question; it can hear each question once more instead. Both hold
 // the recording, so neither the wait nor the repeated question is in the answer.
-import { api, ApiError, type ClientConfig, type Interview, type Turn } from '../api.ts';
+import { api, ApiError, type AnswerResult, type ClientConfig, type Interview, type Turn } from '../api.ts';
 import { Fillers } from '../lib/fillers.ts';
 import type { Hint } from '@isim/core';
 import { duration } from '../lib/format.ts';
@@ -25,6 +25,8 @@ export type Phase = 'speaking' | 'thinking' | 'listening' | 'uploading' | 'finis
 
 export interface InterviewState {
   phase: Phase;
+  /** The AI Grader account types its answers; no microphone is used. */
+  typed: boolean;
   interview: Interview;
   turn: Turn;
   /** Answers given so far (for the progress line). */
@@ -99,6 +101,8 @@ export interface ControllerDeps {
   hints?: boolean;
   /** On phones: a page that is left or locked records silence or nothing, so practice pauses instead. */
   pauseWhenAway?: boolean;
+  /** The AI Grader account: answers are typed, and no microphone is requested. */
+  typedAnswers?: boolean;
 }
 
 export class InterviewController {
@@ -134,12 +138,16 @@ export class InterviewController {
   private away = false;
   /** The last answer that could not be saved, kept so it can be sent again (idea 4). */
   private unsent: { blob: Blob; ms: number; timedOut: boolean } | null = null;
+  /** The record of a typed answer waiting to be sent, or null. */
+  private unsentText: { text: string; timedOut: boolean } | null = null;
+  /** What the grader has typed for the current answer. */
+  private typedText = '';
 
   constructor(interview: Interview, turn: Turn, answered: number, private readonly deps: ControllerDeps) {
     this.state = {
-      phase: 'speaking', interview, turn, answered, elapsedMs: 0, warned: false, live: '',
+      phase: 'speaking', typed: !!deps.typedAnswers, interview, turn, answered, elapsedMs: 0, warned: false, live: '',
       liveAvailable: false, liveFailed: false, notice: null, error: null, confirmingEnd: false,
-      paused: false, pausedAway: false, micLost: false, repeating: false, repeatUsed: false, showQuestion: interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false), oneWay: null, reply: null,
+      paused: false, pausedAway: false, micLost: false, repeating: false, repeatUsed: false, showQuestion: !!deps.typedAnswers || (interview.mode === 'practice' && (interview.format === 'one_way' || deps.questionText !== false)), oneWay: null, reply: null,
       checkingIn: false, hint: null, voicePlaying: false,
     };
     this.live = new LiveTranscript((text) => this.set({ live: text }), () => this.set({ liveAvailable: false, liveFailed: true }));
@@ -235,10 +243,11 @@ export class InterviewController {
     const no = ++this.askNo;
     const current = () => !this.disposed && !this.ending && this.askNo === no;
     this.endLongWait();
+    this.typedText = '';
     // An acknowledgement being said is left to finish: the question follows it.
     if (!this.fillers.over) stopSpeaking();
     this.audible = false;
-    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, pausedAway: false, micLost: false, repeating: false, repeatUsed: false, showQuestion: this.practice && (this.oneWay || this.deps.questionText !== false), oneWay: null });
+    this.set({ phase: 'speaking', elapsedMs: 0, warned: false, live: '', error: null, paused: false, pausedAway: false, micLost: false, repeating: false, repeatUsed: false, showQuestion: this.state.typed || (this.practice && (this.oneWay || this.deps.questionText !== false)), oneWay: null });
     this.event('question_shown');
     const { ok, startMs } = await this.sayLine(this.state.turn.prompt, current);
     // end() and a check-in both stop the voice, which resolves the wait above.
@@ -393,8 +402,22 @@ export class InterviewController {
     this.resumeAfterCheckIn = false;
   }
 
+  /** What the grader typed for the current answer. */
+  setTypedText(text: string): void {
+    this.typedText = text;
+  }
+
   private async listen(): Promise<void> {
     const no = this.askNo;
+    // Typed answers: no microphone is requested or required anywhere on this path.
+    if (this.state.typed) {
+      if (this.ending || this.disposed || this.askNo !== no) return;
+      this.set({
+        phase: 'listening', liveAvailable: false, liveFailed: false, live: '', micLost: false, pausedAway: false,
+        oneWay: this.oneWay ? { phase: 'recording', thinkingLeftMs: 0, recordingLeftMs: ONE_WAY.answerMs } : null,
+      });
+      return;
+    }
     let s: MediaStream;
     try {
       s = await microphone();
@@ -455,6 +478,19 @@ export class InterviewController {
   /** Done answering (or the time limit). */
   async done(timedOut = false): Promise<void> {
     if (this.state.phase !== 'listening' || this.state.repeating) return;
+    if (this.state.typed) {
+      const text = this.typedText.trim();
+      if (!text) {
+        this.set({ notice: 'Type your answer before sending it.' });
+        return;
+      }
+      // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.
+      this.set({ phase: 'uploading', confirmingEnd: false, paused: false, pausedAway: false, micLost: false, oneWay: null, notice: null });
+      this.stopListening();
+      this.event('answer_done', { chars: text.length });
+      await this.uploadTyped(text, timedOut, 0);
+      return;
+    }
     // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.
     this.set({ phase: 'uploading', confirmingEnd: false, paused: false, pausedAway: false, micLost: false, oneWay: null,
       notice: timedOut ? `Time is up for this answer (${duration(this.answerLimitMs)}). Sending it now.` : null });
@@ -471,35 +507,69 @@ export class InterviewController {
     await this.upload(rec.blob, rec.ms, timedOut, 0, decodeRecording(rec.blob));
   }
 
+  /** A typed answer goes to the server as text; there is no recording to decode or measure. */
+  private async uploadTyped(text: string, timedOut: boolean, attempt: number): Promise<void> {
+    const { interview, turn } = this.state;
+    try {
+      const r = await api.answerTyped(interview.id, { turnId: turn.id, text, timedOut, hints: this.practice && this.deps.hints !== false });
+      if (this.ending || this.disposed) return;
+      await this.afterAnswer(r, turn, () => {});
+    } catch (e) {
+      this.hush();
+      if (this.ending || this.disposed) return;
+      if (e instanceof ApiError && e.code === 'conflict' && (await this.resync())) return;
+      if (e instanceof ApiError && e.code === 'empty_transcript') {
+        this.set({ notice: `${e.message}` });
+        await this.listen();
+        return;
+      }
+      if (e instanceof ApiError && (e.code === 'network' || e.code === 'timeout') && attempt === 0) {
+        this.set({ notice: 'Connection trouble. Trying again…' });
+        await new Promise((r) => setTimeout(r, 1500));
+        return this.uploadTyped(text, timedOut, 1);
+      }
+      const msg = e instanceof ApiError ? e.message : 'Something went wrong while saving your answer.';
+      this.unsentText = { text, timedOut };
+      this.event('upload_error', { message: msg });
+      this.set({ phase: 'failed', error: msg });
+    }
+  }
+
+  /** What happens after the server stores an answer, shared by voice and typed answers. */
+  private async afterAnswer(r: AnswerResult, turn: Turn, sendNumbers: () => void): Promise<void> {
+    this.unsent = null;
+    this.unsentText = null;
+    this.endLongWait();
+    if (this.ending || this.disposed) return sendNumbers();
+    if (!r.next) {
+      const answered = this.state.answered + 1;
+      const reply = r.answered?.reply;
+      // The interview is over, but the interviewer still answers what they were asked.
+      if (reply) this.set({ phase: 'speaking', interview: r.interview, answered, reply, notice: null, showQuestion: this.practice || this.state.typed });
+      const spoken = reply ? this.sayLine(reply, () => !this.ending && !this.disposed) : null;
+      sendNumbers();
+      await spoken;
+      if (this.ending || this.disposed) return;
+      await this.waitForLostAudio();
+      if (this.ending || this.disposed) return;
+      this.set({ phase: 'finished', interview: r.interview, answered, notice: null });
+      return;
+    }
+    this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null, hint: r.hint ?? null });
+    if (r.hint) this.event('hint_given', { why: r.hint.why, source: r.hint.source });
+    const asked = this.ask();
+    sendNumbers();
+    await asked;
+  }
+
   private async upload(blob: Blob, ms: number, timedOut: boolean, attempt: number, decoded: Promise<AudioBuffer | null>): Promise<void> {
     const { interview, turn } = this.state;
     try {
       const r = await api.answer(interview.id, { turnId: turn.id, audio: blob, recordingMs: ms, timedOut, hints: this.practice && this.deps.hints !== false });
-      this.unsent = null;
-      this.endLongWait();
       // Working out the pitch track is heavy on the page, so it starts only after
       // the next question is already on its way: it must not delay the voice.
       const sendNumbers = () => { this.lostStored = this.sendNumbers(decoded, interview.id, turn.id); };
-      if (this.ending || this.disposed) return sendNumbers();
-      if (!r.next) {
-        const answered = this.state.answered + 1;
-        const reply = r.answered?.reply;
-        // The interview is over, but the interviewer still answers what they were asked.
-        if (reply) this.set({ phase: 'speaking', interview: r.interview, answered, reply, notice: null, showQuestion: this.practice });
-        const spoken = reply ? this.sayLine(reply, () => !this.ending && !this.disposed) : null;
-        sendNumbers();
-        await spoken;
-        if (this.ending || this.disposed) return;
-        await this.waitForLostAudio();
-        if (this.ending || this.disposed) return;
-        this.set({ phase: 'finished', interview: r.interview, answered, notice: null });
-        return;
-      }
-      this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null, hint: r.hint ?? null });
-      if (r.hint) this.event('hint_given', { why: r.hint.why, source: r.hint.source });
-      const asked = this.ask();
-      sendNumbers();
-      await asked;
+      await this.afterAnswer(r, turn, sendNumbers);
     } catch (e) {
       this.hush();
       if (this.ending || this.disposed) return;
@@ -530,13 +600,20 @@ export class InterviewController {
 
   /** Whether the answer that just failed is still here to be sent again. */
   get canRetryAnswer(): boolean {
-    return this.state.phase === 'failed' && !!this.unsent;
+    return this.state.phase === 'failed' && (!!this.unsent || !!this.unsentText);
   }
 
   /** "Send my answer again": resends the recording that failed to save. */
   retryAnswer(): void {
+    if (this.state.phase !== 'failed') return;
+    if (this.unsentText) {
+      const { text, timedOut } = this.unsentText;
+      this.set({ phase: 'uploading', error: null, notice: 'Sending your answer again…' });
+      void this.uploadTyped(text, timedOut, 0);
+      return;
+    }
     const unsent = this.unsent;
-    if (!unsent || this.state.phase !== 'failed') return;
+    if (!unsent) return;
     this.set({ phase: 'uploading', error: null, notice: 'Sending your answer again…' });
     void this.upload(unsent.blob, unsent.ms, unsent.timedOut, 0, decodeRecording(unsent.blob));
   }
@@ -639,21 +716,30 @@ export class InterviewController {
     this.hush();
     const { interview, turn } = this.state;
     let sent: Interview | null = null;
-    if (this.state.phase === 'listening' && this.recorder.elapsedMs >= 1000) {
+    if (this.state.phase === 'listening' && (this.state.typed ? !!this.typedText.trim() : this.recorder.elapsedMs >= 1000)) {
       // Send what was said so far, then end. An answer that cannot be saved
       // (nothing heard, offline) does not stop the ending: it just is not in the report.
       this.stopListening();
-      this.set({ phase: 'uploading', confirmingEnd: false, notice: 'Sending your answer in progress, then ending…' });
-      const rec = await this.recorder.stop();
-      const decoded = decodeRecording(rec.blob);
-      try {
-        // ending: true stores the answer, writes no next question and finishes
-        // the interview as ended early — the reply is already the ended interview.
-        const r = await api.answer(interview.id, { turnId: turn.id, audio: rec.blob, recordingMs: rec.ms, timedOut: false, hints: false, ending: true });
-        sent = r.interview;
-        this.event('answer_kept_on_end', { ms: Math.round(rec.ms) });
-        void this.sendNumbers(decoded, interview.id, turn.id);
-      } catch { /* the answer could not be saved; the interview still ends */ }
+      this.set({ phase: 'uploading', confirmingEnd: false, notice: this.state.typed ? 'Sending your answer, then ending…' : 'Sending your answer in progress, then ending…' });
+      if (this.state.typed) {
+        const text = this.typedText.trim();
+        try {
+          const r = await api.answerTyped(interview.id, { turnId: turn.id, text, timedOut: false, hints: false, ending: true });
+          sent = r.interview;
+          this.event('answer_kept_on_end', { chars: text.length });
+        } catch { /* the answer could not be saved; the interview still ends */ }
+      } else {
+        const rec = await this.recorder.stop();
+        const decoded = decodeRecording(rec.blob);
+        try {
+          // ending: true stores the answer, writes no next question and finishes
+          // the interview as ended early — the reply is already the ended interview.
+          const r = await api.answer(interview.id, { turnId: turn.id, audio: rec.blob, recordingMs: rec.ms, timedOut: false, hints: false, ending: true });
+          sent = r.interview;
+          this.event('answer_kept_on_end', { ms: Math.round(rec.ms) });
+          void this.sendNumbers(decoded, interview.id, turn.id);
+        } catch { /* the answer could not be saved; the interview still ends */ }
+      }
     } else {
       this.stopListening();
       this.recorder.cancel();

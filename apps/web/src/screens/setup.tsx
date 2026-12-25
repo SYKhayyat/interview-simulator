@@ -124,6 +124,7 @@ export function Setup() {
   const chosen = preset !== null && preset <= most ? length : 'custom';
   const questions = chosen === 'custom' ? Math.min(wanted, most) : preset!;
   const dev = me.account.dev;
+  const grader = !!me.account.grader;
   const planned = dev?.mainQuestions ?? questions;
   const style = STYLES.find((x) => x.id === styleId)!;
   const { mode, format } = style;
@@ -142,7 +143,7 @@ export function Setup() {
   const micOk = mic.kind === 'listening' && mic.heard;
   // A tested mic is offered, not required: permission is asked when the first answer records,
   // so a returning user does not have to retest on every visit (AUDIT-REFRESH U1).
-  const canStart = sup.record && !capped && !busy && !reading;
+  const canStart = (grader || sup.record) && !capped && !busy && !reading;
 
   /** Enter in Target role: if it is the dev password, open dev mode; otherwise nothing happens. */
   const tryDev = async () => {
@@ -188,7 +189,7 @@ export function Setup() {
 
   // Practice offers a warm-up line first, unless it is turned off; an interview or a one-way starts straight away, like a real one.
   const start = (questionsOverride?: number) => {
-    if (format === 'standard' && offersWarmUp(mode, aids.warmup)) setWarmup({ questions: questionsOverride });
+    if (format === 'standard' && !grader && offersWarmUp(mode, aids.warmup)) setWarmup({ questions: questionsOverride });
     else void startNow(questionsOverride);
   };
 
@@ -212,12 +213,12 @@ export function Setup() {
           ? <>Last time, your top fix was: <strong>“{lastFix}”</strong>. Try it this time — the report will ask whether it worked.</>
           : 'Everything is set for a good first run, so you can just press Start.'}
       </p>
-      {!sup.record && (
+      {!grader && !sup.record && (
         <div class="alert alert-error" role="alert">
           <p><strong>This browser can't record audio.</strong> Please use a current version of Chrome, Edge, Safari or Firefox.</p>
         </div>
       )}
-      {sup.record && !sup.speech && (
+      {!grader && sup.record && !sup.speech && (
         <div class="alert">This browser can't speak the questions aloud; they will be shown as text.</div>
       )}
 
@@ -350,7 +351,7 @@ export function Setup() {
           )}
         </div>
 
-        <div class="field">
+        {!grader && <div class="field">
           <span class="field-label">Microphone check <span class="muted" style={{ fontWeight: 400 }}>(recommended)</span></span>
           <div class={`mic-check ${micOk ? 'mic-ok' : ''}`}>
             {mic.kind === 'idle' && (
@@ -372,7 +373,7 @@ export function Setup() {
             )}
             {mic.kind === 'error' && <MicHelp problem={mic.problem} message={mic.message} onRetry={checkMic} />}
           </div>
-        </div>
+        </div>}
       </div>
 
       {error && <ErrorBox message={error} />}
@@ -391,7 +392,7 @@ export function Setup() {
               <span class="muted small">
                 {minutes(planned, format)}
                 {' · '}
-                {cap.exempt ? (dev ? 'Dev mode: no daily limit' : 'Team account: no daily limit') : (
+                {cap.exempt ? (dev ? 'Dev mode: no daily limit' : grader ? 'Grader account: no daily limit' : 'Team account: no daily limit') : (
                   <span class="quota" title={`${cap.remaining} of ${cap.limit} questions left today`}>
                     {cap.remaining} of {cap.limit} left today
                     <span class="quota-bar" aria-hidden="true"><span style={{ width: `${100 * (cap.limit - used) / Math.max(1, cap.limit)}%` }} /></span>

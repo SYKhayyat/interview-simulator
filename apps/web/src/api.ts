@@ -9,7 +9,7 @@ import type { DrillComparison } from '@isim/core/drill';
 import type { TeamRow } from '@isim/core/team';
 import type { EvalBoard, RerunKind } from '@isim/core/evals';
 import type { EvalReview, EvalRun, NewShare, ShareListing, ShareParts, SharedView } from '@isim/core';
-export { isAdmin, isStaff } from '@isim/core/access';
+export { isAdmin, isGrader, isStaff } from '@isim/core/access';
 export type { EvalBoard, EvalInterview, RerunKind } from '@isim/core/evals';
 export type { EvalReview, EvalRun };
 export { summarizeTeam, type TeamRow, type TeamSummary } from '@isim/core/team';
@@ -155,6 +155,16 @@ export const api = {
     if (!a.hints) f.set('hints', 'false');
     if (a.ending) f.set('ending', 'true');
     f.set('audio', a.audio, `answer.${a.audio.type.includes('mp4') ? 'mp4' : a.audio.type.includes('ogg') ? 'ogg' : 'webm'}`);
+    return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f, TIMEOUT_MS.upload);
+  },
+  /** A typed answer, for the AI Grader account only (the server refuses it from any other). */
+  answerTyped: (id: string, a: { turnId: string; text: string; timedOut: boolean; hints: boolean; ending?: boolean }) => {
+    const f = new FormData();
+    f.set('turnId', a.turnId);
+    f.set('text', a.text);
+    f.set('timedOut', String(a.timedOut));
+    if (!a.hints) f.set('hints', 'false');
+    if (a.ending) f.set('ending', 'true');
     return request<AnswerResult>('POST', `/api/interviews/${encodeURIComponent(id)}/answer`, f, TIMEOUT_MS.upload);
   },
   end: (id: string) => request<{ interview: Interview }>('POST', `/api/interviews/${encodeURIComponent(id)}/end`),

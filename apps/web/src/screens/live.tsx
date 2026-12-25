@@ -40,6 +40,11 @@ export function Live(props: { id: string }) {
   const [canSkip] = useAid('skip');
   const [canPause] = useAid('pause');
   const ctlRef = useRef<InterviewController | null>(null);
+  /** What the AI Grader account has typed for the current answer. */
+  const [typed, setTyped] = useState('');
+  const grader = !!me.account.grader;
+
+  useEffect(() => { setTyped(''); }, [state?.turn.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,8 +52,8 @@ export function Live(props: { id: string }) {
       if (cancelled) return;
       const oneWay = interview.format === 'one_way';
       const c = new InterviewController(interview, turn, answered, {
-        config: me.config, liveTranscript: !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
-        hints: aidOn('hints'), pauseWhenAway: mobile(),
+        config: me.config, liveTranscript: !grader && !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
+        hints: aidOn('hints'), pauseWhenAway: !grader && mobile(), typedAnswers: grader,
       });
       ctlRef.current = c;
       c.subscribe(setState);
@@ -146,17 +151,18 @@ export function Live(props: { id: string }) {
   const canCheckIn = practice && !oneWay && s.answered > 0 && !s.reply && (s.phase === 'listening' || s.phase === 'speaking');
   // Until the voice can be heard, nobody is speaking yet.
   const asking = s.phase === 'speaking' || s.repeating;
-  const recording = s.phase === 'listening' && !s.paused && !s.repeating && !s.micLost;
+  const recording = s.phase === 'listening' && !s.typed && !s.paused && !s.repeating && !s.micLost;
   // Sending a paused answer with next to nothing in it only comes back as "nothing heard".
   const nothingYet = s.paused && s.elapsedMs < 2000;
   // Whether ending now would keep the answer in progress (idea 5): the same test end() applies.
-  const keptOnEnd = s.phase === 'listening' && s.elapsedMs >= 1000;
+  const keptOnEnd = s.phase === 'listening' && (s.typed ? !!typed.trim() : s.elapsedMs >= 1000);
   const totalOnEnd = s.answered + (keptOnEnd ? 1 : 0);
   // Phones are never asked for a live transcript, so there is no box to explain there.
   const hasLiveBox = s.liveAvailable || s.liveFailed;
   const speaker = asking ? (s.voicePlaying ? 'Interviewer is speaking' : 'One moment…')
     : s.phase === 'thinking' ? 'Your thinking time'
-      : s.micLost ? 'Recording stopped' : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Recording. Ask your questions out loud' : 'Recording. Answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
+      : s.typed && s.phase === 'listening' ? (closing ? 'Type your questions' : 'Type your answer')
+        : s.micLost ? 'Recording stopped' : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Recording. Ask your questions out loud' : 'Recording. Answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
 
   if (needsResume) {
     return (
@@ -257,7 +263,16 @@ export function Live(props: { id: string }) {
         {recording && (!practice || oneWay || !hasLiveBox) && (
           <p class="muted small center-text">Recording. Short silences are fine. Press {closing ? 'Done asking' : 'Done answering'} when you finish.{closing && ' No questions? Just say so.'}</p>
         )}
-        {s.phase === 'listening' && practice && !oneWay && hasLiveBox && (!s.micLost || s.live) && (
+        {s.phase === 'listening' && s.typed && (
+          <div class="typed-answer">
+            <label class="field-label" for="typed-answer">{closing ? 'Your questions (typed)' : 'Your answer (typed)'}</label>
+            <textarea id="typed-answer" rows={6} value={typed} autoFocus
+              placeholder={closing ? 'Type the questions you want to ask…' : 'Type your answer here…'}
+              onInput={(e) => { const v = (e.target as HTMLTextAreaElement).value; setTyped(v); ctl.setTypedText(v); }} />
+            <p class="muted small">Typed answer: no microphone is used, and the report has no delivery measures for it.</p>
+          </div>
+        )}
+        {s.phase === 'listening' && practice && !oneWay && !s.typed && hasLiveBox && (!s.micLost || s.live) && (
           <div class="transcript-box">
             <div class="transcript-head">
               <span class="small muted">Live transcript {s.liveAvailable ? '(preview)' : ''}</span>
@@ -274,7 +289,7 @@ export function Live(props: { id: string }) {
         {s.paused && <div class="alert alert-warn" role="status">{s.pausedAway ? 'Paused, because you left this page.' : 'Paused.'} Nothing you say is being recorded. Press Resume answer before you go on.</div>}
 
         <div class="live-actions">
-          {s.phase === 'listening' && practice && (canPause || s.paused) && !oneWay && !s.micLost && (
+          {s.phase === 'listening' && practice && !s.typed && (canPause || s.paused) && !oneWay && !s.micLost && (
             <button class={`btn btn-lg ${s.paused ? 'btn-primary' : ''}`} onClick={() => (s.paused ? ctl.resume() : ctl.pause())}>{s.paused ? 'Resume answer' : 'Pause'}</button>
           )}
           {s.phase === 'listening' && !practice && (
@@ -282,7 +297,10 @@ export function Live(props: { id: string }) {
               {s.repeating ? 'Repeating…' : s.repeatUsed ? 'Already repeated' : 'Could you repeat that?'}
             </button>
           )}
-          {s.phase === 'listening' && (
+          {s.phase === 'listening' && s.typed && (
+            <button class="btn btn-primary btn-lg" disabled={!typed.trim()} onClick={() => { ctl.setTypedText(typed); void ctl.done(); }}>Send answer</button>
+          )}
+          {s.phase === 'listening' && !s.typed && (
             <span class="done-with-space">
               <button class={`btn btn-lg ${s.paused ? '' : 'btn-primary'}`} disabled={s.repeating || nothingYet} onClick={() => void ctl.done()}>{closing ? 'Done asking' : 'Done answering'}</button>
               {!s.paused && <span class="small muted" aria-hidden="true">or press Space</span>}

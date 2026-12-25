@@ -241,7 +241,7 @@ export function analyzerUser(packet: Packet, listens = false): string {
     '```',
     // The bars sit in a long system prompt; the one that applies is said again where it is used.
     ...(packet.level ? ['', `The level is ${packet.level}. Hold every "quality" to the ${packet.level} bar: ${QUALITY_BARS[packet.level]}`] : []),
-    ...(listens ? ['', `The recording of each answer is attached after this message, each labelled with its id (${ids.join(', ')}).`] : []),
+    ...(listens ? ['', `The recording of each answer with "audio": true is attached after this message, each labelled with its id (${ids.join(', ')}). Answers with no recording are typed: judge their content only and leave out delivery for them.`] : []),
     '',
     `Reply with exactly this shape:`,
     `{"verdict": "...", "sample": {"id": "A1", "answer": "..."}, "answers": [{"id": "A1", "note": "one sentence that sums up the answer", "good": "what worked", "improve": "the one change that helps most", "say": "how they could say it", "quote": "exact words from the transcript", "quality": 3, "expected_length": {"min_words": 150, "max_words": 450}, "star": {"situation": 2, "task": 2, "action": 2, "result": 1} or null, "rambling": false, "rambling_quote": null, "rambling_reason": null${delivery}}], "fixes": [{"id": "A1", "fix": "..."}, {"id": "A2", "fix": "..."}, {"id": "A1", "fix": "..."}]${skills}${lastTime}}`,

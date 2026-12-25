@@ -9,6 +9,7 @@ export default defineConfig({
       '/api': 'http://localhost:8787',
       '/auth': 'http://localhost:8787',
       '/share': 'http://localhost:8787',
+      '/grader': 'http://localhost:8787',
     },
   },
   build: { target: 'es2022', sourcemap: true },

@@ -72,6 +72,7 @@ export function AnswerCard(props: { interviewId: string; /** Where its recording
       {props.again && turn.kind !== 'closing' && <p class="answer-again-row"><AnswerAgain interviewId={props.interviewId} turnId={turn.id} small /></p>}
       {m && <Flags m={m} />}
       {fb?.star && <StarRow star={fb.star} label="Answer structure" />}
+      {!a.audioKey && <p class="small muted">Typed answer, no delivery measures.</p>}
       {a.timedOut && <p class="small muted">This answer reached the time limit and was sent automatically.</p>}
       {lost >= 1000 && <p class="small muted">About {Math.round(lost / 1000)} seconds of this recording were lost: the microphone sent no sound at all. Gaps in the transcript there are not yours, and they are not counted against you.</p>}
       {fb?.improve && <div class="tip tip-improve"><h3>What to change</h3><p>{fb.improve}</p></div>}
