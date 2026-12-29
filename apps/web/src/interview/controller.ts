@@ -93,6 +93,11 @@ export interface ControllerDeps {
   config: ClientConfig;
   /** Off on phones: mobile browsers give the mic to one consumer at a time. */
   liveTranscript: boolean;
+  /**
+   * How long the recording runs on after Done. People press it on their last
+   * word, and stopping on the click clipped the end of the answer.
+   */
+  doneTailMs?: number;
   /** This page picked up an interview someone else's page started (see oneWayAnchor). */
   resumed?: boolean;
   /** Practice mode writes each question on screen, unless this is false. */
@@ -491,10 +496,17 @@ export class InterviewController {
       await this.uploadTyped(text, timedOut, 0);
       return;
     }
+    // Nothing is being said into a paused or lost microphone.
+    const tail = timedOut || this.state.paused || this.state.micLost ? 0 : this.deps.doneTailMs ?? 0;
     // Leave 'listening' before the first await, so a second Done (or the timer) is a no-op.
     this.set({ phase: 'uploading', confirmingEnd: false, paused: false, pausedAway: false, micLost: false, oneWay: null,
       notice: timedOut ? `Time is up for this answer (${duration(this.answerLimitMs)}). Sending it now.` : null });
     this.stopListening();
+    if (tail) {
+      await new Promise((r) => setTimeout(r, tail));
+      // Ending or leaving the page cancels the recorder: there is nothing to stop.
+      if (this.ending || this.disposed) return;
+    }
     const rec = await this.recorder.stop();
     if (this.ending) return;
     if (!timedOut) this.event('answer_done', { ms: Math.round(rec.ms) });

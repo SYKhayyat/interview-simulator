@@ -141,8 +141,8 @@ export function Setup() {
   const skillRoom = planQuestionTypes(planned, kinds, 0, Array.from({ length: planned }, (_, n) => `${n}`)).mains.filter((m) => m.competency).length;
   const helps = PRACTICE_AIDS.filter((a) => a.id !== 'transcript' || !mobile());
   const micOk = mic.kind === 'listening' && mic.heard;
-  // A tested mic is offered, not required: permission is asked when the first answer records,
-  // so a returning user does not have to retest on every visit (AUDIT-REFRESH U1).
+  // The five-second test is offered, not required, so a returning user does not have to
+  // retest on every visit (AUDIT-REFRESH U1). Start itself checks that the mic opens.
   const canStart = (grader || sup.record) && !capped && !busy && !reading;
 
   /** Enter in Target role: if it is the dev password, open dev mode; otherwise nothing happens. */
@@ -187,8 +187,25 @@ export function Setup() {
   const firstName = me.account.name?.split(/\s+/)[0];
   const used = cap.exempt ? 0 : Math.max(0, cap.limit - cap.remaining);
 
-  // Practice offers a warm-up line first, unless it is turned off; an interview or a one-way starts straight away, like a real one.
-  const start = (questionsOverride?: number) => {
+  // No interview is created, and no question spent, behind a microphone that will not open
+  // (spec check 12). Practice then offers a warm-up line, unless it is turned off; an
+  // interview or a one-way starts straight away, like a real one.
+  const start = async (questionsOverride?: number) => {
+    if (!grader) {
+      setBusy(true);
+      try {
+        await microphone();
+      } catch (e) {
+        const err = e instanceof MicError ? e : new MicError('unknown', 'The microphone could not start.');
+        stopMeter.current?.();
+        setMic({ kind: 'error', problem: err.problem, message: err.message });
+        setError(`${err.message} Fix it, then press Start again.`);
+        setBusy(false);
+        return;
+      }
+      setError(null);
+      setBusy(false);
+    }
     if (format === 'standard' && !grader && offersWarmUp(mode, aids.warmup)) setWarmup({ questions: questionsOverride });
     else void startNow(questionsOverride);
   };

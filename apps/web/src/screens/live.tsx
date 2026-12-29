@@ -53,7 +53,7 @@ export function Live(props: { id: string }) {
       const oneWay = interview.format === 'one_way';
       const c = new InterviewController(interview, turn, answered, {
         config: me.config, liveTranscript: !grader && !mobile() && !oneWay, questionText: aidOn('question'), resumed: resume,
-        hints: aidOn('hints'), pauseWhenAway: !grader && mobile(), typedAnswers: grader,
+        hints: aidOn('hints'), pauseWhenAway: !grader && mobile(), typedAnswers: grader, doneTailMs: 600,
       });
       ctlRef.current = c;
       c.subscribe(setState);
@@ -161,8 +161,8 @@ export function Live(props: { id: string }) {
   const hasLiveBox = s.liveAvailable || s.liveFailed;
   const speaker = asking ? (s.voicePlaying ? 'Interviewer is speaking' : 'One moment…')
     : s.phase === 'thinking' ? 'Your thinking time'
-      : s.typed && s.phase === 'listening' ? (closing ? 'Type your questions' : 'Type your answer')
-        : s.micLost ? 'Recording stopped' : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Recording. Ask your questions out loud' : 'Recording. Answer out loud') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
+      : s.typed && s.phase === 'listening' ? (closing ? 'Your turn: type your questions' : 'Your turn: type your answer')
+        : s.micLost ? 'Recording stopped' : s.paused ? 'Paused' : s.phase === 'listening' ? (closing ? 'Your turn: ask your questions out loud. Recording' : 'Your turn: answer out loud. Recording') : s.phase === 'uploading' ? 'Interviewer is thinking' : '';
 
   if (needsResume) {
     return (

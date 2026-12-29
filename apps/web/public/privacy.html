@@ -5,14 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy policy – interview-simulator</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.55; color: #1d1d1f; }
-    h1 { font-size: 1.6rem; }
+    /* The app's header and colours (src/styles.css), inlined: this page runs no script. */
+    body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; margin: 0; line-height: 1.55; color: #0f172a; background: #f5f7fb; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: .65rem 1rem; background: #fff; border-bottom: 1px solid #e2e8f0; position: sticky; top: 0; }
+    .brand { display: flex; align-items: center; gap: .55rem; font: 650 1.05rem 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; color: #0f172a; text-decoration: none; }
+    .brand-mark { display: inline-flex; align-items: center; justify-content: center; gap: 2px; width: 30px; height: 26px; background: linear-gradient(135deg, #2563eb, #4f46e5); border-radius: 8px; }
+    .brand-mark i { display: block; width: 3px; background: #fff; border-radius: 2px; }
+    nav { display: flex; gap: .35rem; font-size: .95rem; }
+    nav a { color: #475569; text-decoration: none; padding: .4rem .75rem; border-radius: 999px; font-weight: 500; }
+    nav a:hover { background: #f1f5f9; color: #0f172a; }
+    main { max-width: 42rem; margin: 1.5rem auto; padding: 1.25rem 1.5rem; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; }
+    h1, h2 { font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; font-weight: 650; }
+    h1 { font-size: 1.6rem; margin-top: 0; }
     h2 { font-size: 1.15rem; margin-top: 1.8rem; }
     ul { padding-left: 1.2rem; }
     li { margin: 0.35rem 0; }
+    @media (max-width: 44rem) { main { margin: 0; border: 0; border-radius: 0; } }
   </style>
 </head>
 <body>
+  <header>
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true"><i style="height:7px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:5px"></i></span>
+      Interview Simulator
+    </a>
+    <nav aria-label="Main"><a href="/help">Help</a><a href="/">Back to the app</a></nav>
+  </header>
+  <main>
   <h1>Privacy policy</h1>
   <p>Last updated: 15 December 2026</p>
 
@@ -65,5 +84,6 @@
 
   <h2>Contact</h2>
   <p>Questions, corrections or a deletion request: the operator of interview.siachshai.online.</p>
+  </main>
 </body>
 </html>

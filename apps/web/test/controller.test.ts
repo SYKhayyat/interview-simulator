@@ -276,6 +276,21 @@ describe('InterviewController', () => {
     });
   });
 
+  it('keeps recording for a moment after Done, so the last word is not clipped', async () => {
+    const c = new InterviewController(interview, turn('t1'), 0, {
+      config: { serverTts: false, sttKeepsFillers: true, maxAnswerMs: 180_000, warnAtMs: 150_000 }, liveTranscript: false, doneTailMs: 600,
+    });
+    h.speak.mockResolvedValue({ ok: true });
+    await c.ask();
+    void c.done();
+    void c.done();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.recCalls).toEqual(['start']);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(h.recCalls).toEqual(['start', 'stop']);
+    c.dispose();
+  });
+
   // The sound wave is the interviewer's voice and nothing else. While the answer is being
   // recorded there is no voice, and no wave: waiting for someone to speak is not a sound.
   it('has the voice playing from the first sound of the question, not from when it is asked for', async () => {

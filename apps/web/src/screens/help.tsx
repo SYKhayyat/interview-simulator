@@ -49,7 +49,8 @@ export function Help() {
 
       <h2>Browsers</h2>
       <p>Works in current Chrome, Edge, Safari and Firefox on laptops and phones. The live transcript preview needs Chrome, Edge or Safari on a laptop; without it your answer is still recorded and transcribed.</p>
-      <p class="muted small">You get 10 questions a day, split over as many interviews as you like. Follow-ups don't count. If you end an interview early, only the questions you were asked count. While an interview is unfinished, its remaining questions are kept for it. An interview that fails because of our AI services doesn't count.</p>
+      <h2>Daily limit</h2>
+      <p>You get 10 questions a day, split over as many interviews as you like. Follow-ups don't count. If you end an interview early, only the questions you were asked count. While an interview is unfinished, its remaining questions are kept for it. An interview that fails because of our AI services doesn't count.</p>
     </div>
   );
 }
