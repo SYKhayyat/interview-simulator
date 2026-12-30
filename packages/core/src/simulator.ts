@@ -632,10 +632,8 @@ export class Simulator {
       const now = this.now();
       const kept = [...turns.slice(0, -1), answered];
       const left = planNext({ interview, turns: kept, mainQuestions: interview.questions }).ask;
-      // Only the follow-ups after the first were truly optional: ending straight
-      // after the last main answer cuts off the follow-up it would most likely get.
-      const followedUp = kept.some((t) => t.mainIndex === answered.mainIndex && t.kind === 'follow_up');
-      const status = left === 'end' || (left === 'follow_up_or_end' && followedUp) ? 'completed' : 'ended_early';
+      // Ending straight after the last main answer cuts off the follow-up it is owed.
+      const status = left === 'end' || left === 'follow_up_or_end' ? 'completed' : 'ended_early';
       await this.repo.finishInterview(interviewId, { status, endedAt: now, lastActivityAt: now });
       return { interview: (await this.repo.getInterview(interviewId))!, answered, next: null };
     }

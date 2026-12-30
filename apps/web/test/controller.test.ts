@@ -33,7 +33,7 @@ vi.mock('../src/lib/media.ts', () => ({
 }));
 
 import { silence } from '@isim/core';
-import { ApiError } from '../src/api.ts';
+import { api, ApiError } from '../src/api.ts';
 import { InterviewController } from '../src/interview/controller.ts';
 
 const interview = { id: 'i', mode: 'interview', status: 'in_progress' } as never;
@@ -87,6 +87,23 @@ describe('InterviewController', () => {
     await flush();
     expect(c.state.phase).toBe('finished');
     expect(h.numbers).toHaveBeenLastCalledWith('i', 't1', { pitch: 'pitch' });
+  });
+
+  it('keeps the answer being saved when the interview is ended while the interviewer thinks', async () => {
+    const end = vi.fn().mockResolvedValue({ interview: { id: 'i', status: 'ended_early' } });
+    (api as unknown as { end: unknown }).end = end;
+    let reply!: (r: unknown) => void;
+    h.answer.mockReturnValueOnce(new Promise((r) => { reply = r; }));
+    const c = make();
+    await c.ask();
+    void c.done();
+    await flush();
+    await c.end();
+    expect(end).not.toHaveBeenCalled();
+    reply({ interview, next: turn('t2') });
+    await flush();
+    expect(end).toHaveBeenCalledWith('i');
+    expect(c.state).toMatchObject({ phase: 'finished', answered: 1 });
   });
 
   it('reads out the closing reply before it finishes, and an early end stops it', async () => {

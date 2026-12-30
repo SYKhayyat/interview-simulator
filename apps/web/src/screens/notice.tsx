@@ -5,7 +5,7 @@ import { useSession } from '../session.ts';
 
 /** The recording notice (spec A4), shown once before Setup. */
 export function Notice() {
-  const { refresh, signOut } = useSession();
+  const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,7 +38,6 @@ export function Notice() {
       {error && <ErrorBox message={error} />}
       <div class="actions">
         <button class="btn btn-primary btn-lg" disabled={busy} onClick={accept}>{busy ? 'Saving…' : 'I accept, let’s start'}</button>
-        <button class="btn btn-quiet" onClick={() => void signOut()}>Sign out</button>
       </div>
     </div>
   );

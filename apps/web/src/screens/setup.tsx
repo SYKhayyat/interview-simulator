@@ -295,7 +295,7 @@ export function Setup() {
                   </div>
                 )}
               </div>
-              {format === 'standard' && <p class="muted small">A question also gets follow-ups when your answer leaves something to clear up, up to 3 of them, and they don't count.</p>}
+              {format === 'standard' && <p class="muted small">Each question gets 1 to 3 follow-ups, and they don't count.</p>}
             </>
           )}
         </fieldset>

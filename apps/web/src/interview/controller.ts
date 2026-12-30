@@ -135,6 +135,8 @@ export class InterviewController {
   private disposed = false;
   /** Set by end(): replies to an answer still in flight must not move the screen on. */
   private ending = false;
+  /** End was confirmed while an answer was on its way: end as soon as it is saved. */
+  private endRequested = false;
   /** The answer was running when the check-in opened, so the recorder is left running again on return. */
   private resumeAfterCheckIn = false;
   /** Which asking of a question is the current one. A check-in cancels the one under way: its voice must not open the mic. */
@@ -531,6 +533,7 @@ export class InterviewController {
       if (this.ending || this.disposed) return;
       if (e instanceof ApiError && e.code === 'conflict' && (await this.resync())) return;
       if (e instanceof ApiError && e.code === 'empty_transcript') {
+        if (this.endRequested) return this.end();
         this.set({ notice: `${e.message}` });
         await this.listen();
         return;
@@ -568,6 +571,10 @@ export class InterviewController {
       return;
     }
     this.set({ interview: r.interview, turn: r.next, answered: this.state.answered + 1, notice: null, hint: r.hint ?? null });
+    if (this.endRequested) {
+      sendNumbers();
+      return this.end();
+    }
     if (r.hint) this.event('hint_given', { why: r.hint.why, source: r.hint.source });
     const asked = this.ask();
     sendNumbers();
@@ -591,6 +598,7 @@ export class InterviewController {
       // Already answered (a retry after a lost reply, or another tab): pick up from the server's state.
       if (e instanceof ApiError && e.code === 'conflict' && (await this.resync())) return;
       if (e instanceof ApiError && e.code === 'empty_transcript') {
+        if (this.endRequested) return this.end();
         this.set({ notice: `${e.message}` });
         await this.listen();
         return;
@@ -618,6 +626,7 @@ export class InterviewController {
   /** "Send my answer again": resends the recording that failed to save. */
   retryAnswer(): void {
     if (this.state.phase !== 'failed') return;
+    this.endRequested = false;
     if (this.unsentText) {
       const { text, timedOut } = this.unsentText;
       this.set({ phase: 'uploading', error: null, notice: 'Sending your answer again…' });
@@ -724,6 +733,12 @@ export class InterviewController {
 
   /** End interview: the answer in progress is sent and kept first (idea 5), when there is one. */
   async end(): Promise<void> {
+    // Ending now would race the answer being saved and could leave it out of the report.
+    if (this.state.phase === 'uploading' && !this.ending && !this.endRequested) {
+      this.endRequested = true;
+      this.set({ confirmingEnd: false, notice: 'Ending as soon as your answer is saved…' });
+      return;
+    }
     this.ending = true;
     this.hush();
     const { interview, turn } = this.state;

@@ -169,9 +169,8 @@ describe('planNext with question types', () => {
     expect(planNext(ctx('interview', 3, lastMain)).ask).toBe('closing');
   });
 
-  it('lets the interviewer decide after every answer, from the first one, up to three', () => {
-    // No follow-up is owed: after the first answer the decision is already open.
-    expect(planNext(ctx('interview', 3, [lastMain[0]!])).ask).toBe('follow_up_or_closing');
+  it('owes one follow-up, then lets the interviewer decide, up to three', () => {
+    expect(planNext(ctx('interview', 3, [lastMain[0]!])).ask).toBe('follow_up');
     expect(planNext(ctx('interview', 3, lastMain.slice(0, 2))).ask).toBe('follow_up_or_closing');
     expect(planNext(ctx('interview', 3, lastMain.slice(0, 3))).ask).toBe('follow_up_or_closing');
     // The fourth is one too many.

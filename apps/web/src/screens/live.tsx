@@ -155,7 +155,7 @@ export function Live(props: { id: string }) {
   // Sending a paused answer with next to nothing in it only comes back as "nothing heard".
   const nothingYet = s.paused && s.elapsedMs < 2000;
   // Whether ending now would keep the answer in progress (idea 5): the same test end() applies.
-  const keptOnEnd = s.phase === 'listening' && (s.typed ? !!typed.trim() : s.elapsedMs >= 1000);
+  const keptOnEnd = s.phase === 'uploading' || (s.phase === 'listening' && (s.typed ? !!typed.trim() : s.elapsedMs >= 1000));
   const totalOnEnd = s.answered + (keptOnEnd ? 1 : 0);
   // Phones are never asked for a live transcript, so there is no box to explain there.
   const hasLiveBox = s.liveAvailable || s.liveFailed;
@@ -327,7 +327,7 @@ export function Live(props: { id: string }) {
               <button class="btn" onClick={() => ctl.cancelEnd()}>Keep going</button>
             </div>
           ) : (
-            <button class="btn-link" onClick={() => ctl.askEnd()} disabled={s.phase === 'uploading'}>End interview</button>
+            <button class="btn-link" onClick={() => ctl.askEnd()}>End interview</button>
           )}
         </div>
       )}

@@ -51,7 +51,7 @@ export const SCENARIOS: Scenario[] = [
     answer: OWN_STORY,
     followUps: ['I chose 30 seconds because prices change at most every few minutes, and the cache was keyed per cart, so a stampede would only ever hit one cart.'],
     candidate: 'A strong, well-prepared candidate. Answer exactly what was asked, fully and specifically, with a concrete number when one is asked for (make up a plausible one that fits the story), in two or three sentences.',
-    followUpsBetween: [0, 1],
+    followUpsBetween: [1, 1],
   },
   {
     name: 'vague-answer',

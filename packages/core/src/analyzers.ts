@@ -8,6 +8,12 @@ import { ANALYZER_PROMPT_VERSION, analyzerSystem, analyzerUser, parseJsonObject 
 import type { AnswerFeedback, Fix, Measures, Packet, Report, SkillResult, Star, Turn } from './types.ts';
 
 /** A real excerpt of the answer: its longest sentence, trimmed to ~15 words. */
+/** Where an answer stops: its last sentence's last words. Shown when an answer never reached a result. */
+export function closingQuote(transcript: string): string {
+  const last = transcript.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean).at(-1) ?? transcript.trim();
+  return last.split(/\s+/).slice(-15).join(' ');
+}
+
 export function representativeQuote(transcript: string): string {
   const sentences = transcript.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
   const best = sentences.sort((a, b) => b.length - a.length)[0] ?? transcript.trim();
@@ -242,7 +248,7 @@ export class HybridAnalyzer implements AnalyzerStrategy {
       const transcript = t.answer!.transcript;
       const rambQuote = a?.ramblingQuote && quoteAppearsIn(a.ramblingQuote, transcript) ? a.ramblingQuote : null;
       const m = measureTurn(t, {
-        flagged: !!a?.rambling, quote: rambQuote ?? (a?.rambling ? representativeQuote(transcript) : null), reason: a?.ramblingReason ?? null,
+        flagged: !!a?.rambling, quote: rambQuote ?? (a?.rambling ? closingQuote(transcript) : null), reason: a?.ramblingReason ?? null,
       }, a?.expectedLength);
       if (a?.quality) quality[t.id] = a.quality;
       const quote = a && quoteAppearsIn(a.quote, transcript) ? a.quote : representativeQuote(transcript);

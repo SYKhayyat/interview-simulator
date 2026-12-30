@@ -81,7 +81,7 @@ The cap resets "per calendar day" and the UI must show "when it resets", but no 
 ### 2.2 What "length" means once follow-ups exist (S3 + I3)
 Short means "3 questions", and every answer gets "1 or 2 follow-ups". So a Short interview has 6–9 answers and can run 27 minutes at the spec's 3 minutes per answer. "When the questions run out" (I7) doesn't say whether follow-ups count.
 
-**What we do:** length counts main questions. Follow-ups are extra and are capped at 1–2 per question as the spec says. The setup card shows the realistic time range.
+**What we do:** length counts main questions. Follow-ups are extra and number at least 1 per question and at most 3. That is one more than the spec's 2, on purpose: a third is sometimes what it takes to get to the result. The setup card shows the realistic time range.
 
 ### 2.3 Does "each answer" include answers to follow-ups? (F2, F3, F4)
 The report needs a note and four measures "for each answer". The spec never says whether a follow-up answer is its own "answer".
@@ -150,7 +150,7 @@ The spec's evaluation half assumes a product in use: its sample numbers (42 star
 ### 3.1 "Rambling" is defined circularly
 The "Flagged when" column says "The analyzer judges so." The other three measures are numbers with thresholds. This one is an opinion, and the definition is just "when the AI says so". It can't be tested, and it can't be compared between two analyzer runs (D2).
 
-**What we do:** the analyzer must return a yes/no **and** a quote showing the repetition or the missing result. The quote is checked against the transcript, and a flag without a real quote is dropped.
+**What we do:** the analyzer must return a yes/no **and** a quote and a one-sentence reason. For a repeat the quote is the repeated words. A missing result cannot be quoted, so the quote is where the answer stops and the reason says what never came. The quote is checked against the transcript; if it is not there, the app quotes the answer's closing words itself.
 
 ### 3.2 "like (as filler)" and "kind of / sort of" can't be counted mechanically
 Telling filler "like" from verb "like" ("I'd like to"), and filler "kind of" from "what kind of database", takes context. A word count gets these wrong, and an LLM count isn't reproducible.

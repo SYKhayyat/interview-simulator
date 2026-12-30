@@ -29,9 +29,8 @@ describe('the level in the report packet', () => {
 describe('what the interviewer is told about follow-ups', () => {
   const system = interviewerSystem(level('mid'), 3);
 
-  it('says the number is not fixed, leans towards one, and caps it at three', () => {
-    expect(system).toContain('Most main questions get at least one follow-up');
-    expect(system).toContain('none only when its answer was complete and specific');
+  it('says one is owed, more are optional, and caps it at three', () => {
+    expect(system).toContain('Every main question gets at least one follow-up');
     expect(system).toContain('Never more than three');
   });
 
@@ -47,19 +46,18 @@ describe('what the interviewer is told about follow-ups', () => {
   });
 
   it('offers no follow-up without a decision behind it', () => {
-    // 'follow_up' was the ask that always wanted one; it is gone.
     const user = interviewerUser('follow_up_or_next', [], 2, 3);
     expect(user).toContain('Follow-ups are not a fixed number');
     expect(user).toContain('"decision": "follow_up"');
     expect(user).toContain('"decision": "next"');
   });
 
-  it('leans towards a first follow-up, and not towards a second', () => {
-    const t = (kind: 'question' | 'follow_up') => ({ id: kind, interviewId: 'i', index: 0, kind, mainIndex: 0, prompt: 'q', askedAt: '', answer: null });
-    expect(system).toContain('Most main questions get at least one follow-up');
-    expect(interviewerUser('follow_up_or_next', [t('question')], 2, 3)).toContain('Lean towards asking one');
-    expect(interviewerUser('follow_up_or_end', [t('question')], 2, 2)).toContain('Lean towards asking one');
-    expect(interviewerUser('follow_up_or_next', [t('question'), t('follow_up')], 2, 3)).not.toContain('Lean towards asking one');
+  it('always asks the first follow-up, and not a second', () => {
+    expect(system).toContain('Every main question gets at least one follow-up');
+    const user = interviewerUser('follow_up', [], 2, 3);
+    expect(user).toContain('every main question gets at least one');
+    expect(user).toContain('Reply as {"follow_up"');
+    expect(user).not.toContain('"decision"');
   });
 
   it('asks the same of the last main question, before it closes or ends', () => {

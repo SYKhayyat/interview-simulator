@@ -61,7 +61,7 @@ export function MeasureTiles(props: { m: Measures; keepsFillers: boolean; onSeek
         value={m.answerLengthMs != null ? duration(m.answerLengthMs) : m.wordCount != null ? `${m.wordCount} words` : '—'}
         sub={m.answerLengthMs == null ? 'Typed answer' : lengthNote(m)} />
       <Tile label="Rambling" flagged={m.rambling.flagged} value={m.rambling.flagged ? 'Yes' : 'No'}
-        sub={m.rambling.flagged ? (m.rambling.quote ? `“${m.rambling.quote}”` : m.rambling.reason ?? '') : 'Reached a result'} />
+        sub={m.rambling.flagged ? [m.rambling.quote && `“${m.rambling.quote}”`, m.rambling.reason].filter(Boolean).join(' ') : 'Reached a result'} />
       {m.timeToStartMs != null && <Tile label="Time to start" flagged={m.flags.slowStart} value={seconds(m.timeToStartMs)}
         sub={m.flags.slowStart ? 'Over 10 s, a short pause is fine' : 'From the question to your first word'} />}
       {m.wordsPerMinute != null && (

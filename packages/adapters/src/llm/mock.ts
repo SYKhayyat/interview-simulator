@@ -37,6 +37,7 @@ export class MockLlm implements LlmStrategy {
     if (prompt.includes('Close the interview')) return { question: 'Before we finish, what would you like to ask me about the role or the team?' };
     // Every answer is followed by a decision, not by a fixed follow-up. This mock
     // asks one per main question, so both branches run with no model at all.
+    if (prompt.includes('Reply as {"follow_up"')) return { follow_up: 'What was your own part in that, specifically, and how did it turn out?' };
     if (prompt.includes('"decision": "follow_up"')) {
       const mains = (prompt.match(/Interviewer \(main question /g) ?? []).length;
       const followUps = (prompt.match(/Interviewer \(follow-up\)/g) ?? []).length;

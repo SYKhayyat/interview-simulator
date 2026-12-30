@@ -22,7 +22,7 @@ describe('the one-way format', () => {
 
   it('still offers the follow-ups in the standard format', () => {
     const ctx = { interview: interview('standard', 2), turns: [answered(0, 'question')], mainQuestions: 2 };
-    expect(planNext(ctx)).toMatchObject({ ask: 'follow_up_or_next', nextMain: 1 });
+    expect(planNext(ctx)).toMatchObject({ ask: 'follow_up', nextMain: 1 });
   });
 
   it('tells the report about the format', () => {

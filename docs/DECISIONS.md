@@ -226,6 +226,14 @@ The limit is enforced in the browser; the server enforces the upload size.
   towards asking one (`FIRST_FOLLOW_UP`), since most answers leave something.
   Ending on the last main answer before it has had any follow-up counts as
   ended early, not completed. The interviewer prompt is `interviewer-v6`.
+- **One follow-up is owed again** (decided 2026-12-29, replaces the entry above
+  where they differ). The spec (I3) asks for follow-ups on every answer to a
+  main question, so each main question now gets at least one; the interviewer
+  still decides on a second and third (`MAX_FOLLOW_UPS`, one more than the
+  spec's 2, on purpose). The one-way format still has none. Ending on the last
+  main answer before its follow-up counts as ended early. The interviewer prompt
+  is `interviewer-v7`. A rambling answer that never reached a result is quoted
+  where it stops (`analyzer-v17`). Evals were not rerun.
 - **Role level** (decided 2026-12-17). Setup asks how senior the role is (intern,
   entry, mid, senior, lead, or not sure), stored as `interviews.role_level`
   (migration `0012`), and it decides both the questions and the grading:

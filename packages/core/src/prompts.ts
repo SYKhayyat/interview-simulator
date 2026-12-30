@@ -3,8 +3,8 @@
 import { isThemedType, turnType, type PlannedQuestion, type QuestionPlan } from './question-plan.ts';
 import { QUESTION_THEMES, type Interview, type Packet, ROLE_LEVELS, type RoleLevel, type Turn } from './types.ts';
 
-export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v6';
-export const ANALYZER_PROMPT_VERSION = 'analyzer-v16';
+export const INTERVIEWER_PROMPT_VERSION = 'interviewer-v7';
+export const ANALYZER_PROMPT_VERSION = 'analyzer-v17';
 export const VOCABULARY_PROMPT_VERSION = 'vocabulary-v1';
 export const EXTRACTION_PROMPT_VERSION = 'extraction-v1';
 
@@ -35,7 +35,7 @@ export function interviewerSystem(i: Pick<Interview, 'targetRole' | 'level'>, ma
     'You are a balanced, businesslike interviewer running a spoken mock interview.',
     role,
     depth,
-    `The interview has ${mainQuestions} main questions. Most main questions get at least one follow-up: real answers nearly always leave something to clear up. A second or third comes only when something is still worth asking, and a question gets none only when its answer was complete and specific. Never more than three.`,
+    `The interview has ${mainQuestions} main questions. Every main question gets at least one follow-up. A second or third comes only when something is still worth asking. Never more than three.`,
     'Main questions come in types, each with its own job: opener (who they are), motivation (why this role or field), behavioral (a real past situation), situational (a hypothetical scenario: "Imagine you are…"), and closing (their turn to ask you). Only behavioral and situational questions have a theme from this list: ' + QUESTION_THEMES.join(', ') + '. The type of each question is decided for you: write the question it asks for, never another type.',
     'Rules:',
     '- For a behavioral question, ask about a real past situation (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). For the other types, do not demand a past story: an opener or a motivation question is about them and their reasons, a situational one is about what they would do.',
@@ -62,7 +62,7 @@ export function gist(text: string): string {
   const t = text.trim().replace(/\s+/g, ' ');
   const m = /^.*?[.!?](?=\s|$)/.exec(t);
   const first = m ? m[0] : t;
-  return first.length > GIST_CHARS ? `${first.slice(0, GIST_CHARS).trimEnd()}…` : first.length < t.length ? `${first} …` : first;
+  return first.length > GIST_CHARS ? `${first.slice(0, GIST_CHARS).trimEnd()}…` : first.length < t.length ? ` …` : first;
 }
 
 /**
@@ -83,17 +83,13 @@ export function transcriptForPrompt(turns: Turn[]): string {
     .join('\n\n');
 }
 
-export type InterviewerAsk = 'first_question' | 'follow_up_or_next' | 'follow_up_or_end' | 'follow_up_or_closing' | 'next_question' | 'closing';
+export type InterviewerAsk = 'first_question' | 'follow_up' | 'follow_up_or_next' | 'follow_up_or_end' | 'follow_up_or_closing' | 'next_question' | 'closing';
 
 /**
- * What every follow-up decision looks at. A follow-up is never owed: it is
- * asked for a gap worth closing or something that does not add up, and skipped
- * when the answer covered the question. The first decision on a question leans
- * towards one (FIRST_FOLLOW_UP). The cap of three lives in planNext.
+ * What a second or third follow-up takes. The first is always asked (spec I3,
+ * planNext); after it, one is asked only for a gap worth closing or something
+ * that does not add up. The cap of three lives in planNext.
  */
-/** Added to the first decision on a main question: lean towards one follow-up. */
-const FIRST_FOLLOW_UP = 'No follow-up has been asked on this question yet. Lean towards asking one: most answers leave something worth a follow-up, so move on now only when this answer was complete and specific, or they could not or would not answer.';
-
 const FOLLOW_DECISION = 'Decide whether to ask a follow-up about the last answer. First check that it answered the question you asked: if it told a story about something else (you asked about pushing back on someone and heard about fixing a bug), the follow-up says so in a few words and asks for an example that fits the question; do not dig into the story they told instead. Otherwise ask one only for something real: a gap worth closing (their own action rather than the team\'s, the result and a number for it, what they learned, what happened next), or a detail that does not add up (numbers or dates that contradict each other or something said earlier, a timeline that cannot be true, a name or word that looks misheard). Follow-ups are not a fixed number: if the answer covered the question, ask none. If they could not recall a detail, you may ask once for it another way (how they knew it worked, what changed for users) or for the part of your question they skipped; if they still cannot say, would not answer, or are not taking it seriously, move on. If you do ask one, you may open with one short remark about what you noticed, then ask the question.';
 
 /** How to write one main question, by type. '' when the plan has no entry. */
@@ -133,18 +129,18 @@ function followLine(turns: Turn[]): string {
 
 export function interviewerUser(ask: InterviewerAsk, turns: Turn[], nextMainNumber: number, mainQuestions: number, plan: QuestionPlan = { mains: [], closing: false }): string {
   const history = `Interview so far:\n${transcriptForPrompt(turns)}\n\n`;
-  // The first decision on a main question leans towards asking: most answers leave something.
-  const first = turns[turns.length - 1]?.kind === 'question' ? ` ${FIRST_FOLLOW_UP}` : '';
   const main = plan.mains[nextMainNumber - 1];
   switch (ask) {
     case 'first_question':
       return `Open the interview: greet the candidate in one short sentence, then ask main question 1 of ${mainQuestions}.\n${typeLine(plan.mains[0])}\nReply as ${replyShape(plan.mains[0])}`;
+    case 'follow_up':
+      return `${history}Ask one follow-up about the last answer; every main question gets at least one. First check that it answered the question you asked: if it told a story about something else, say so in a few words and ask for an example that fits. Otherwise refer to something specific they said, and ask for what is missing (their own action, the result and a number for it, what they learned, what happened next) or about what does not add up. If they could not or would not answer, ask for it another, easier way.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"follow_up": "..."}`;
     case 'follow_up_or_next':
-      return `${history}${FOLLOW_DECISION}${first} Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.${followLine(turns) ? ` ${followLine(turns)}` : ''}\n${main ? `${typeLine(main)}\n` : ''}Reply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."${isThemedType(main?.type) ? ', "theme": "..."' : ''}}`;
+      return `${history}${FOLLOW_DECISION} Otherwise move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.${followLine(turns) ? ` ${followLine(turns)}` : ''}\n${main ? `${typeLine(main)}\n` : ''}Reply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "next", "question": "..."${isThemedType(main?.type) ? ', "theme": "..."' : ''}}`;
     case 'follow_up_or_end':
-      return `${history}This was the last main question. ${FOLLOW_DECISION}${first} Otherwise reply that the interview is over.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
+      return `${history}This was the last main question. ${FOLLOW_DECISION} Otherwise reply that the interview is over.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "end"}`;
     case 'follow_up_or_closing':
-      return `${history}This was the last main question. ${FOLLOW_DECISION}${first} Otherwise close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "closing", "question": "..."}`;
+      return `${history}This was the last main question. ${FOLLOW_DECISION} Otherwise close the interview: thank the candidate in one short sentence, then ask what they would like to ask you about the role, the team or the interview.${followLine(turns) ? ` ${followLine(turns)}` : ''}\nReply as {"decision": "follow_up", "follow_up": "..."} or {"decision": "closing", "question": "..."}`;
     case 'next_question':
       return `${history}Move on to main question ${nextMainNumber} of ${mainQuestions}, opening with a brief neutral transition.\n${typeLine(main)}\nReply as ${replyShape(main)}`;
     case 'closing':
@@ -191,7 +187,7 @@ export function analyzerSystem(listens = false, skills = false, partial = false,
     '  - The answer can move that range: a story that really has several steps, people or setbacks worth telling can run longer, and a point that is fully made in a few sentences can be shorter. Only substance counts. Repetition, detours and retelling what was already said never earn more words, and leaving out what the question asked for never justifies being short.',
     '  - However rich the answer, the range stays within reason for the question: an interviewer would not want a thousand words on "How did you handle that?", or much over 600 on any question.',
     '  - "min_words" is the count below which the answer is too thin, and "max_words" the count above which an interviewer would want them to wrap up. Use null when that side cannot be a problem for this question. Do not criticise length that falls within the range.',
-    '- "rambling" is true only if the answer repeats a point or never reaches a result; then rambling_quote is the words where it happens.',
+    '- "rambling" is true only if the answer repeats a point or never reaches a result; then rambling_quote is the repeated words, or, for a missing result, the last words of the answer (where it stops), and rambling_reason says in one sentence what was repeated or what never came.',
     '- "note" is one sentence that sums up the answer.',
     '- "good" is one or two sentences on what really worked, pointing at something they said or did. null if nothing did.',
     '- "improve" is one or two sentences with the single change that would help this answer most, as something to do next time. null only if the answer needs no change.',
