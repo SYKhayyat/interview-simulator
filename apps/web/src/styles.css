@@ -122,7 +122,8 @@ textarea { resize: vertical; margin-top: .75rem; }
   padding: 1rem 1.1rem; cursor: pointer; background: #fff; transition: border-color .15s, box-shadow .15s, background .15s;
 }
 .choice:hover { border-color: #93c5fd; }
-.choice input { position: absolute; opacity: 0; pointer-events: none; }
+/* Invisible but covering the card, so a click aimed at the input itself lands. */
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .choice-on { border-color: var(--blue); background: var(--blue-xl); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
 .choice-on::after {
   content: '✓'; position: absolute; top: .7rem; right: .8rem; width: 22px; height: 22px; border-radius: 50%;

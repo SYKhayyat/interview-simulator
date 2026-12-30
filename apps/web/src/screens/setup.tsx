@@ -184,7 +184,8 @@ export function Setup() {
     }
   };
 
-  const firstName = me.account.name?.split(/\s+/)[0];
+  // The grader account's name is a label ("AI Grader"), not a person's.
+  const firstName = grader ? undefined : me.account.name?.split(/\s+/)[0];
   const used = cap.exempt ? 0 : Math.max(0, cap.limit - cap.remaining);
 
   // No interview is created, and no question spent, behind a microphone that will not open
@@ -227,7 +228,7 @@ export function Setup() {
       {/* Returning users start with last time's top fix in mind (idea 1). */}
       <p class="lead">
         {lastFix
-          ? <>Last time, your top fix was: <strong>“{lastFix}”</strong>. Try it this time — the report will ask whether it worked.</>
+          ? <>Last time, your top fix was: <strong>“{lastFix.replace(/[.!?]+$/, '')}”</strong>. Try it this time — the report will ask whether it worked.</>
           : 'Everything is set for a good first run, so you can just press Start.'}
       </p>
       {!grader && !sup.record && (
@@ -316,7 +317,7 @@ export function Setup() {
                         const noRoom = !on && kindsFull;
                         return (
                           <label key={k.id} class={`kind ${on ? 'kind-on' : ''}`}>
-                            <input type="checkbox" checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
+                            <input type="checkbox" aria-label={`${k.title}: ${k.about}`} checked={on} disabled={k.id === 'behavioral' || noRoom} onChange={() => toggleKind(k.id)} />
                             <span><strong>{k.title}</strong><span class="muted small">{k.about}</span></span>
                           </label>
                         );
@@ -341,7 +342,7 @@ export function Setup() {
                         const on = !left.includes(name);
                         return (
                           <label key={name} class={`kind ${on ? 'kind-on' : ''}`}>
-                            <input type="checkbox" checked={on} onChange={() => setLeft(on ? [...left, name] : left.filter((x) => x !== name))} />
+                            <input type="checkbox" aria-label={name} checked={on} onChange={() => setLeft(on ? [...left, name] : left.filter((x) => x !== name))} />
                             <span><strong>{name}</strong></span>
                           </label>
                         );
@@ -358,7 +359,7 @@ export function Setup() {
               <div class="option-body aids">
                 {helps.map((a) => (
                   <label key={a.id} class="aid">
-                    <input type="checkbox" checked={aids[a.id]}
+                    <input type="checkbox" aria-label={a.label} checked={aids[a.id]}
                       onChange={(e) => { const on = e.currentTarget.checked; setAids({ ...aids, [a.id]: on }); setAid(a.id, on); }} />
                     <span>{a.label}</span>
                   </label>

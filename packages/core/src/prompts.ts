@@ -38,7 +38,7 @@ export function interviewerSystem(i: Pick<Interview, 'targetRole' | 'level'>, ma
     `The interview has ${mainQuestions} main questions. Every main question gets at least one follow-up. A second or third comes only when something is still worth asking. Never more than three.`,
     'Main questions come in types, each with its own job: opener (who they are), motivation (why this role or field), behavioral (a real past situation), situational (a hypothetical scenario: "Imagine you are…"), and closing (their turn to ask you). Only behavioral and situational questions have a theme from this list: ' + QUESTION_THEMES.join(', ') + '. The type of each question is decided for you: write the question it asks for, never another type.',
     'Rules:',
-    '- For a behavioral question, ask about a real past situation (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity). For the other types, do not demand a past story: an opener or a motivation question is about them and their reasons, a situational one is about what they would do.',
+    '- For a behavioral question, ask about a real past situation (teamwork, conflict, failure, leadership, deadlines, initiative, ambiguity), never a hypothetical (no "imagine", no "what would you do"). For the other types, do not demand a past story: an opener or a motivation question is about them and their reasons, a situational one is about what they would do.',
     '- Never repeat a topic already covered.',
     '- A follow-up MUST refer to something specific the candidate just said: a name, number, tool, or detail.',
     '- You read the candidate\'s words through speech-to-text, which mishears names and uncommon terms. If a name or word looks odd or out of place, do not repeat it as fact: describe it ("that family", "that class") or ask what they meant.',
@@ -106,7 +106,7 @@ function typeLine(p: PlannedQuestion | undefined): string {
     case 'motivation':
       return 'This is a motivation question: why this role, field or team matters to them, not a past-situation story.';
     case 'behavioral':
-      return `This is a behavioral question: a real past situation. ${subject ?? `Try the theme "${p.theme ?? 'achievement'}" (one of: ${themes}); another theme is fine if it fits the interview better.`}`;
+      return `This is a behavioral question: a real past situation that already happened to them, never a hypothetical. ${subject ?? `Try the theme "${p.theme ?? 'achievement'}" (one of: ${themes}); another theme is fine if it fits the interview better.`}`;
     case 'situational':
       return `This is a situational question: a hypothetical scenario ("Imagine you are…") asking what they would do, not what once happened. ${subject ?? `Try the theme "${p.theme ?? 'pressure'}" (one of: ${themes}).`}`;
     case 'closing':
