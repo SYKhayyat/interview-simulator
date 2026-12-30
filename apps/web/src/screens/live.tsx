@@ -156,7 +156,8 @@ export function Live(props: { id: string }) {
   const nothingYet = s.paused && s.elapsedMs < 2000;
   // Whether ending now would keep the answer in progress (idea 5): the same test end() applies.
   const keptOnEnd = s.phase === 'uploading' || (s.phase === 'listening' && (s.typed ? !!typed.trim() : s.elapsedMs >= 1000));
-  const totalOnEnd = s.answered + (keptOnEnd ? 1 : 0);
+  // Questions asked on the closing turn are not one of "your answers".
+  const totalOnEnd = s.answered + (keptOnEnd && !closing ? 1 : 0);
   // Phones are never asked for a live transcript, so there is no box to explain there.
   const hasLiveBox = s.liveAvailable || s.liveFailed;
   const speaker = asking ? (s.voicePlaying ? 'Interviewer is speaking' : 'One moment…')

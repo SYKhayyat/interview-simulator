@@ -252,6 +252,20 @@ const EVENT_TYPES = new Set([
   'checkpoint_opened', 'checkpoint_closed', 'checkpoint_failed', 'checkpoint_goal', 'hint_given',
 ]);
 
+/**
+ * Completed once nothing owed is left: the candidate reached their turn to ask,
+ * or the last main question and its first follow-up are answered. More
+ * follow-ups and the closing turn are extras. Anything sooner ended early.
+ */
+function endStatus(interview: Interview, turns: Turn[]): 'completed' | 'ended_early' {
+  if (turns[turns.length - 1]?.kind === 'closing') return 'completed';
+  const answered = turns.filter((t) => t.answer);
+  const last = answered[answered.length - 1];
+  if (!last || last.mainIndex < interview.questions - 1) return 'ended_early';
+  const left = planNext({ interview, turns: answered, mainQuestions: interview.questions }).ask;
+  return left === 'follow_up' ? 'ended_early' : 'completed';
+}
+
 export class Simulator {
   readonly config: SimulatorConfig;
   private readonly repo: Repository;
@@ -625,15 +639,11 @@ export class Simulator {
     }
     await this.repo.touchInterview(interviewId, this.now());
     // Ending with this answer kept (idea 5): no next question is written —
-    // that would be a paid call nobody is waiting for. When the last main
-    // question has had a follow-up and only more optional ones were left, the
-    // interview ran its course and completes; otherwise it ended early. Either way it is ready for its report.
+    // that would be a paid call nobody is waiting for. Either status is ready for its report.
     if (input.ending) {
       const now = this.now();
       const kept = [...turns.slice(0, -1), answered];
-      const left = planNext({ interview, turns: kept, mainQuestions: interview.questions }).ask;
-      // Ending straight after the last main answer cuts off the follow-up it is owed.
-      const status = left === 'end' || left === 'follow_up_or_end' ? 'completed' : 'ended_early';
+      const status = endStatus(interview, kept);
       await this.repo.finishInterview(interviewId, { status, endedAt: now, lastActivityAt: now });
       return { interview: (await this.repo.getInterview(interviewId))!, answered, next: null };
     }
@@ -713,12 +723,13 @@ export class Simulator {
     });
   }
 
-  /** End by the user. Ended before the plan ran out → "ended early". */
+  /** End by the user. Its status follows what was answered (`endStatus`). */
   async end(account: Account, interviewId: string): Promise<Interview> {
     const interview = await this.ownInterview(account, interviewId);
     if (interview.status !== 'in_progress') return this.settle(interview);
     const now = this.now();
-    await this.repo.finishInterview(interviewId, { status: 'ended_early', endedAt: now, lastActivityAt: now });
+    const status = endStatus(interview, await this.repo.listTurns(interviewId));
+    await this.repo.finishInterview(interviewId, { status, endedAt: now, lastActivityAt: now });
     // Whoever won (this call, or an interviewer that just completed it) is what the row says.
     return this.settle((await this.repo.getInterview(interviewId))!);
   }

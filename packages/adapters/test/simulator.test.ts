@@ -375,6 +375,17 @@ describe('Simulator end to end (sqlite + mocks)', () => {
     expect(last.answered.reply ?? null).toBeNull();
   });
 
+  it('ending at the candidate\'s turn to ask, with nothing said there, completes', async () => {
+    const { sim } = setup();
+    const a = await user(sim);
+    let { interview, turn } = await sim.start(a, { length: 'short' });
+    for (let n = 0; n < 30 && turn.kind !== 'closing'; n++) {
+      turn = (await sim.answer(a, interview.id, { turnId: turn.id, text: ANSWER, recordingMs: 60_000 })).next!;
+    }
+    expect(turn.kind).toBe('closing');
+    expect((await sim.end(a, interview.id)).status).toBe('completed');
+  });
+
   it('ending on the last main answer, before its follow-up, ends early; after one, completes', async () => {
     const { sim } = setup();
     const a = await user(sim);

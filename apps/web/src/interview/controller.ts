@@ -760,7 +760,7 @@ export class InterviewController {
         const decoded = decodeRecording(rec.blob);
         try {
           // ending: true stores the answer, writes no next question and finishes
-          // the interview as ended early — the reply is already the ended interview.
+          // the interview — the reply is already the ended interview.
           const r = await api.answer(interview.id, { turnId: turn.id, audio: rec.blob, recordingMs: rec.ms, timedOut: false, hints: false, ending: true });
           sent = r.interview;
           this.event('answer_kept_on_end', { ms: Math.round(rec.ms) });

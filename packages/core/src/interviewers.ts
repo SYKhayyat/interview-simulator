@@ -1,4 +1,4 @@
-import { normalizeTheme, planInterview, type QuestionPlan } from './question-plan.ts';
+import { normalizeTheme, planInterview, type QuestionPlan, nextTurnPlan } from './question-plan.ts';
 import type { InterviewContext, InterviewerStrategy, LlmStrategy, NextTurn } from './ports.ts';
 import {
   INTERVIEWER_PROMPT_VERSION, closingReplyUser, interviewerSystem, interviewerUser, parseJsonObject, type InterviewerAsk,
@@ -64,6 +64,21 @@ function capReply(text: string): string {
 }
 
 /** Interviewer whose wording comes from any LLM strategy. */
+const SCENARIO = /\b(imagine|suppose|hypothetically|picture this|let'?s say)\b/i;
+const WOULD = /\b(what would you do|how would you (handle|approach|respond|deal|react|tackle|go about)|if you (were|had to))\b/i;
+/** "What would you do differently?" looks back at a real story, so it is not a hypothetical. */
+const LOOKING_BACK = /\b(differently|next time|again|looking back|in hindsight)\b/i;
+
+export const isHypothetical = (text: string): boolean => SCENARIO.test(text) || (WOULD.test(text) && !LOOKING_BACK.test(text));
+
+const STOCK_FOLLOW_UP = 'What did you personally do there, and how did it turn out?';
+
+/** Whether the drafted turn is a made-up scenario where the plan did not ask for one. */
+function offType(ctx: InterviewContext, turn: NextTurn): boolean {
+  if (turn.kind !== 'question' && turn.kind !== 'follow_up') return false;
+  return nextTurnPlan(ctx.interview, ctx.turns, turn.kind).type !== 'situational' && isHypothetical(turn.text);
+}
+
 export class LlmInterviewer implements InterviewerStrategy {
   readonly id: string;
   readonly promptVersion = INTERVIEWER_PROMPT_VERSION;
@@ -71,12 +86,27 @@ export class LlmInterviewer implements InterviewerStrategy {
     this.id = `llm:${llm.provider}/${llm.model}`;
   }
 
+  /**
+   * "No hypotheticals" in the prompt is only a request, so the wording is
+   * checked: a made-up scenario outside a situational question is asked for
+   * once more, then replaced by a stock line.
+   */
   async next(ctx: InterviewContext): Promise<NextTurn> {
+    const first = await this.write(ctx, '');
+    if (!offType(ctx, first)) return first;
+    const second = await this.write(ctx, '\nYour last draft asked about a made-up situation. Ask only about something that really happened to them: no "imagine", no "suppose", no "what would you do".');
+    if (!offType(ctx, second) || second.kind === 'end') return second;
+    if (second.kind === 'follow_up') return { kind: 'follow_up', text: STOCK_FOLLOW_UP };
+    const asked = ctx.turns.map((t) => t.prompt);
+    return { ...second, text: QUESTION_BANK.find((q) => !asked.includes(q)) ?? QUESTION_BANK[0]! };
+  }
+
+  private async write(ctx: InterviewContext, correction: string): Promise<NextTurn> {
     const { ask, nextMain, plan } = planNext(ctx);
     if (ask === 'end') return { kind: 'end' };
     const res = await this.llm.complete({
       system: interviewerSystem(ctx.interview, ctx.mainQuestions),
-      messages: [{ role: 'user', content: interviewerUser(ask, ctx.turns, nextMain + 1, ctx.mainQuestions, plan) }],
+      messages: [{ role: 'user', content: interviewerUser(ask, ctx.turns, nextMain + 1, ctx.mainQuestions, plan) + correction }],
       json: true,
       maxTokens: 300,
       temperature: 0.7,
